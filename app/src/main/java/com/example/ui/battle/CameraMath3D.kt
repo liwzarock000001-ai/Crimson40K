@@ -51,7 +51,7 @@ data class Camera3DParams(
             return
         }
         val aspect = width / height
-        Matrix.perspectiveM(projScratch, 0, 42f, aspect, 0.12f, 140f)
+        Matrix.perspectiveM(projScratch, 0, 42f, aspect, 0.12f, 180f)
 
         val pitchRad = Math.toRadians(effectivePitchDeg.toDouble())
         val yawRad = Math.toRadians(yawDeg.toDouble())
@@ -164,8 +164,8 @@ data class Camera3DParams(
 
     companion object {
         const val MIN_DISTANCE = 0.90f
-        const val MAX_DISTANCE = 44f
-        const val DEFAULT_DISTANCE = 26.5f
+        const val MAX_DISTANCE = 62f
+        const val DEFAULT_DISTANCE = 35.0f
     }
 }
 

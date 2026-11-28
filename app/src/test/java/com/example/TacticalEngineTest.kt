@@ -20,6 +20,7 @@ import com.example.model.WeaponMode
 import com.example.ui.battle.UnitMeshSculptor3D
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -800,26 +801,32 @@ class TacticalEngineTest {
     }
 
     @Test
-    fun sectorMapExpandedBy50PercentTo24x21AndDeploymentZonesCover3BorderColumns() {
-        assertEquals(24, MapGenerator.GRID_W)
-        assertEquals(21, MapGenerator.GRID_H)
+    fun sectorMapExpandedBy50PercentTo36x32AndDeploymentZonesCover3BorderColumns() {
+        assertEquals(36, MapGenerator.GRID_W)
+        assertEquals(32, MapGenerator.GRID_H)
         val map = MapGenerator.generateSectorMap(99L)
-        assertEquals(21, map.size)
-        assertEquals(24, map[0].size)
+        assertEquals(32, map.size)
+        assertEquals(36, map[0].size)
 
-        // Team 0 (West) occupies columns 0..2
-        assertTrue(TacticalRules.isWithinDeploymentZone(0, 10, 0))
-        assertTrue(TacticalRules.isWithinDeploymentZone(2, 10, 0))
-        assertFalse(TacticalRules.isWithinDeploymentZone(3, 10, 0))
-        assertFalse(TacticalRules.isWithinDeploymentZone(22, 10, 0))
-        assertFalse(TacticalRules.isWithinDeploymentZone(-1, 10, 0))
+        // Team 0 (West) occupies columns 0..2 and must be 100% walkable
+        assertTrue(TacticalRules.isWithinDeploymentZone(0, 16, 0))
+        assertTrue(TacticalRules.isWithinDeploymentZone(2, 16, 0))
+        assertFalse(TacticalRules.isWithinDeploymentZone(3, 16, 0))
+        assertFalse(TacticalRules.isWithinDeploymentZone(34, 16, 0))
+        assertFalse(TacticalRules.isWithinDeploymentZone(-1, 16, 0))
 
-        // Team 1 (East) occupies columns 21..23
-        assertTrue(TacticalRules.isWithinDeploymentZone(21, 10, 1))
-        assertTrue(TacticalRules.isWithinDeploymentZone(23, 10, 1))
-        assertFalse(TacticalRules.isWithinDeploymentZone(20, 10, 1))
-        assertFalse(TacticalRules.isWithinDeploymentZone(1, 10, 1))
-        assertFalse(TacticalRules.isWithinDeploymentZone(24, 10, 1))
+        // Team 1 (East) occupies columns 33..35 and must be 100% walkable
+        assertTrue(TacticalRules.isWithinDeploymentZone(33, 16, 1))
+        assertTrue(TacticalRules.isWithinDeploymentZone(35, 16, 1))
+        assertFalse(TacticalRules.isWithinDeploymentZone(32, 16, 1))
+        assertFalse(TacticalRules.isWithinDeploymentZone(1, 16, 1))
+        assertFalse(TacticalRules.isWithinDeploymentZone(36, 16, 1))
+
+        for (y in 0 until MapGenerator.GRID_H) {
+            for (x in listOf(0, 1, 2, 33, 34, 35)) {
+                assertTrue("Deployment tile ($x,$y) must be walkable", MapGenerator.isWalkable(map[y][x]))
+            }
+        }
     }
 
     @Test
@@ -1218,7 +1225,7 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(20, byId.size)
+        assertEquals(21, byId.size)
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -1240,6 +1247,19 @@ class TacticalEngineTest {
         assertEquals(
             setOf("assault_intercessors", "intercessors", "hellblasters", "bladeguard_veterans"),
             titus.leadableIds.toSet()
+        )
+
+        val malumCaedo = byId.getValue("malum_caedo")
+        assertTrue(malumCaedo.isHero)
+        assertEquals(150, malumCaedo.points)
+        assertEquals(1, malumCaedo.squadSize)
+        assertEquals(5, malumCaedo.toughness)
+        assertEquals(2, malumCaedo.save)
+        assertEquals(6, malumCaedo.woundsPerModel)
+        assertEquals(4, malumCaedo.feelNoPainTarget)
+        assertEquals(
+            setOf("assault_intercessors", "bladeguard_veterans"),
+            malumCaedo.leadableIds.toSet()
         )
 
         val intercessors = byId.getValue("intercessors")
@@ -3223,8 +3243,135 @@ class TacticalEngineTest {
         assertEquals(6, TacticalRules.feelNoPainTarget(detachedPlain))
     }
 
+    @Test
+    fun legionariesMustChooseBoltgunOrChainswordExclusively() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val baseLeg = DefaultCatalog.defaultTemplates.first { it.id == "legionaries" }
+        val marineTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+
+        // 1. Default Boltgun squad cannot use Astartes Chainsword in melee -> falls back to Close combat weapon
+        val boltgunTpl = baseLeg.resolveWeaponOption(com.example.model.LegionaryWeaponChoice.BOLTGUN.name)
+        assertEquals(com.example.model.LegionaryWeaponChoice.BOLTGUN, boltgunTpl.legionaryWeapon)
+        assertEquals("Boltgun", boltgunTpl.mainWeaponName)
+        assertEquals(5, boltgunTpl.range)
+        assertEquals("Close combat weapon", boltgunTpl.effectiveMeleeWeaponName)
+        assertEquals(3, boltgunTpl.effectiveMeleeAttacks)
+        assertEquals(4, boltgunTpl.effectiveMeleeStrength)
+        assertEquals(0, boltgunTpl.effectiveMeleeArmorPen)
+
+        // 2. Chainsword squad cannot use Boltgun -> range = 1, Astartes Chainsword A4 S5 AP-1 D1, ranged fallback Bolt Pistol only
+        val chainswordTpl = baseLeg.resolveWeaponOption(com.example.model.LegionaryWeaponChoice.CHAINSWORD.name)
+        assertEquals(com.example.model.LegionaryWeaponChoice.CHAINSWORD, chainswordTpl.legionaryWeapon)
+        assertEquals("Astartes Chainsword", chainswordTpl.mainWeaponName)
+        assertEquals(1, chainswordTpl.range)
+        assertFalse(chainswordTpl.mainWeaponAssault)
+        assertEquals(4, chainswordTpl.effectiveMeleeAttacks)
+        assertEquals(5, chainswordTpl.effectiveMeleeStrength)
+        assertEquals(1, chainswordTpl.effectiveMeleeArmorPen)
+
+        // Boltgun squad shoots at range 4, Chainsword squad cannot shoot MAIN at range 4 (must use Bolt Pistol inside range 3)
+        val uBolt = BattleUnit("bl_bolt", boltgunTpl, Faction.BLACK_LEGION, 2, 10, Facing.EAST, boltgunTpl.maxTotalWounds, boltgunTpl.maxTotalWounds, 15f)
+        val uChain = BattleUnit("bl_chain", chainswordTpl, Faction.BLACK_LEGION, 2, 11, Facing.EAST, chainswordTpl.maxTotalWounds, chainswordTpl.maxTotalWounds, 15f)
+        val farTarget = BattleUnit("m_far", marineTpl, Faction.MARINES, 6, 10, Facing.WEST, 10, 10, 15f)
+
+        val boltPreview = TacticalRules.canTarget(uBolt, farTarget, WeaponMode.MAIN, openMap, listOf(uBolt, farTarget))
+        val chainPreview = TacticalRules.canTarget(uChain, farTarget, WeaponMode.MAIN, openMap, listOf(uChain, farTarget))
+        assertNotNull(boltPreview)
+        assertTrue(boltPreview!!.inRange)
+        assertEquals(false, chainPreview?.inRange ?: false)
+
+        // Independent per-squad resolution on Terminators & Warriors does not mutate base templates
+        val termBase = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
+        val termHammer = termBase.resolveWeaponOption(com.example.model.TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD.name)
+        val termClaws = termBase.resolveWeaponOption(com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS.name)
+        assertEquals("Thunder Hammer & Storm Shield", termHammer.mainWeaponName)
+        assertEquals("Twin Lightning Claws", termClaws.mainWeaponName)
+        assertEquals(4, termHammer.woundsPerModel)
+        assertEquals(3, termClaws.woundsPerModel)
+    }
+
+    @Test
+    fun legionaryChainsword3DMeshVariantDiffersFromBoltgunMesh() {
+        val boltMesh = com.example.ui.battle.UnitMeshSculptor3D.build(UnitArchetype.LEGIONARY, "")
+        val chainMesh = com.example.ui.battle.UnitMeshSculptor3D.build(UnitArchetype.LEGIONARY, "CHAINSWORD")
+        assertTrue(boltMesh.vertexCount > 100)
+        assertTrue(chainMesh.vertexCount > 100)
+        assertNotEquals(boltMesh.vertexCount, chainMesh.vertexCount)
+    }
+
+    @Test
+    fun allPhotoTabletopPropsBlockLineOfSightAndCannotBeWalkedThrough() {
+        val propTypes = listOf(
+            TerrainType.RUIN_WALL,
+            TerrainType.PILLAR,
+            TerrainType.BARRICADE,
+            TerrainType.CONTAINER,
+            TerrainType.CRATE
+        )
+        val marineTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+        val foeTpl = DefaultCatalog.defaultTemplates.first { it.id == "legionaries" }
+
+        for (prop in propTypes) {
+            assertTrue("$prop must be marked as prop", MapGenerator.isProp(prop))
+            assertFalse("$prop must not be walkable", MapGenerator.isWalkable(prop))
+            assertTrue("$prop must block LoS", MapGenerator.blocksLos(prop))
+
+            val map = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+            map[10][6] = prop
+
+            val shooter = BattleUnit("m1", marineTpl, Faction.MARINES, 4, 10, Facing.EAST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f)
+            val target = BattleUnit("b1", foeTpl, Faction.BLACK_LEGION, 8, 10, Facing.WEST, foeTpl.maxTotalWounds, foeTpl.maxTotalWounds, 15f)
+
+            assertFalse("$prop at (6,10) must block hasLineOfSight", TacticalRules.hasLineOfSight(4, 10, 8, 10, map))
+            val preview = TacticalRules.canTarget(shooter, target, WeaponMode.MAIN, map, listOf(shooter, target))!!
+            assertTrue(preview.inRange)
+            assertFalse("$prop must block TargetPreview.hasLos", preview.hasLos)
+
+            assertFalse("Cannot stand inside $prop", TacticalRules.isWorldWalkable(6f, 10f, shooter.uid, listOf(shooter), map))
+            assertFalse("Cannot walk straight through $prop", TacticalRules.canWalkStraightCm(4f, 10f, 8f, 10f, shooter.uid, listOf(shooter), map))
+            assertNull("Cannot move onto $prop tile", TacticalRules.computeCmMovePreview(shooter, 6f, 10f, listOf(shooter), map))
+            val reachable = TacticalRules.computeReachableTiles(shooter, map, listOf(shooter))
+            assertFalse("BFS reachable tiles must exclude $prop", GridPos(6, 10) in reachable.costs)
+        }
+
+        // Diagonal L-corner seam between two corner-touching props must also block LoS
+        val cornerMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        cornerMap[10][6] = TerrainType.RUIN_WALL
+        cornerMap[11][5] = TerrainType.CONTAINER
+        assertFalse(TacticalRules.hasLineOfSight(5, 10, 6, 11, cornerMap))
+    }
+
+    @Test
+    fun photoMapIncludesAllSignatureTerrainPropsAndValid3DMeshes() {
+        val rows = MapGenerator.generateSectorMap(42L)
+        val flat = rows.flatten()
+        val present = flat.toSet()
+        assertTrue(TerrainType.RUIN_WALL in present)
+        assertTrue(TerrainType.PILLAR in present)
+        assertTrue(TerrainType.BARRICADE in present)
+        assertTrue(TerrainType.CONTAINER in present)
+        assertTrue(TerrainType.CRATE in present)
+        assertTrue(TerrainType.CRATER in present)
+        assertTrue(TerrainType.OBJECTIVE in present)
+
+        val propCount = flat.count { MapGenerator.isProp(it) }
+        assertTrue("Expected rich tabletop prop density (>= 90), got $propCount", propCount >= 90)
+
+        // Ensure units can still traverse from West deployment (1, 15) to Central Objective (17, 15)
+        val tpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+        val scout = BattleUnit("scout", tpl, Faction.MARINES, 1, 15, Facing.EAST, tpl.maxTotalWounds, tpl.maxTotalWounds, 90f)
+        val reach = TacticalRules.computeReachableTiles(scout, rows, listOf(scout), maxMpOverride = 40)
+        assertTrue("Central objective must remain reachable around props", GridPos(17, 15) in reach.costs)
+
+        val sectorMap = com.example.model.SectorMap(42L, rows)
+        val (floorMesh, obstaclesMesh) = com.example.ui.battle.MeshCatalog3D.buildStaticMapBatches(sectorMap)
+        assertTrue(floorMesh.vertexCount > 1000)
+        assertTrue(obstaclesMesh.vertexCount > 1000)
+        assertEquals(0, floorMesh.data.size % 10)
+        assertEquals(0, obstaclesMesh.data.size % 10)
+        for (v in obstaclesMesh.data) {
+            assertTrue("Non-finite vertex in photo map obstacle batch", v.isFinite())
+        }
+    }
+
 }
-
-
-
-

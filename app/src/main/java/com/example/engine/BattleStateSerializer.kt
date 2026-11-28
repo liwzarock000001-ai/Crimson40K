@@ -32,6 +32,7 @@ object BattleStateSerializer {
             arr.put(JSONObject().apply {
                 put("uid", u.uid)
                 put("templateId", u.template.id)
+                put("weaponOption", u.template.activeWeaponOptionKey())
                 put("faction", u.faction.name)
                 put("x", u.x)
                 put("y", u.y)
@@ -70,6 +71,11 @@ object BattleStateSerializer {
                 put("hasFeelNoPain", u.hasFeelNoPain)
                 put("inheritedPassiveIds", JSONArray(u.inheritedPassiveIds))
                 put("honourOfUltramarPendingRemoval", u.honourOfUltramarPendingRemoval)
+                put("powerSwordProfile", u.powerSwordProfile.name)
+                put("wrathNextTurnMoveBonusCm", u.wrathNextTurnMoveBonusCm)
+                put("wrathChargeBonusDice", u.wrathChargeBonusDice)
+                put("attackedCountThisEnemyTurn", u.attackedCountThisEnemyTurn)
+                put("wasChargedByEnemy", u.wasChargedByEnemy)
             })
         }
         return arr.toString()
@@ -83,7 +89,9 @@ object BattleStateSerializer {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val tplId = o.getString("templateId")
-                val tpl = templates[tplId] ?: DefaultCatalog.defaultTemplates.first()
+                val rawTpl = templates[tplId] ?: DefaultCatalog.defaultTemplates.first()
+                val wOpt = o.optString("weaponOption", "")
+                val tpl = if (wOpt.isNotBlank()) rawTpl.resolveWeaponOption(wOpt) else rawTpl
                 val faction = runCatching { Faction.valueOf(o.getString("faction")) }.getOrDefault(tpl.faction)
                 val facing = runCatching { Facing.valueOf(o.getString("facing")) }.getOrDefault(Facing.EAST)
                 val x = o.getInt("x")
@@ -132,7 +140,12 @@ object BattleStateSerializer {
                         inheritedPassiveIds = o.optJSONArray("inheritedPassiveIds")?.let { pArr ->
                             (0 until pArr.length()).mapNotNull { idx -> pArr.optString(idx).takeIf { it.isNotBlank() } }
                         } ?: emptyList(),
-                        honourOfUltramarPendingRemoval = o.optBoolean("honourOfUltramarPendingRemoval", false)
+                        honourOfUltramarPendingRemoval = o.optBoolean("honourOfUltramarPendingRemoval", false),
+                        powerSwordProfile = runCatching { com.example.model.PowerSwordProfile.valueOf(o.getString("powerSwordProfile")) }.getOrDefault(com.example.model.PowerSwordProfile.STRIKE),
+                        wrathNextTurnMoveBonusCm = o.optInt("wrathNextTurnMoveBonusCm", 0),
+                        wrathChargeBonusDice = o.optInt("wrathChargeBonusDice", 0),
+                        attackedCountThisEnemyTurn = o.optInt("attackedCountThisEnemyTurn", 0),
+                        wasChargedByEnemy = o.optBoolean("wasChargedByEnemy", false)
                     )
                 )
             }
@@ -549,6 +562,9 @@ object BattleStateSerializer {
                 put("entryId", u.entryId)
                 put("ownerPlayerId", u.ownerPlayerId)
                 put("templateId", u.templateId)
+                if (u.weaponOption.isNotBlank()) {
+                    put("weaponOption", u.weaponOption)
+                }
             })
         }
         obj.put("assignedUnits", unitsArr)
@@ -582,7 +598,8 @@ object BattleStateSerializer {
                     CoopRosterUnit(
                         entryId = uo.getString("entryId"),
                         ownerPlayerId = uo.getString("ownerPlayerId"),
-                        templateId = uo.getString("templateId")
+                        templateId = uo.getString("templateId"),
+                        weaponOption = uo.optString("weaponOption", "")
                     )
                 )
             }
@@ -600,6 +617,86 @@ object BattleStateSerializer {
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun serializeCoopPlayers(players: List<CoopPlayer>): String {
+        val arr = JSONArray()
+        for (p in players) {
+            arr.put(JSONObject().apply {
+                put("id", p.id)
+                put("name", p.name)
+                put("faction", p.faction.name)
+                put("slotMode", p.slotMode.name)
+                put("ready", p.ready)
+                put("connectedClient", p.connectedClient)
+            })
+        }
+        return arr.toString()
+    }
+
+    fun deserializeCoopPlayers(json: String): List<CoopPlayer> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                CoopPlayer(
+                    id = o.getString("id"),
+                    name = o.optString("name", "Commander"),
+                    faction = runCatching { Faction.valueOf(o.optString("faction", Faction.MARINES.name)) }.getOrDefault(Faction.MARINES),
+                    slotMode = runCatching { CoopSlotMode.valueOf(o.optString("slotMode", CoopSlotMode.LAN_CLIENT.name)) }.getOrDefault(CoopSlotMode.LAN_CLIENT),
+                    ready = o.optBoolean("ready", true),
+                    connectedClient = o.optBoolean("connectedClient", false)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun serializeCoopRosterUnits(units: List<CoopRosterUnit>): String {
+        val arr = JSONArray()
+        for (u in units) {
+            arr.put(JSONObject().apply {
+                put("entryId", u.entryId)
+                put("ownerPlayerId", u.ownerPlayerId)
+                put("templateId", u.templateId)
+                if (u.weaponOption.isNotBlank()) {
+                    put("weaponOption", u.weaponOption)
+                }
+            })
+        }
+        return arr.toString()
+    }
+
+    fun deserializeCoopRosterUnits(json: String): List<CoopRosterUnit> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                CoopRosterUnit(
+                    entryId = o.getString("entryId"),
+                    ownerPlayerId = o.getString("ownerPlayerId"),
+                    templateId = o.getString("templateId"),
+                    weaponOption = o.optString("weaponOption", "")
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun serializeCombatLogsJson(logs: List<CombatLogEntry>): String =
+        serializeCombatLogs(logs).toString()
+
+    fun deserializeCombatLogsJson(json: String): List<CombatLogEntry> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            deserializeCombatLogs(JSONArray(json))
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 }

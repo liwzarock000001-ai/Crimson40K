@@ -44,11 +44,11 @@
         },
         "assignedUnits": {
           "type": "array",
-          "description": "Up to 40 squad assignment maps (entryId, ownerPlayerId, templateId)."
+          "description": "Up to 40 squad assignment maps (entryId, ownerPlayerId, templateId, weaponOption)."
         },
         "customTemplates": {
           "type": "array",
-          "description": "Optional list of up to 30 unit template stat maps customized by the room Host and synced to all players."
+          "description": "Optional list of up to 50 unit template stat maps customized by the room Host and synced to all players."
         },
         "battleState": {
           "type": "object",
@@ -103,7 +103,7 @@
         },
         "actionType": {
           "type": "string",
-          "description": "Action identifier (TAP_WORLD, TOGGLE_MOVE, ADVANCE, SET_CM, WALK_CM, CONFIRM_MOVE, CANCEL_MOVE, TOGGLE_CHARGE, CONFIRM_CHARGE, CANCEL_CHARGE, STRIKE, WEAPON_MODE, ROTATE, FIGHT_FIRST, END_TURN)."
+          "description": "Action identifier (TAP_WORLD, TOGGLE_MOVE, ADVANCE, SET_CM, WALK_CM, CONFIRM_MOVE, CANCEL_MOVE, TOGGLE_CHARGE, CONFIRM_CHARGE, CANCEL_CHARGE, STRIKE, WEAPON_MODE, ROTATE, FIGHT_FIRST, END_TURN, DEPLOY_UNIT)."
         },
         "wx": {
           "type": "number",
@@ -132,6 +132,100 @@
         }
       },
       "required": ["userId", "hostUid", "playerId", "actionType", "createdAt"]
+    },
+    "UserSaveSection": {
+      "title": "UserSaveSection",
+      "description": "Per-user partitioned Cloud Save document (saveId: settings, setup, battle, coop_setup, or career) synced across reinstalls and app updates.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this save section."
+        },
+        "saveType": {
+          "type": "string",
+          "enum": ["settings", "setup", "battle", "coop_setup", "career"],
+          "description": "Save section identifier matching the document ID."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Forward-compatible save schema version (1-100)."
+        },
+        "clientUpdatedAtMs": {
+          "type": "integer",
+          "description": "Client modification timestamp in epoch milliseconds."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Native Map containing section-specific state (audio/graphics settings, army rosters & custom unit stats, mid-battle skirmish snapshot, co-op lobby config, or career stats)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "saveType", "schemaVersion", "clientUpdatedAtMs", "payload", "createdAt", "updatedAt"]
+    },
+    "BattleRecord": {
+      "title": "BattleRecord",
+      "description": "Completed Skirmish or Co-op battle history record preserved across app uninstalls and updates.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this match record."
+        },
+        "winnerFaction": {
+          "type": "string",
+          "description": "Display name of the winning faction."
+        },
+        "playerFaction": {
+          "type": "string",
+          "description": "Display name of the player's faction."
+        },
+        "playerWon": {
+          "type": "boolean",
+          "description": "Whether the local player's side won."
+        },
+        "rounds": {
+          "type": "integer",
+          "description": "Number of battle rounds completed."
+        },
+        "playerKills": {
+          "type": "integer",
+          "description": "Enemy squads/models defeated by the player's side."
+        },
+        "enemyKills": {
+          "type": "integer",
+          "description": "Player squads lost."
+        },
+        "recordedAtMs": {
+          "type": "integer",
+          "description": "Match completion epoch milliseconds."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "winnerFaction",
+        "playerFaction",
+        "playerWon",
+        "rounds",
+        "playerKills",
+        "enemyKills",
+        "recordedAtMs",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -142,6 +236,14 @@
     "/coop_rooms/{roomCode}/actions/{actionId}": {
       "schema": { "$ref": "#/entities/CoopAction" },
       "description": "Remote player turn commands relayed to the room Host."
+    },
+    "/users/{userId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/UserSaveSection" },
+      "description": "Per-user partitioned Cloud Save documents (settings, setup, battle, coop_setup, career)."
+    },
+    "/users/{userId}/battle_records/{recordId}": {
+      "schema": { "$ref": "#/entities/BattleRecord" },
+      "description": "Per-user persistent battle history log synced across devices and reinstalls."
     }
   }
 }

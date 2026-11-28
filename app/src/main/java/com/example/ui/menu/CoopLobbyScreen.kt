@@ -157,6 +157,7 @@ fun CoopLobbyScreen(
     onSetPointLimit: (Int) -> Unit = {},
     onAddUnitForPlayer: (String, String) -> Unit,
     onRemoveCoopUnit: (String) -> Unit,
+    onSetCoopUnitWeapon: (String, String) -> Unit = { _, _ -> },
     onToggleAiOpposition: () -> Unit,
     onSelectLocalClientSlot: (String) -> Unit,
     onOpenStatEditor: (String) -> Unit = {},
@@ -397,6 +398,7 @@ fun CoopLobbyScreen(
                             templates = templates,
                             onAddUnit = { tplId -> if (canEditSelectedPlayer) onAddUnitForPlayer(selectedPlayer.id, tplId) },
                             onRemoveUnit = { entryId -> if (canEditSelectedPlayer) onRemoveCoopUnit(entryId) },
+                            onSetUnitWeapon = { entryId, weaponOpt -> if (canEditSelectedPlayer) onSetCoopUnitWeapon(entryId, weaponOpt) },
                             onEditTemplate = { tplId -> if (!isClient) onOpenStatEditor(tplId) },
                             modifier = Modifier
                                 .weight(0.48f)
@@ -435,6 +437,7 @@ fun CoopLobbyScreen(
                             templates = templates,
                             onAddUnit = { tplId -> if (canEditSelectedPlayer) onAddUnitForPlayer(selectedPlayer.id, tplId) },
                             onRemoveUnit = { entryId -> if (canEditSelectedPlayer) onRemoveCoopUnit(entryId) },
+                            onSetUnitWeapon = { entryId, weaponOpt -> if (canEditSelectedPlayer) onSetCoopUnitWeapon(entryId, weaponOpt) },
                             onEditTemplate = { tplId -> if (!isClient) onOpenStatEditor(tplId) },
                             modifier = Modifier
                                 .weight(0.52f)
@@ -1356,6 +1359,7 @@ private fun CommanderLoadoutPane(
     templates: Map<String, UnitTemplate>,
     onAddUnit: (String) -> Unit,
     onRemoveUnit: (String) -> Unit,
+    onSetUnitWeapon: (String, String) -> Unit = { _, _ -> },
     onEditTemplate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1541,7 +1545,10 @@ private fun CommanderLoadoutPane(
                     }
                 } else {
                     items(assignedUnits, key = { it.entryId }) { entry ->
-                        val tpl = templates[entry.templateId]
+                        val baseTpl = templates[entry.templateId]
+                        val tpl = baseTpl?.resolveWeaponOption(entry.weaponOption)
+                        val weaponOptions = tpl?.availableWeaponOptions().orEmpty()
+                        val activeWeaponKey = tpl?.activeWeaponOptionKey().orEmpty()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1552,7 +1559,10 @@ private fun CommanderLoadoutPane(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
                                 val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
@@ -1582,6 +1592,39 @@ private fun CommanderLoadoutPane(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextMuted
                                     )
+                                }
+                                if (!isReadOnly && weaponOptions.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        weaponOptions.forEach { opt ->
+                                            val isSelectedOpt = opt.key == activeWeaponKey
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CutCornerShape(4.dp))
+                                                    .background(if (isSelectedOpt) accent.copy(alpha = 0.25f) else InputDark)
+                                                    .border(
+                                                        1.dp,
+                                                        if (isSelectedOpt) ImperialGold else BorderSteel,
+                                                        CutCornerShape(4.dp)
+                                                    )
+                                                    .clickable { onSetUnitWeapon(entry.entryId, opt.key) }
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                    .testTag("coop_weapon_${entry.entryId}_${opt.key}")
+                                            ) {
+                                                Text(
+                                                    text = if (isSelectedOpt) "✓ ${opt.shortLabel}" else opt.shortLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isSelectedOpt) ImperialGold else TextMuted,
+                                                    fontWeight = if (isSelectedOpt) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             if (!isReadOnly) {
@@ -1852,7 +1895,7 @@ private fun RoomInviteModal(
 }
 
 @Composable
-private fun AllFactionStatsDialog(
+fun AllFactionStatsDialog(
     templates: Map<String, UnitTemplate>,
     statusMessage: String?,
     onEditTemplate: (String) -> Unit,

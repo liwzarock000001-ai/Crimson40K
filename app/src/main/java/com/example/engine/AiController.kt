@@ -161,7 +161,12 @@ object AiController {
                         score -= minEnemyDist * 10f
                         val terrain = map[pos.y][pos.x]
                         if (terrain == TerrainType.OBJECTIVE) score += 45f
-                        if (terrain == TerrainType.BARRICADE || terrain == TerrainType.CRATER) score += 20f
+                        if (terrain == TerrainType.CRATER) score += 20f
+                        if ((pos.x > 0 && MapGenerator.isProp(map[pos.y][pos.x - 1])) ||
+                            (pos.x + 1 < MapGenerator.GRID_W && MapGenerator.isProp(map[pos.y][pos.x + 1]))
+                        ) {
+                            score += 12f
+                        }
                         score -= cost * 1.5f
 
                         if (score > bestScore) {

@@ -309,4 +309,58 @@ class ExampleRobolectricTest {
     assertEquals(listOf(6, 5, 4, 3, 2, 1), log.steps[0].diceValues)
     assertEquals("AP-1", log.steps[2].note)
   }
+
+  @Test
+  fun `per squad weapon options survive roster coop lobby and battle unit serialization`() {
+    val templates = com.example.engine.DefaultCatalog.defaultTemplates.associateBy { it.id }
+    val legBase = templates.getValue("legionaries")
+
+    // 1. Skirmish roster slots can carry independent weaponOption on duplicate squads
+    val roster = listOf(
+      com.example.model.RosterSlot("s1", "legionaries", com.example.model.LegionaryWeaponChoice.BOLTGUN.name),
+      com.example.model.RosterSlot("s2", "legionaries", com.example.model.LegionaryWeaponChoice.CHAINSWORD.name),
+      com.example.model.RosterSlot("s3", "terminators", com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS.name)
+    )
+    val rosterJson = com.example.engine.DefaultCatalog.serializeRoster(roster)
+    val restoredRoster = com.example.engine.DefaultCatalog.deserializeRoster(rosterJson, emptyList())
+    assertEquals(3, restoredRoster.size)
+    assertEquals("BOLTGUN", restoredRoster[0].weaponOption)
+    assertEquals("CHAINSWORD", restoredRoster[1].weaponOption)
+    assertEquals("LIGHTNING_CLAWS", restoredRoster[2].weaponOption)
+
+    // 2. Co-op lobby snapshot preserves per-unit weaponOption for Host & Clients
+    val lobbyState = com.example.model.CoopState(
+      inRoom = true,
+      roomCode = "555111",
+      assignedUnits = listOf(
+        com.example.model.CoopRosterUnit("c1", "p1", "legionaries", com.example.model.LegionaryWeaponChoice.BOLTGUN.name),
+        com.example.model.CoopRosterUnit("c2", "p2", "legionaries", com.example.model.LegionaryWeaponChoice.CHAINSWORD.name)
+      )
+    )
+    val lobbyJson = com.example.engine.BattleStateSerializer.serializeCoopLobbySnapshot(lobbyState)
+    val restoredLobby = com.example.engine.BattleStateSerializer.applyCoopLobbySnapshot(lobbyJson, com.example.model.CoopState())
+    org.junit.Assert.assertNotNull(restoredLobby)
+    assertEquals("BOLTGUN", restoredLobby!!.assignedUnits[0].weaponOption)
+    assertEquals("CHAINSWORD", restoredLobby.assignedUnits[1].weaponOption)
+
+    // 3. Battle units from the same templateId preserve their individual resolved weapons across serializeUnits/deserializeUnits
+    val boltTpl = legBase.resolveWeaponOption("BOLTGUN")
+    val chainTpl = legBase.resolveWeaponOption("CHAINSWORD")
+    val u1 = com.example.model.BattleUnit("u_bolt", boltTpl, com.example.model.Faction.BLACK_LEGION, 1, 2, com.example.model.Facing.EAST, boltTpl.maxTotalWounds, boltTpl.maxTotalWounds, 15f)
+    val u2 = com.example.model.BattleUnit("u_chain", chainTpl, com.example.model.Faction.BLACK_LEGION, 1, 3, com.example.model.Facing.EAST, chainTpl.maxTotalWounds, chainTpl.maxTotalWounds, 15f)
+    val unitsJson = com.example.engine.BattleStateSerializer.serializeUnits(listOf(u1, u2))
+    val restoredUnits = com.example.engine.BattleStateSerializer.deserializeUnits(unitsJson, templates)
+    assertEquals(2, restoredUnits.size)
+    assertEquals("Boltgun", restoredUnits[0].template.mainWeaponName)
+    assertEquals("Close combat weapon", restoredUnits[0].template.effectiveMeleeWeaponName)
+    assertEquals("Astartes Chainsword", restoredUnits[1].template.mainWeaponName)
+    assertEquals(1, restoredUnits[1].template.range)
+
+    // 4. Saved legacy Legionaries without legionaryWeapon migrate away from combined Chainsword melee
+    val legacyEd20 = """[{"catalogEdition":20,"id":"legionaries","mainWeaponName":"Boltgun","meleeWeaponName":"Astartes Chainsword","meleeAttacks":4,"meleeStrength":5,"meleeArmorPen":1}]"""
+    val migratedLeg = com.example.engine.DefaultCatalog.deserializeTemplates(legacyEd20).getValue("legionaries")
+    assertEquals(com.example.model.LegionaryWeaponChoice.BOLTGUN, migratedLeg.legionaryWeapon)
+    assertEquals("Close combat weapon", migratedLeg.meleeWeaponName)
+    assertEquals(3, migratedLeg.meleeAttacks)
+  }
 }

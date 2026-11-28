@@ -75,6 +75,12 @@ data class SetupUiState(
     val enemyFaction: Faction = Faction.BLACK_LEGION,
     val pointLimit: Int = 2000,
     val templates: Map<String, UnitTemplate> = DefaultCatalog.defaultTemplates.associateBy { it.id },
+    val p1Roster: List<RosterSlot> = DefaultCatalog.defaultMarineRoster(),
+    val p2Roster: List<RosterSlot> = listOf(RosterSlot("p2_1", "intercessors")),
+    val p3Roster: List<RosterSlot> = DefaultCatalog.defaultBlackLegionRoster(),
+    val p4Roster: List<RosterSlot> = listOf(RosterSlot("p4_1", "legionaries")),
+    val p2Enabled: Boolean = true,
+    val p4Enabled: Boolean = true,
     val marineRoster: List<RosterSlot> = DefaultCatalog.defaultMarineRoster(),
     val blackLegionRoster: List<RosterSlot> = DefaultCatalog.defaultBlackLegionRoster(),
     val xenosRoster: List<RosterSlot> = DefaultCatalog.defaultXenosRoster(),
@@ -82,38 +88,32 @@ data class SetupUiState(
     val statusMessage: String? = null,
     val statusIsError: Boolean = false
 ) {
-    val marinePoints: Int
-        get() = marineRoster.sumOf { templates[it.templateId]?.points ?: 0 }
-    val blackLegionPoints: Int
-        get() = blackLegionRoster.sumOf { templates[it.templateId]?.points ?: 0 }
-    val xenosPoints: Int
-        get() = xenosRoster.sumOf { templates[it.templateId]?.points ?: 0 }
-    fun rosterFor(faction: Faction): List<RosterSlot> = when (faction) {
-        Faction.MARINES -> marineRoster
-        Faction.BLACK_LEGION -> blackLegionRoster
-        Faction.XENOS -> xenosRoster
+    fun rosterForPlayer(playerId: String): List<RosterSlot> = when (playerId) {
+        "p1" -> if (p1Roster == DefaultCatalog.defaultMarineRoster() && marineRoster != DefaultCatalog.defaultMarineRoster()) marineRoster else p1Roster
+        "p2" -> p2Roster
+        "p3" -> if (p3Roster == DefaultCatalog.defaultBlackLegionRoster() && enemyFaction == Faction.XENOS && xenosRoster != DefaultCatalog.defaultXenosRoster()) xenosRoster else p3Roster
+        "p4" -> p4Roster
+        else -> p1Roster
     }
-    fun pointsFor(faction: Faction): Int = when (faction) {
-        Faction.MARINES -> marinePoints
-        Faction.BLACK_LEGION -> blackLegionPoints
-        Faction.XENOS -> xenosPoints
-    }
+    fun pointsForPlayer(playerId: String): Int = rosterForPlayer(playerId).sumOf { templates[it.templateId]?.points ?: 0 }
+    val team1Points: Int get() = pointsForPlayer("p1") + (if (p2Enabled) pointsForPlayer("p2") else 0)
+    val team2Points: Int get() = pointsForPlayer("p3") + (if (p4Enabled) pointsForPlayer("p4") else 0)
+
     val validationWarning: String?
         get() {
-            val playerRoster = rosterFor(playerFaction)
-            val enemyRoster = rosterFor(enemyFaction)
-            val playerPts = pointsFor(playerFaction)
-            val enemyPts = pointsFor(enemyFaction)
-            val playerHeroes = playerRoster.count { templates[it.templateId]?.let { t -> t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.id == "captain_titus" } == true }
-            val enemyHeroes = enemyRoster.count { templates[it.templateId]?.let { t -> t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.id == "captain_titus" } == true }
+            val team1Roster = rosterForPlayer("p1") + (if (p2Enabled) rosterForPlayer("p2") else emptyList())
+            val team2Roster = rosterForPlayer("p3") + (if (p4Enabled) rosterForPlayer("p4") else emptyList())
+            val team1Heroes = team1Roster.count { templates[it.templateId]?.isHero == true }
+            val team2Heroes = team2Roster.count { templates[it.templateId]?.isHero == true }
+
             return when {
-                playerFaction == enemyFaction -> "Commander and Enemy must be different factions."
-                playerRoster.isEmpty() -> "${playerFaction.displayName} require at least 1 squad."
-                enemyRoster.isEmpty() -> "${enemyFaction.displayName} require at least 1 squad."
-                playerPts > pointLimit -> "${playerFaction.displayName} exceed $pointLimit pt limit."
-                enemyPts > pointLimit -> "${enemyFaction.displayName} exceed $pointLimit pt limit."
-                playerHeroes > 1 -> "Maximum 1 Hero (Captain Titus) allowed in Player army."
-                enemyHeroes > 1 -> "Maximum 1 Hero (Captain Titus) allowed in Enemy army."
+                playerFaction == enemyFaction -> "Team 1 and Team 2 must be different factions."
+                team1Points == 0 -> "Team 1 requires at least 1 squad."
+                team2Points == 0 -> "Team 2 requires at least 1 squad."
+                team1Points > pointLimit -> "Team 1 points exceed $pointLimit pt limit."
+                team2Points > pointLimit -> "Team 2 points exceed $pointLimit pt limit."
+                team1Heroes > 1 -> "Team 1 can have at most 1 Hero (Epic Hero limit)."
+                team2Heroes > 1 -> "Team 2 can have at most 1 Hero (Epic Hero limit)."
                 else -> null
             }
         }
@@ -369,28 +369,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val saved = repository.getSavedConfigOnce()
             if (saved != null) {
-                val faction = runCatching { Faction.valueOf(saved.playerFaction) }.getOrDefault(Faction.MARINES)
-                val parsedEnemy = saved.enemyFaction.takeIf { it.isNotBlank() }
-                    ?.let { runCatching { Faction.valueOf(it) }.getOrNull() }
-                    ?.takeIf { it != faction }
-                    ?: if (faction == Faction.MARINES) Faction.BLACK_LEGION else Faction.MARINES
-                val templates = DefaultCatalog.deserializeTemplates(saved.customTemplatesJson)
-                val marines = DefaultCatalog.deserializeRoster(saved.marineRosterJson, DefaultCatalog.defaultMarineRoster())
-                val blackLegion = DefaultCatalog.deserializeRoster(saved.blackLegionRosterJson, DefaultCatalog.defaultBlackLegionRoster())
-                val xenos = DefaultCatalog.deserializeRoster(saved.xenosRosterJson, DefaultCatalog.defaultXenosRoster())
-                _setupState.update {
-                    it.copy(
-                        playerFaction = faction,
-                        enemyFaction = parsedEnemy,
-                        pointLimit = saved.pointLimit.coerceIn(1000, 5000),
-                        templates = templates,
-                        marineRoster = marines,
-                        blackLegionRoster = blackLegion,
-                        xenosRoster = xenos,
-                        statusMessage = "Loaded saved Skirmish roster.",
-                        statusIsError = false
-                    )
-                }
+                applySavedConfigToSetupState(saved, withLoadedMessage = true)
                 scheduleSetupStatusAutoDismiss()
             }
             _currentScreen.value = AppScreen.SKIRMISH_SETUP
@@ -639,8 +618,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     Faction.BLACK_LEGION -> listOf("legionaries", "legionaries")
                     Faction.XENOS -> listOf("warriors", "termagants")
                 }
+                val tplMap = if (currentCoop.networkRole == CoopNetworkRole.CLIENT) {
+                    currentCoop.remoteTemplates ?: _setupState.value.templates
+                } else {
+                    _setupState.value.templates
+                }
                 val replacements = starterIds.map { tid ->
-                    CoopRosterUnit("c_${nextIdCounter++}", playerId, tid)
+                    CoopRosterUnit("c_${nextIdCounter++}", playerId, tid, tplMap[tid]?.activeWeaponOptionKey().orEmpty())
                 }
                 others + replacements
             } else {
@@ -694,7 +678,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     Faction.XENOS -> listOf("warriors", "termagants")
                 }
                 state.assignedUnits + starterIds.map { tid ->
-                    CoopRosterUnit("c_${nextIdCounter++}", playerId, tid)
+                    CoopRosterUnit("c_${nextIdCounter++}", playerId, tid, _setupState.value.templates[tid]?.activeWeaponOptionKey().orEmpty())
                 }
             } else {
                 state.assignedUnits
@@ -765,8 +749,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         sound.play(SoundType.CLICK)
-        val entry = CoopRosterUnit("c_${nextIdCounter++}", playerId, templateId)
+        val entry = CoopRosterUnit("c_${nextIdCounter++}", playerId, templateId, unitTpl?.activeWeaponOptionKey().orEmpty())
         _coopState.update { it.copy(assignedUnits = it.assignedUnits + entry, lobbyError = null) }
+        broadcastLobbyUpdate()
+    }
+
+    fun setCoopUnitWeapon(entryId: String, weaponOption: String) {
+        val current = _coopState.value
+        val targetUnit = current.assignedUnits.firstOrNull { it.entryId == entryId } ?: return
+        if (!canEditCoopSlotInLobby(current, targetUnit.ownerPlayerId)) return
+        sound.play(SoundType.CLICK)
+        _coopState.update { st ->
+            st.copy(
+                assignedUnits = st.assignedUnits.map { u ->
+                    if (u.entryId == entryId) u.copy(weaponOption = weaponOption) else u
+                },
+                lobbyError = null
+            )
+        }
         broadcastLobbyUpdate()
     }
 
@@ -858,7 +858,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val teamIndex = if (player.id in listOf("p1", "p2")) 0 else 1
             val facing = if (teamIndex == 0) Facing.EAST else Facing.WEST
             for (slot in playerSlots) {
-                val tpl = templates[slot.templateId] ?: continue
+                val baseTpl = templates[slot.templateId] ?: continue
+                val tpl = baseTpl.resolveWeaponOption(slot.weaponOption)
                 val heroFlag = isHeroTemplate(tpl)
                 reserveUnits.add(
                     BattleUnit(
@@ -997,7 +998,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun buildSpawnCandidates(cols: List<Int>, map: Array<Array<TerrainType>>): List<GridPos> {
         val spots = mutableListOf<GridPos>()
-        val rows = listOf(10, 11, 8, 13, 6, 15, 4, 17, 2, 19, 9, 12, 7, 14, 5, 16, 3, 18, 1)
+        val centerY = MapGenerator.GRID_H / 2
+        val rows = (0 until MapGenerator.GRID_H).sortedBy { abs(it - centerY) }
         for (col in cols) {
             for (row in rows) {
                 if (row in 0 until MapGenerator.GRID_H && col in 0 until MapGenerator.GRID_W && MapGenerator.isWalkable(map[row][col])) {
@@ -1224,30 +1226,94 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun defaultRosterForFaction(faction: Faction): List<RosterSlot> = when (faction) {
+        Faction.MARINES -> DefaultCatalog.defaultMarineRoster()
+        Faction.BLACK_LEGION -> DefaultCatalog.defaultBlackLegionRoster()
+        Faction.XENOS -> DefaultCatalog.defaultXenosRoster()
+    }
+
+    private fun defaultBotRosterForFaction(faction: Faction, tag: String): List<RosterSlot> = when (faction) {
+        Faction.MARINES -> listOf(RosterSlot("${tag}_1", "intercessors"))
+        Faction.BLACK_LEGION -> listOf(RosterSlot("${tag}_1", "legionaries"))
+        Faction.XENOS -> listOf(RosterSlot("${tag}_1", "termagants"))
+    }
+
+    private fun validRosterOrFallback(
+        roster: List<RosterSlot>,
+        faction: Faction,
+        templates: Map<String, UnitTemplate>,
+        fallback: List<RosterSlot>
+    ): List<RosterSlot> {
+        val matching = roster.filter { templates[it.templateId]?.faction == faction }
+        return if (matching.isNotEmpty()) matching else fallback
+    }
+
+    private fun applySavedConfigToSetupState(saved: SavedConfigEntity, withLoadedMessage: Boolean) {
+        val faction = runCatching { Faction.valueOf(saved.playerFaction) }.getOrDefault(Faction.MARINES)
+        val parsedEnemy = saved.enemyFaction.takeIf { it.isNotBlank() }
+            ?.let { runCatching { Faction.valueOf(it) }.getOrNull() }
+            ?.takeIf { it != faction }
+            ?: if (faction == Faction.MARINES) Faction.BLACK_LEGION else Faction.MARINES
+        val templates = DefaultCatalog.deserializeTemplates(saved.customTemplatesJson)
+        val rawP1 = DefaultCatalog.deserializeRoster(saved.marineRosterJson, defaultRosterForFaction(faction))
+        val rawP3 = DefaultCatalog.deserializeRoster(saved.blackLegionRosterJson, defaultRosterForFaction(parsedEnemy))
+        val rawP2 = DefaultCatalog.deserializeRoster(saved.xenosRosterJson, defaultBotRosterForFaction(faction, "p2"))
+        val p4Json = prefs.getString("skirmish_p4_roster", "") ?: ""
+        val rawP4 = DefaultCatalog.deserializeRoster(p4Json, defaultBotRosterForFaction(parsedEnemy, "p4"))
+        val p2On = prefs.getBoolean("skirmish_p2_enabled", true)
+        val p4On = prefs.getBoolean("skirmish_p4_enabled", true)
+
+        val p1 = validRosterOrFallback(rawP1, faction, templates, defaultRosterForFaction(faction))
+        val p2 = validRosterOrFallback(rawP2, faction, templates, defaultBotRosterForFaction(faction, "p2"))
+        val p3 = validRosterOrFallback(rawP3, parsedEnemy, templates, defaultRosterForFaction(parsedEnemy))
+        val p4 = validRosterOrFallback(rawP4, parsedEnemy, templates, defaultBotRosterForFaction(parsedEnemy, "p4"))
+
+        _setupState.update {
+            it.copy(
+                playerFaction = faction,
+                enemyFaction = parsedEnemy,
+                pointLimit = saved.pointLimit.coerceIn(1000, 5000),
+                templates = templates,
+                p1Roster = p1,
+                p2Roster = p2,
+                p3Roster = p3,
+                p4Roster = p4,
+                p2Enabled = p2On,
+                p4Enabled = p4On,
+                marineRoster = p1,
+                blackLegionRoster = p3,
+                xenosRoster = p2,
+                statusMessage = if (withLoadedMessage) "Loaded saved Skirmish roster & unit stats." else it.statusMessage,
+                statusIsError = if (withLoadedMessage) false else it.statusIsError
+            )
+        }
+    }
+
+    private suspend fun persistSetupConfig(s: SetupUiState) {
+        prefs.edit()
+            .putString("skirmish_p4_roster", DefaultCatalog.serializeRoster(s.p4Roster))
+            .putBoolean("skirmish_p2_enabled", s.p2Enabled)
+            .putBoolean("skirmish_p4_enabled", s.p4Enabled)
+            .apply()
+        repository.saveConfig(
+            SavedConfigEntity(
+                id = 1,
+                playerFaction = s.playerFaction.name,
+                enemyFaction = s.enemyFaction.name,
+                pointLimit = s.pointLimit,
+                marineRosterJson = DefaultCatalog.serializeRoster(s.p1Roster),
+                blackLegionRosterJson = DefaultCatalog.serializeRoster(s.p3Roster),
+                xenosRosterJson = DefaultCatalog.serializeRoster(s.p2Roster),
+                customTemplatesJson = DefaultCatalog.serializeTemplates(s.templates)
+            )
+        )
+    }
+
     private fun loadSavedSetup() {
         viewModelScope.launch {
             runCatching {
                 val saved = repository.getSavedConfigOnce() ?: return@launch
-                val faction = runCatching { Faction.valueOf(saved.playerFaction) }.getOrDefault(Faction.MARINES)
-                val parsedEnemy = saved.enemyFaction.takeIf { it.isNotBlank() }
-                    ?.let { runCatching { Faction.valueOf(it) }.getOrNull() }
-                    ?.takeIf { it != faction }
-                    ?: if (faction == Faction.MARINES) Faction.BLACK_LEGION else Faction.MARINES
-                val templates = DefaultCatalog.deserializeTemplates(saved.customTemplatesJson)
-                val marines = DefaultCatalog.deserializeRoster(saved.marineRosterJson, DefaultCatalog.defaultMarineRoster())
-                val blackLegion = DefaultCatalog.deserializeRoster(saved.blackLegionRosterJson, DefaultCatalog.defaultBlackLegionRoster())
-                val xenos = DefaultCatalog.deserializeRoster(saved.xenosRosterJson, DefaultCatalog.defaultXenosRoster())
-                _setupState.update {
-                    it.copy(
-                        playerFaction = faction,
-                        enemyFaction = parsedEnemy,
-                        pointLimit = saved.pointLimit.coerceIn(1000, 5000),
-                        templates = templates,
-                        marineRoster = marines,
-                        blackLegionRoster = blackLegion,
-                        xenosRoster = xenos
-                    )
-                }
+                applySavedConfigToSetupState(saved, withLoadedMessage = false)
             }
         }
     }
@@ -1259,7 +1325,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val all = Faction.entries
             val next = all[(all.indexOf(state.playerFaction) + 1) % all.size]
             val nextEnemy = if (state.enemyFaction == next) state.playerFaction else state.enemyFaction
-            state.copy(playerFaction = next, enemyFaction = nextEnemy, statusMessage = null)
+            state.copy(
+                playerFaction = next,
+                enemyFaction = nextEnemy,
+                p1Roster = validRosterOrFallback(state.p1Roster, next, state.templates, defaultRosterForFaction(next)),
+                p2Roster = validRosterOrFallback(state.p2Roster, next, state.templates, defaultBotRosterForFaction(next, "p2")),
+                p3Roster = validRosterOrFallback(state.p3Roster, nextEnemy, state.templates, defaultRosterForFaction(nextEnemy)),
+                p4Roster = validRosterOrFallback(state.p4Roster, nextEnemy, state.templates, defaultBotRosterForFaction(nextEnemy, "p4")),
+                statusMessage = null
+            )
         }
     }
 
@@ -1267,7 +1341,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         sound.play(SoundType.CLICK)
         _setupState.update { state ->
             val nextEnemy = if (state.enemyFaction == faction) state.playerFaction else state.enemyFaction
-            state.copy(playerFaction = faction, enemyFaction = nextEnemy, statusMessage = null)
+            state.copy(
+                playerFaction = faction,
+                enemyFaction = nextEnemy,
+                p1Roster = validRosterOrFallback(state.p1Roster, faction, state.templates, defaultRosterForFaction(faction)),
+                p2Roster = validRosterOrFallback(state.p2Roster, faction, state.templates, defaultBotRosterForFaction(faction, "p2")),
+                p3Roster = validRosterOrFallback(state.p3Roster, nextEnemy, state.templates, defaultRosterForFaction(nextEnemy)),
+                p4Roster = validRosterOrFallback(state.p4Roster, nextEnemy, state.templates, defaultBotRosterForFaction(nextEnemy, "p4")),
+                statusMessage = null
+            )
         }
     }
 
@@ -1275,7 +1357,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         sound.play(SoundType.CLICK)
         _setupState.update { state ->
             val nextPlayer = if (state.playerFaction == faction) state.enemyFaction else state.playerFaction
-            state.copy(playerFaction = nextPlayer, enemyFaction = faction, statusMessage = null)
+            state.copy(
+                playerFaction = nextPlayer,
+                enemyFaction = faction,
+                p1Roster = validRosterOrFallback(state.p1Roster, nextPlayer, state.templates, defaultRosterForFaction(nextPlayer)),
+                p2Roster = validRosterOrFallback(state.p2Roster, nextPlayer, state.templates, defaultBotRosterForFaction(nextPlayer, "p2")),
+                p3Roster = validRosterOrFallback(state.p3Roster, faction, state.templates, defaultRosterForFaction(faction)),
+                p4Roster = validRosterOrFallback(state.p4Roster, faction, state.templates, defaultBotRosterForFaction(faction, "p4")),
+                statusMessage = null
+            )
         }
     }
 
@@ -1288,85 +1378,131 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun isHeroTemplate(tpl: UnitTemplate?): Boolean =
         tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus")
 
-    fun addRosterUnit(faction: Faction, templateId: String) {
+    fun toggleP2Enabled() {
+        sound.play(SoundType.CLICK)
+        _setupState.update { it.copy(p2Enabled = !it.p2Enabled) }
+    }
+
+    fun toggleP4Enabled() {
+        sound.play(SoundType.CLICK)
+        _setupState.update { it.copy(p4Enabled = !it.p4Enabled) }
+    }
+
+    fun addRosterUnitForPlayer(playerId: String, templateId: String) {
         sound.play(SoundType.CLICK)
         _setupState.update { state ->
             val tpl = state.templates[templateId]
+            val isTeam1 = playerId in listOf("p1", "p2")
+            val teamRosters = if (isTeam1) {
+                state.rosterForPlayer("p1") + (if (state.p2Enabled) state.rosterForPlayer("p2") else emptyList())
+            } else {
+                state.rosterForPlayer("p3") + (if (state.p4Enabled) state.rosterForPlayer("p4") else emptyList())
+            }
             if (isHeroTemplate(tpl)) {
-                val existingHeroes = state.rosterFor(faction).count { isHeroTemplate(state.templates[it.templateId]) }
+                val existingHeroes = teamRosters.count { isHeroTemplate(state.templates[it.templateId]) }
                 if (existingHeroes >= 1) {
                     return@update state.copy(
-                        statusMessage = "Maximum 1 Hero (${tpl?.name ?: "Captain Titus"}) allowed per army!",
+                        statusMessage = "Maximum 1 Hero allowed per team!",
                         statusIsError = true
                     )
                 }
             }
             val cost = tpl?.points ?: 0
-            val used = state.pointsFor(faction)
-            if (used + cost > state.pointLimit) {
-                val left = (state.pointLimit - used).coerceAtLeast(0)
+            val teamPoints = if (isTeam1) state.team1Points else state.team2Points
+            if (teamPoints + cost > state.pointLimit) {
                 return@update state.copy(
-                    statusMessage = "Cannot add ${tpl?.name ?: templateId} ($cost PT): only $left / ${state.pointLimit} PT left!",
+                    statusMessage = "Exceeds ${state.pointLimit} PT team limit!",
                     statusIsError = true
                 )
             }
-            val slot = RosterSlot("slot_${nextIdCounter++}", templateId)
-            when (faction) {
-                Faction.MARINES -> state.copy(marineRoster = state.marineRoster + slot, statusMessage = null, statusIsError = false)
-                Faction.BLACK_LEGION -> state.copy(blackLegionRoster = state.blackLegionRoster + slot, statusMessage = null, statusIsError = false)
-                Faction.XENOS -> state.copy(xenosRoster = state.xenosRoster + slot, statusMessage = null, statusIsError = false)
-            }
-        }
-        if (_setupState.value.statusIsError && _setupState.value.statusMessage != null) {
-            scheduleSetupStatusAutoDismiss()
-        }
-    }
-
-    fun removeRosterSlot(faction: Faction, slotId: String) {
-        sound.play(SoundType.CLICK)
-        setupStatusJob?.cancel()
-        _setupState.update { state ->
-            when (faction) {
-                Faction.MARINES -> state.copy(marineRoster = state.marineRoster.filterNot { it.slotId == slotId }, statusMessage = null, statusIsError = false)
-                Faction.BLACK_LEGION -> state.copy(blackLegionRoster = state.blackLegionRoster.filterNot { it.slotId == slotId }, statusMessage = null, statusIsError = false)
-                Faction.XENOS -> state.copy(xenosRoster = state.xenosRoster.filterNot { it.slotId == slotId }, statusMessage = null, statusIsError = false)
+            val slot = RosterSlot("slot_${nextIdCounter++}", templateId, tpl?.activeWeaponOptionKey().orEmpty())
+            when (playerId) {
+                "p1" -> state.copy(p1Roster = state.p1Roster + slot, statusMessage = null)
+                "p2" -> state.copy(p2Roster = state.p2Roster + slot, statusMessage = null)
+                "p3" -> state.copy(p3Roster = state.p3Roster + slot, statusMessage = null)
+                "p4" -> state.copy(p4Roster = state.p4Roster + slot, statusMessage = null)
+                else -> state
             }
         }
     }
 
-    fun randomizeRoster(faction: Faction) {
+    fun setRosterSlotWeapon(playerId: String, slotId: String, weaponOption: String) {
         sound.play(SoundType.CLICK)
         _setupState.update { state ->
+            fun updateList(list: List<RosterSlot>): List<RosterSlot> =
+                list.map { if (it.slotId == slotId) it.copy(weaponOption = weaponOption) else it }
+            when (playerId) {
+                "p1" -> state.copy(p1Roster = updateList(state.p1Roster), statusMessage = null)
+                "p2" -> state.copy(p2Roster = updateList(state.p2Roster), statusMessage = null)
+                "p3" -> state.copy(p3Roster = updateList(state.p3Roster), statusMessage = null)
+                "p4" -> state.copy(p4Roster = updateList(state.p4Roster), statusMessage = null)
+                else -> state
+            }
+        }
+    }
+
+    fun removeRosterSlotForPlayer(playerId: String, slotId: String) {
+        sound.play(SoundType.CLICK)
+        _setupState.update { state ->
+            when (playerId) {
+                "p1" -> state.copy(p1Roster = state.p1Roster.filterNot { it.slotId == slotId })
+                "p2" -> state.copy(p2Roster = state.p2Roster.filterNot { it.slotId == slotId })
+                "p3" -> state.copy(p3Roster = state.p3Roster.filterNot { it.slotId == slotId })
+                "p4" -> state.copy(p4Roster = state.p4Roster.filterNot { it.slotId == slotId })
+                else -> state
+            }
+        }
+    }
+
+    fun randomizeRosterForPlayer(playerId: String) {
+        sound.play(SoundType.CLICK)
+        _setupState.update { state ->
+            val isTeam1 = playerId in listOf("p1", "p2")
+            val faction = if (isTeam1) state.playerFaction else state.enemyFaction
+            val teammateId = when (playerId) {
+                "p1" -> if (state.p2Enabled) "p2" else null
+                "p2" -> "p1"
+                "p3" -> if (state.p4Enabled) "p4" else null
+                "p4" -> "p3"
+                else -> null
+            }
+            val teammateRoster = teammateId?.let { state.rosterForPlayer(it) } ?: emptyList()
+            val teammatePoints = teammateRoster.sumOf { state.templates[it.templateId]?.points ?: 0 }
+            val teammateHasHero = teammateRoster.any { isHeroTemplate(state.templates[it.templateId]) }
+            val availableBudget = (state.pointLimit - teammatePoints).coerceAtLeast(0)
+
             val pool = state.templates.values.filter { it.faction == faction }
-            val limit = state.pointLimit
             val chosen = mutableListOf<RosterSlot>()
             var spent = 0
-            var pickedHero = false
+            var pickedHero = teammateHasHero
             val rng = Random(System.nanoTime())
             var guard = 0
-            while (guard < 40) {
+            while (guard < 30) {
                 guard++
                 val affordable = pool.filter { tpl ->
-                    spent + tpl.points <= limit && (!pickedHero || !isHeroTemplate(tpl))
+                    spent + tpl.points <= availableBudget && (!pickedHero || !isHeroTemplate(tpl))
                 }
                 if (affordable.isEmpty()) break
                 val pick = affordable[rng.nextInt(affordable.size)]
                 if (isHeroTemplate(pick)) pickedHero = true
-                chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id))
+                chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id, pick.activeWeaponOptionKey()))
                 spent += pick.points
-                if (chosen.size >= 8) break
+                if (chosen.size >= 4) break
             }
             if (chosen.isEmpty() && pool.isNotEmpty()) {
-                val cheapest = pool.minBy { it.points }
-                chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id))
+                val cheapest = pool.filter { !teammateHasHero || !isHeroTemplate(it) }.minByOrNull { it.points } ?: pool.minBy { it.points }
+                if (cheapest.points <= availableBudget) {
+                    chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id, cheapest.activeWeaponOptionKey()))
+                }
             }
-            when (faction) {
-                Faction.MARINES -> state.copy(marineRoster = chosen, statusMessage = "Randomized Ultramarines ($spent pts)", statusIsError = false)
-                Faction.BLACK_LEGION -> state.copy(blackLegionRoster = chosen, statusMessage = "Randomized Black Legion ($spent pts)", statusIsError = false)
-                Faction.XENOS -> state.copy(xenosRoster = chosen, statusMessage = "Randomized Tyranids ($spent pts)", statusIsError = false)
+            when (playerId) {
+                "p1" -> state.copy(p1Roster = chosen, statusMessage = null)
+                "p2" -> state.copy(p2Roster = chosen, statusMessage = null)
+                "p3" -> state.copy(p3Roster = chosen, statusMessage = null)
+                "p4" -> state.copy(p4Roster = chosen, statusMessage = null)
+                else -> state
             }
         }
-        scheduleSetupStatusAutoDismiss()
     }
 
     fun openStatEditor(templateId: String) {
@@ -1384,25 +1520,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 templates = state.templates + (updated.id to updated),
                 editingTemplateId = null,
-                statusMessage = "Saved ${updated.name} stats for room & next game!",
+                statusMessage = "Saved ${updated.name} stats!",
                 statusIsError = false
             )
         }
         scheduleSetupStatusAutoDismiss()
         val s = _setupState.value
         viewModelScope.launch {
-            repository.saveConfig(
-                SavedConfigEntity(
-                    id = 1,
-                    playerFaction = s.playerFaction.name,
-                    enemyFaction = s.enemyFaction.name,
-                    pointLimit = s.pointLimit,
-                    marineRosterJson = DefaultCatalog.serializeRoster(s.marineRoster),
-                    blackLegionRosterJson = DefaultCatalog.serializeRoster(s.blackLegionRoster),
-                    xenosRosterJson = DefaultCatalog.serializeRoster(s.xenosRoster),
-                    customTemplatesJson = DefaultCatalog.serializeTemplates(s.templates)
-                )
-            )
+            persistSetupConfig(s)
         }
         broadcastLobbyUpdate()
     }
@@ -1411,21 +1536,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         sound.play(SoundType.CLICK)
         val s = _setupState.value
         viewModelScope.launch {
-            repository.saveConfig(
-                SavedConfigEntity(
-                    id = 1,
-                    playerFaction = s.playerFaction.name,
-                    enemyFaction = s.enemyFaction.name,
-                    pointLimit = s.pointLimit,
-                    marineRosterJson = DefaultCatalog.serializeRoster(s.marineRoster),
-                    blackLegionRosterJson = DefaultCatalog.serializeRoster(s.blackLegionRoster),
-                    xenosRosterJson = DefaultCatalog.serializeRoster(s.xenosRoster),
-                    customTemplatesJson = DefaultCatalog.serializeTemplates(s.templates)
-                )
-            )
+            persistSetupConfig(s)
             _setupState.update {
                 it.copy(
-                    statusMessage = "Saved all unit stats for next game & synced to room!",
+                    statusMessage = "Saved all unit stats & Skirmish rosters!",
                     statusIsError = false
                 )
             }
@@ -1437,6 +1551,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun resetSetupToDefaults() {
         sound.play(SoundType.CLICK)
         viewModelScope.launch {
+            prefs.edit()
+                .remove("skirmish_p4_roster")
+                .remove("skirmish_p2_enabled")
+                .remove("skirmish_p4_enabled")
+                .apply()
             repository.resetConfig()
             _setupState.value = SetupUiState(
                 statusMessage = "Reset to Crimson Sector defaults",
@@ -1463,73 +1582,112 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val mapId = System.currentTimeMillis()
         val rawMap = MapGenerator.generateSectorMap(mapId)
         val map = SectorMap(mapId, rawMap)
-        val spawned = mutableListOf<BattleUnit>()
+        val reserveUnits = mutableListOf<BattleUnit>()
 
-        // Spawn Player faction on West edge (x = 1..2), Enemy faction on East edge (x = W-2..W-3)
-        spawnArmy(
-            roster = setup.rosterFor(setup.playerFaction),
-            templates = setup.templates,
-            faction = setup.playerFaction,
-            ownerPlayerId = "player",
-            ownerPlayerName = "Commander",
-            startCols = listOf(1, 2),
-            facing = Facing.EAST,
-            map = rawMap,
-            out = spawned
+        val team1Players = listOf(
+            CoopPlayer("p1", "Commander (Player)", setup.playerFaction, CoopSlotMode.HOST, true, true),
+            CoopPlayer("p2", "Teammate Bot Ally", setup.playerFaction, if (setup.p2Enabled) CoopSlotMode.AI_BOT else CoopSlotMode.OFF, true, false)
         )
-        spawnArmy(
-            roster = setup.rosterFor(setup.enemyFaction),
-            templates = setup.templates,
-            faction = setup.enemyFaction,
-            ownerPlayerId = "AI",
-            ownerPlayerName = "AI Command",
-            startCols = listOf(MapGenerator.GRID_W - 2, MapGenerator.GRID_W - 3),
-            facing = Facing.WEST,
-            map = rawMap,
-            out = spawned
+        val team2Players = listOf(
+            CoopPlayer("p3", "Enemy Commander", setup.enemyFaction, CoopSlotMode.AI_BOT, true, false),
+            CoopPlayer("p4", "Enemy Bot Ally", setup.enemyFaction, if (setup.p4Enabled) CoopSlotMode.AI_BOT else CoopSlotMode.OFF, true, false)
+        )
+        val allPlayers = team1Players + team2Players
+        val rostersByPlayer = mapOf(
+            "p1" to setup.p1Roster,
+            "p2" to if (setup.p2Enabled) setup.p2Roster else emptyList(),
+            "p3" to setup.p3Roster,
+            "p4" to if (setup.p4Enabled) setup.p4Roster else emptyList()
         )
 
-        val unitsWithAuras = TacticalRules.applyAuras(spawned)
-        val firstPlayerUnit = unitsWithAuras.firstOrNull { it.faction == setup.playerFaction }
+        for (player in allPlayers) {
+            val slots = rostersByPlayer[player.id] ?: continue
+            val teamIndex = if (player.id in listOf("p1", "p2")) 0 else 1
+            val facing = if (teamIndex == 0) Facing.EAST else Facing.WEST
+            for (slot in slots) {
+                val baseTpl = setup.templates[slot.templateId] ?: continue
+                val tpl = baseTpl.resolveWeaponOption(slot.weaponOption)
+                val heroFlag = isHeroTemplate(tpl)
+                reserveUnits.add(
+                    BattleUnit(
+                        uid = "SKIRMISH_${player.id}_${nextIdCounter++}",
+                        template = tpl,
+                        faction = player.faction,
+                        x = -1,
+                        y = -1,
+                        facing = facing,
+                        totalWounds = tpl.maxTotalWounds,
+                        maxTotalWounds = tpl.maxTotalWounds,
+                        moveCmLeft = tpl.moveCm.toFloat(),
+                        worldX = -1f,
+                        worldY = -1f,
+                        facingDeg = facing.yawDegrees(),
+                        ownerPlayerId = player.id,
+                        ownerPlayerName = player.name,
+                        isHero = heroFlag,
+                        hasFeelNoPain = heroFlag || tpl.feelNoPainTarget != null
+                    )
+                )
+            }
+        }
+
+        if (reserveUnits.isEmpty()) return
+
+        val firstPlayer = allPlayers.firstOrNull { p -> reserveUnits.any { it.ownerPlayerId == p.id } } ?: allPlayers.first()
+        val firstPlayerIndex = allPlayers.indexOf(firstPlayer).coerceAtLeast(0)
+        val firstReserve = reserveUnits.firstOrNull { it.ownerPlayerId == firstPlayer.id }
         val settings = _settingsState.value
-        val playerModels = unitsWithAuras.filter { it.faction == setup.playerFaction }.sumOf { it.aliveModels }
-        val enemyModels = unitsWithAuras.filter { it.faction == setup.enemyFaction }.sumOf { it.aliveModels }
+        val localControlId = "p1"
+        val firstTeamIndex = if (firstPlayer.id in listOf("p1", "p2")) 0 else 1
+
+        lastDeployTeam0Idx = if (firstTeamIndex == 0) 0 else -1
+        lastDeployTeam1Idx = if (firstTeamIndex == 1) 0 else -1
 
         val initialState = BattleUiState(
             active = true,
             round = 1,
-            activeFaction = setup.playerFaction,
+            activeFaction = firstPlayer.faction,
             playerFaction = setup.playerFaction,
             enemyFaction = setup.enemyFaction,
             map = map,
-            units = unitsWithAuras,
-            selectedUnitUid = firstPlayerUnit?.uid,
+            units = emptyList(),
+            reserveUnits = reserveUnits,
+            selectedReserveUnitUid = firstReserve?.uid,
+            isDeploymentPhase = true,
+            deploymentTurnPlayerId = firstPlayer.id,
+            deploymentTurnPlayerName = firstPlayer.name,
+            deploymentTeamIndex = firstTeamIndex,
+            selectedUnitUid = null,
             autoFocusCamera = true,
-            focusGridPos = firstPlayerUnit?.pos,
+            focusGridPos = GridPos(if (firstTeamIndex == 0) 1 else MapGenerator.GRID_W - 2, MapGenerator.GRID_H / 2),
             soundEnabled = settings.sfxEnabled,
             graphicsLevel = settings.graphicsLevel,
             screenBrightness = settings.screenBrightness,
-            isCoopMode = false,
-            coopTurnOrder = emptyList(),
-            coopTurnIndex = 0,
-            activeCoopPlayerId = null,
-            activeCoopPlayerName = "",
-            localControlledPlayerId = null,
-            turnSplash = TurnSplashData(
-                round = 1,
-                activeFaction = setup.playerFaction,
-                isPlayerTurn = true,
-                marineModelsAlive = unitsWithAuras.filter { it.faction == Faction.MARINES }.sumOf { it.aliveModels },
-                xenosModelsAlive = unitsWithAuras.filter { it.faction == Faction.XENOS }.sumOf { it.aliveModels },
-                playerKills = 0,
-                playerLosses = 0,
+            isCoopMode = true,
+            coopTurnOrder = allPlayers,
+            coopTurnIndex = firstPlayerIndex,
+            activeCoopPlayerId = firstPlayer.id,
+            activeCoopPlayerName = firstPlayer.name,
+            localControlledPlayerId = localControlId,
+            turnSplash = buildCoopTurnSplash(
+                round = 0,
+                activeFaction = firstPlayer.faction,
+                isPlayerTurn = firstPlayer.id == localControlId && !firstPlayer.isAi,
+                units = reserveUnits,
                 playerFaction = setup.playerFaction,
                 enemyFaction = setup.enemyFaction,
-                playerModelsAlive = playerModels,
-                enemyModelsAlive = enemyModels
+                playerKills = 0,
+                enemyKills = 0,
+                commanderLabel = "DEPLOYMENT: ${firstPlayer.name.uppercase()}"
             )
         )
-        _battleState.value = recomputeSelectionOverlays(initialState)
+        val afterLeadingAi = resolveAiDeploymentTurns(initialState)
+        val readyState = if (afterLeadingAi.reserveUnits.isEmpty()) {
+            transitionDeploymentToCombat(afterLeadingAi, afterLeadingAi.units)
+        } else {
+            afterLeadingAi
+        }
+        _battleState.value = recomputeSelectionOverlays(readyState)
         scheduleSplashAutoDismiss()
         _currentScreen.value = AppScreen.SKIRMISH_BATTLE
     }
@@ -1547,7 +1705,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val candidateSpots = buildSpawnCandidates(startCols, map)
         roster.forEachIndexed { index, slot ->
-            val tpl = templates[slot.templateId] ?: return@forEachIndexed
+            val baseTpl = templates[slot.templateId] ?: return@forEachIndexed
+            val tpl = baseTpl.resolveWeaponOption(slot.weaponOption)
             val pos = candidateSpots.getOrElse(index) { GridPos(startCols.first(), (index + 1).coerceIn(1, MapGenerator.GRID_H - 2)) }
             val heroFlag = isHeroTemplate(tpl)
             out.add(

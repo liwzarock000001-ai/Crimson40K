@@ -195,7 +195,7 @@ class OnlineCoopViewModel(
             _createError.value = null
             _errorMessage.value = null
             try {
-                val res = kotlinx.coroutines.withTimeoutOrNull(15000L) {
+                val res = kotlinx.coroutines.withTimeoutOrNull(25000L) {
                     repository.createOnlineRoom(
                         hostName = hostName.ifBlank { displayName },
                         initialPlayers = initialPlayers,
@@ -238,7 +238,7 @@ class OnlineCoopViewModel(
             _joinError.value = null
             _errorMessage.value = null
             try {
-                val res = kotlinx.coroutines.withTimeoutOrNull(15000L) {
+                val res = kotlinx.coroutines.withTimeoutOrNull(25000L) {
                     repository.joinOnlineRoomByCode(
                         roomCode = cleanCode,
                         preferredSlotId = preferredSlotId,

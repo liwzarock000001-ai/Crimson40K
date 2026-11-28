@@ -39,9 +39,12 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlin.random.Random
 
@@ -240,8 +243,10 @@ class OnlineCoopRepository(
         var docPath = "coop_rooms"
         return try {
             val uid = requireUserId()
-            // Clean up older empty/finished rooms hosted by this user before creating a fresh room
-            sweepHostedEmptyRooms(uid)
+            // Clean up older empty/finished rooms hosted by this user asynchronously in background so room creation is instantaneous
+            CoroutineScope(Dispatchers.IO).launch {
+                sweepHostedEmptyRooms(uid)
+            }
 
             val cleanHostName = hostName.trim().ifBlank { "Commander 1" }.take(24)
             val roomCode = Random.nextInt(100000, 999999).toString()
@@ -359,6 +364,12 @@ class OnlineCoopRepository(
                     pid != "p1" &&
                         ((it["uid"] as? String).isNullOrBlank()) &&
                         ((it["slotMode"] as? String) == CoopSlotMode.LAN_CLIENT.name)
+                } ?: parsedMaps.firstOrNull {
+                    // Fallback: If host didn't explicitly toggle slotMode to LAN_CLIENT, claim any open non-host slot that isn't AI
+                    val pid = it["id"] as? String
+                    pid != "p1" &&
+                        ((it["uid"] as? String).isNullOrBlank()) &&
+                        ((it["slotMode"] as? String) != CoopSlotMode.AI_BOT.name)
                 } ?: throw IllegalStateException("No open ONLINE slots left in Room #$cleanCode.")
 
                 val claimedSlotId = (candidate["id"] as? String) ?: "p2"
@@ -836,7 +847,8 @@ class OnlineCoopRepository(
             val entryId = row["entryId"] as? String ?: return@mapNotNull null
             val ownerId = row["ownerPlayerId"] as? String ?: return@mapNotNull null
             val tplId = row["templateId"] as? String ?: return@mapNotNull null
-            CoopRosterUnit(entryId = entryId, ownerPlayerId = ownerId, templateId = tplId)
+            val wOpt = (row["weaponOption"] as? String).orEmpty()
+            CoopRosterUnit(entryId = entryId, ownerPlayerId = ownerId, templateId = tplId, weaponOption = wOpt)
         }
         val battleRaw = data["battleState"] as? Map<*, *>
         val battleMap = battleRaw?.entries?.associate { (k, v) -> k.toString() to v }
@@ -896,7 +908,8 @@ class OnlineCoopRepository(
     private fun rosterUnitToMap(u: CoopRosterUnit): Map<String, Any> = mapOf(
         "entryId" to u.entryId,
         "ownerPlayerId" to u.ownerPlayerId,
-        "templateId" to u.templateId
+        "templateId" to u.templateId,
+        "weaponOption" to u.weaponOption
     )
 
     private fun safeDouble(v: Float): Double = if (v.isFinite()) v.toDouble() else 0.0
@@ -904,6 +917,7 @@ class OnlineCoopRepository(
     private fun unitToMap(u: BattleUnit): Map<String, Any> = mapOf(
         "uid" to u.uid,
         "templateId" to u.template.id,
+        "weaponOption" to u.template.activeWeaponOptionKey(),
         "faction" to u.faction.name,
         "x" to u.x,
         "y" to u.y,
@@ -1217,11 +1231,14 @@ class OnlineCoopRepository(
                 "passiveDesc" to t.passiveDesc,
                 "weaponChoice" to (t.weaponChoice?.name ?: ""),
                 "terminatorWeapon" to (t.terminatorWeapon?.name ?: ""),
+                "legionaryWeapon" to (t.legionaryWeapon?.name ?: ""),
                 "auxRangedProfile" to weaponProfileToMap(t.auxRangedProfile),
                 "warriorMeleeProfile" to weaponProfileToMap(t.warriorMeleeProfile),
                 "warriorRangedProfile" to weaponProfileToMap(t.warriorRangedProfile),
                 "terminatorHammerProfile" to weaponProfileToMap(t.terminatorHammerProfile),
-                "terminatorClawsProfile" to weaponProfileToMap(t.terminatorClawsProfile)
+                "terminatorClawsProfile" to weaponProfileToMap(t.terminatorClawsProfile),
+                "legionaryBoltgunProfile" to weaponProfileToMap(t.legionaryBoltgunProfile),
+                "legionaryChainswordProfile" to weaponProfileToMap(t.legionaryChainswordProfile)
             )
         }
     }
@@ -1287,6 +1304,10 @@ class OnlineCoopRepository(
             val twcRaw = (row["terminatorWeapon"] as? String).orEmpty()
             val parsedTermWeapon = if (twcRaw.isBlank()) base.terminatorWeapon else {
                 com.example.model.TerminatorWeaponChoice.entries.firstOrNull { it.name == twcRaw } ?: base.terminatorWeapon
+            }
+            val lwcRaw = (row["legionaryWeapon"] as? String).orEmpty()
+            val parsedLegWeapon = if (lwcRaw.isBlank()) base.legionaryWeapon else {
+                com.example.model.LegionaryWeaponChoice.entries.firstOrNull { it.name == lwcRaw } ?: base.legionaryWeapon
             }
             baseTemplates[id] = base.copy(
                 id = id,
@@ -1357,11 +1378,14 @@ class OnlineCoopRepository(
                 passiveDesc = (row["passiveDesc"] as? String) ?: base.passiveDesc,
                 weaponChoice = parsedChoice,
                 terminatorWeapon = parsedTermWeapon,
+                legionaryWeapon = parsedLegWeapon,
                 auxRangedProfile = parseWeaponProfile(row["auxRangedProfile"]) ?: base.auxRangedProfile,
                 warriorMeleeProfile = parseWeaponProfile(row["warriorMeleeProfile"]) ?: base.warriorMeleeProfile,
                 warriorRangedProfile = parseWeaponProfile(row["warriorRangedProfile"]) ?: base.warriorRangedProfile,
                 terminatorHammerProfile = parseWeaponProfile(row["terminatorHammerProfile"]) ?: base.terminatorHammerProfile,
-                terminatorClawsProfile = parseWeaponProfile(row["terminatorClawsProfile"]) ?: base.terminatorClawsProfile
+                terminatorClawsProfile = parseWeaponProfile(row["terminatorClawsProfile"]) ?: base.terminatorClawsProfile,
+                legionaryBoltgunProfile = parseWeaponProfile(row["legionaryBoltgunProfile"]) ?: base.legionaryBoltgunProfile,
+                legionaryChainswordProfile = parseWeaponProfile(row["legionaryChainswordProfile"]) ?: base.legionaryChainswordProfile
             )
         }
         return baseTemplates
@@ -1370,7 +1394,9 @@ class OnlineCoopRepository(
     private fun parseBattleUnit(row: Map<*, *>, baseTemplates: Map<String, UnitTemplate>): BattleUnit? {
         val uid = row["uid"] as? String ?: return null
         val tplId = row["templateId"] as? String ?: return null
-        val tpl = baseTemplates[tplId] ?: DefaultCatalog.defaultTemplates.first()
+        val rawTpl = baseTemplates[tplId] ?: DefaultCatalog.defaultTemplates.first()
+        val wOpt = (row["weaponOption"] as? String).orEmpty()
+        val tpl = if (wOpt.isNotBlank()) rawTpl.resolveWeaponOption(wOpt) else rawTpl
         val fRaw = (row["faction"] as? String) ?: tpl.faction.name
         val fac = enumValues<Faction>().firstOrNull { it.name == fRaw } ?: tpl.faction
         val faceRaw = (row["facing"] as? String) ?: Facing.EAST.name

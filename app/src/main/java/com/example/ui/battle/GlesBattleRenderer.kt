@@ -472,13 +472,23 @@ class GlesBattleRenderer(
             val isDread = unit.template.archetype == UnitArchetype.DREADNOUGHT ||
                 unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT
             val shadowScale = if (isDread) 1.85f else if (count == 1) 1.08f else 0.58f
-            val useClaws = unit.template.archetype in listOf(UnitArchetype.TERMINATOR, UnitArchetype.CHAOS_TERMINATOR) && (
+            val useClaws = unit.template.archetype == UnitArchetype.TERMINATOR && (
                 unit.template.terminatorWeapon == com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS ||
                     (unit.template.terminatorWeapon == null &&
                         unit.template.mainWeaponName.contains("claw", ignoreCase = true) &&
                         !unit.template.mainWeaponName.contains("hammer", ignoreCase = true))
                 )
-            val meshVariant = if (useClaws) "CLAWS" else ""
+            val useLegionaryChainsword = unit.template.archetype == UnitArchetype.LEGIONARY && (
+                unit.template.legionaryWeapon == com.example.model.LegionaryWeaponChoice.CHAINSWORD ||
+                    (unit.template.legionaryWeapon == null &&
+                        !unit.template.isRangedMain &&
+                        unit.template.mainWeaponName.contains("chainsword", ignoreCase = true))
+                )
+            val meshVariant = when {
+                useClaws -> "CLAWS"
+                useLegionaryChainsword -> "CHAINSWORD"
+                else -> ""
+            }
             val unitVbo = getOrUploadVbo(MeshCatalog3D.getUnitMesh(unit.template.archetype, meshVariant))
 
             val hasAttachedLeader = unit.attachedLeaderUid != null
@@ -872,7 +882,7 @@ class GlesBattleRenderer(
                              + vec3(0.38, 0.52, 0.78) * rim;
 
                     float dist = length(uEyePos - vWorldPos);
-                    float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 24.0) / 34.0, 0.0, 0.55) : 0.0;
+                    float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 40.0) / 48.0, 0.0, 0.42) : 0.0;
                     vec3 fogColor = vec3(0.032, 0.036, 0.046);
                     vec3 finalUnit = clamp(mix(lit, fogColor, distFog) * uBrightness, 0.0, 1.0);
                     gl_FragColor = vec4(finalUnit, baseCol.a);
@@ -894,7 +904,7 @@ class GlesBattleRenderer(
                 float diffFill = max(dot(N, fillDir), 0.0);
 
                 float hemi = N.y * 0.5 + 0.5;
-                vec3 ambient = mix(vec3(0.42, 0.52, 0.38), vec3(0.68, 0.82, 0.95), hemi);
+                vec3 ambient = mix(vec3(0.46, 0.44, 0.42), vec3(0.70, 0.78, 0.86), hemi);
 
                 vec3 H = normalize(sunDir + V);
                 float specTerrain = uGraphicsLevel >= 2.5 ? (uGraphicsLevel >= 3.5 ? 0.30 : 0.22) : 0.0;
@@ -908,7 +918,7 @@ class GlesBattleRenderer(
 
                 // Soft clear atmosphere haze
                 float dist = length(uEyePos - vWorldPos);
-                float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 36.0) / 52.0, 0.0, 0.35) : 0.0;
+                float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 48.0) / 64.0, 0.0, 0.32) : 0.0;
                 vec3 fogColor = vec3(0.62, 0.80, 0.95);
                 vec3 finalRgb = clamp(mix(lit, fogColor, distFog) * uBrightness, 0.0, 1.0);
 

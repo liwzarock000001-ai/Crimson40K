@@ -36,15 +36,27 @@ enum class Facing(val dx: Int, val dy: Int, val label: String) {
     }
 }
 
-enum class WarriorWeaponChoice(val label: String) {
-    BONESWORDS("Claws & Talons (Melee 2cm)"),
-    FLESHBORER("Deathspitter (Ranged Rng 5)")
+enum class WarriorWeaponChoice(val label: String, val shortLabel: String) {
+    BONESWORDS("Claws & Talons (Melee 2cm)", "Claws & Talons"),
+    FLESHBORER("Deathspitter (Ranged Rng 5)", "Deathspitter")
 }
 
-enum class TerminatorWeaponChoice(val label: String) {
-    THUNDER_HAMMER_SHIELD("Thunder Hammer & Storm Shield (Melee 2cm)"),
-    LIGHTNING_CLAWS("Twin Lightning Claws (Melee 2cm)")
+enum class TerminatorWeaponChoice(val label: String, val shortLabel: String) {
+    THUNDER_HAMMER_SHIELD("Thunder Hammer & Storm Shield (Melee 2cm)", "Hammer & Shield"),
+    LIGHTNING_CLAWS("Twin Lightning Claws (Melee 2cm)", "Lightning Claws")
 }
+
+enum class LegionaryWeaponChoice(val label: String, val shortLabel: String) {
+    BOLTGUN("Boltgun (24\" A2 BS3+ S5 AP-1 D1 Assault)", "Boltgun"),
+    CHAINSWORD("Astartes Chainsword (Melee A4 WS3+ S5 AP-1 D1)", "Chainsword")
+}
+
+@Immutable
+data class UnitWeaponOptionInfo(
+    val key: String,
+    val shortLabel: String,
+    val fullLabel: String
+)
 
 enum class UnitRoleCategory(
     val id: String,
@@ -74,6 +86,7 @@ enum class UnitArchetype {
     BRUTALIS_DREADNOUGHT,
     CAPTAIN,
     CAPTAIN_TITUS,
+    MALUM_CAEDO,
     DEATH_COMPANY_ASSAULT_INTERCESSOR,
     LEGIONARY,
     TERMAGANT,
@@ -85,6 +98,11 @@ enum class UnitArchetype {
     HIVE_TYRANT,
     BIOVORE,
     SPORE_MINE
+}
+
+enum class PowerSwordProfile(val label: String) {
+    STRIKE("STRIKE (A3 S7 AP-3 D3 DEV)"),
+    SWEEP("SWEEP (A5 S6 AP-2 D2 SUST 1)")
 }
 
 @Immutable
@@ -141,6 +159,7 @@ data class UnitTemplate(
     val passiveDesc: String,
     val weaponChoice: WarriorWeaponChoice? = null,
     val terminatorWeapon: TerminatorWeaponChoice? = null,
+    val legionaryWeapon: LegionaryWeaponChoice? = null,
     val mainWeaponName: String = "Primary Weapon",
     val mainWeaponAssault: Boolean = false,
     val mainWeaponHeavy: Boolean = false,
@@ -179,9 +198,216 @@ data class UnitTemplate(
     val warriorMeleeProfile: WeaponProfile? = null,
     val warriorRangedProfile: WeaponProfile? = null,
     val terminatorHammerProfile: WeaponProfile? = null,
-    val terminatorClawsProfile: WeaponProfile? = null
+    val terminatorClawsProfile: WeaponProfile? = null,
+    val legionaryBoltgunProfile: WeaponProfile? = null,
+    val legionaryChainswordProfile: WeaponProfile? = null
 ) {
     val maxTotalWounds: Int get() = squadSize * woundsPerModel
+
+    fun availableWeaponOptions(): List<UnitWeaponOptionInfo> = when (archetype) {
+        UnitArchetype.LEGIONARY -> LegionaryWeaponChoice.entries.map {
+            UnitWeaponOptionInfo(it.name, it.shortLabel, it.label)
+        }
+        UnitArchetype.TERMINATOR -> TerminatorWeaponChoice.entries.map {
+            UnitWeaponOptionInfo(it.name, it.shortLabel, it.label)
+        }
+        UnitArchetype.WARRIOR -> WarriorWeaponChoice.entries.map {
+            UnitWeaponOptionInfo(it.name, it.shortLabel, it.label)
+        }
+        else -> emptyList()
+    }
+
+    fun activeWeaponOptionKey(): String = when (archetype) {
+        UnitArchetype.LEGIONARY -> (legionaryWeapon ?: if (isRangedMain) LegionaryWeaponChoice.BOLTGUN else LegionaryWeaponChoice.CHAINSWORD).name
+        UnitArchetype.TERMINATOR -> (terminatorWeapon ?: TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD).name
+        UnitArchetype.WARRIOR -> (weaponChoice ?: WarriorWeaponChoice.BONESWORDS).name
+        else -> ""
+    }
+
+    fun resolveWeaponOption(optionKey: String): UnitTemplate {
+        val key = optionKey.trim().ifBlank { activeWeaponOptionKey() }
+        if (key.isBlank()) return this
+        return when (archetype) {
+            UnitArchetype.LEGIONARY -> {
+                val choice = LegionaryWeaponChoice.entries.firstOrNull { it.name == key }
+                    ?: legionaryWeapon
+                    ?: LegionaryWeaponChoice.BOLTGUN
+                val boltgunProf = legionaryBoltgunProfile ?: WeaponProfile(
+                    name = "Boltgun",
+                    range = 5,
+                    attacksPerModel = 2,
+                    skill = 3,
+                    strength = 5,
+                    armorPen = 1,
+                    damage = 1,
+                    assault = true
+                )
+                val chainswordProf = legionaryChainswordProfile ?: WeaponProfile(
+                    name = "Astartes Chainsword",
+                    range = 1,
+                    attacksPerModel = 4,
+                    skill = 3,
+                    strength = 5,
+                    armorPen = 1,
+                    damage = 1
+                )
+                if (choice == LegionaryWeaponChoice.BOLTGUN) {
+                    copy(
+                        legionaryWeapon = choice,
+                        range = boltgunProf.range.coerceAtLeast(2),
+                        attacksPerModel = boltgunProf.attacksPerModel,
+                        ballisticSkill = boltgunProf.skill,
+                        weaponSkill = chainswordProf.skill,
+                        strength = boltgunProf.strength,
+                        armorPen = boltgunProf.armorPen,
+                        damage = boltgunProf.damage,
+                        mainWeaponName = boltgunProf.name,
+                        mainWeaponAssault = boltgunProf.assault,
+                        mainWeaponPistol = boltgunProf.pistol,
+                        mainSustainedHits = boltgunProf.sustainedHits,
+                        mainTwinLinked = boltgunProf.twinLinked,
+                        meleeWeaponName = "Close combat weapon",
+                        meleeAttacks = 3,
+                        meleeWeaponSkill = 3,
+                        meleeStrength = 4,
+                        meleeArmorPen = 0,
+                        meleeDamage = 1,
+                        meleeSustainedHits = 0,
+                        meleeTwinLinked = false,
+                        legionaryBoltgunProfile = boltgunProf,
+                        legionaryChainswordProfile = chainswordProf
+                    )
+                } else {
+                    copy(
+                        legionaryWeapon = choice,
+                        range = 1,
+                        attacksPerModel = chainswordProf.attacksPerModel,
+                        ballisticSkill = boltgunProf.skill,
+                        weaponSkill = chainswordProf.skill,
+                        strength = chainswordProf.strength,
+                        armorPen = chainswordProf.armorPen,
+                        damage = chainswordProf.damage,
+                        mainWeaponName = chainswordProf.name,
+                        mainWeaponAssault = false,
+                        mainWeaponPistol = false,
+                        mainSustainedHits = chainswordProf.sustainedHits,
+                        mainTwinLinked = chainswordProf.twinLinked,
+                        meleeWeaponName = chainswordProf.name,
+                        meleeAttacks = chainswordProf.attacksPerModel,
+                        meleeWeaponSkill = chainswordProf.skill,
+                        meleeStrength = chainswordProf.strength,
+                        meleeArmorPen = chainswordProf.armorPen,
+                        meleeDamage = chainswordProf.damage,
+                        meleeSustainedHits = chainswordProf.sustainedHits,
+                        meleeTwinLinked = chainswordProf.twinLinked,
+                        legionaryBoltgunProfile = boltgunProf,
+                        legionaryChainswordProfile = chainswordProf
+                    )
+                }
+            }
+
+            UnitArchetype.TERMINATOR -> {
+                val choice = TerminatorWeaponChoice.entries.firstOrNull { it.name == key }
+                    ?: terminatorWeapon
+                    ?: TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD
+                val hammerProf = terminatorHammerProfile ?: WeaponProfile(
+                    name = "Thunder Hammer & Storm Shield",
+                    range = 1,
+                    attacksPerModel = 3,
+                    skill = 3,
+                    strength = 8,
+                    armorPen = 2,
+                    damage = 3
+                )
+                val clawsProf = terminatorClawsProfile ?: WeaponProfile(
+                    name = "Twin Lightning Claws",
+                    range = 1,
+                    attacksPerModel = 6,
+                    skill = 3,
+                    strength = 5,
+                    armorPen = 2,
+                    damage = 1,
+                    twinLinked = true
+                )
+                val active = if (choice == TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD) hammerProf else clawsProf
+                val resolvedWounds = when {
+                    choice == TerminatorWeaponChoice.LIGHTNING_CLAWS && woundsPerModel == 4 -> 3
+                    choice == TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD && woundsPerModel == 3 -> 4
+                    else -> woundsPerModel
+                }
+                copy(
+                    terminatorWeapon = choice,
+                    woundsPerModel = resolvedWounds,
+                    range = 1,
+                    attacksPerModel = active.attacksPerModel,
+                    weaponSkill = active.skill,
+                    strength = active.strength,
+                    armorPen = active.armorPen,
+                    damage = active.damage,
+                    mainWeaponName = active.name,
+                    mainWeaponAssault = false,
+                    mainWeaponPistol = false,
+                    mainSustainedHits = active.sustainedHits,
+                    mainTwinLinked = active.twinLinked,
+                    terminatorHammerProfile = hammerProf,
+                    terminatorClawsProfile = clawsProf
+                )
+            }
+
+            UnitArchetype.WARRIOR -> {
+                val choice = WarriorWeaponChoice.entries.firstOrNull { it.name == key }
+                    ?: weaponChoice
+                    ?: WarriorWeaponChoice.BONESWORDS
+                val meleeProf = warriorMeleeProfile ?: WeaponProfile(
+                    name = "Tyranid Warrior Claws & Talons",
+                    range = 1,
+                    attacksPerModel = 6,
+                    skill = 3,
+                    strength = 5,
+                    armorPen = 2,
+                    damage = 1,
+                    twinLinked = true
+                )
+                val rangedProf = warriorRangedProfile ?: WeaponProfile(
+                    name = "Deathspitter",
+                    range = 5,
+                    attacksPerModel = 3,
+                    skill = 4,
+                    strength = 5,
+                    armorPen = 1,
+                    damage = 1
+                )
+                val active = if (choice == WarriorWeaponChoice.BONESWORDS) meleeProf else rangedProf
+                copy(
+                    weaponChoice = choice,
+                    range = active.range,
+                    attacksPerModel = active.attacksPerModel,
+                    ballisticSkill = rangedProf.skill,
+                    weaponSkill = meleeProf.skill,
+                    strength = active.strength,
+                    armorPen = active.armorPen,
+                    damage = active.damage,
+                    mainWeaponName = active.name,
+                    mainWeaponAssault = active.assault,
+                    mainWeaponPistol = active.pistol,
+                    mainSustainedHits = active.sustainedHits,
+                    mainTwinLinked = active.twinLinked,
+                    meleeWeaponName = meleeProf.name,
+                    meleeAttacks = meleeProf.attacksPerModel,
+                    meleeWeaponSkill = meleeProf.skill,
+                    meleeStrength = meleeProf.strength,
+                    meleeArmorPen = meleeProf.armorPen,
+                    meleeDamage = meleeProf.damage,
+                    meleeSustainedHits = meleeProf.sustainedHits,
+                    meleeTwinLinked = meleeProf.twinLinked,
+                    warriorMeleeProfile = meleeProf,
+                    warriorRangedProfile = rangedProf
+                )
+            }
+
+            else -> this
+        }
+    }
     val hasPistol: Boolean get() = pistolDamage > 0 && pistolRange > 0
     val hasAuxRanged: Boolean get() = auxRangedProfile != null && auxRangedProfile.damage > 0 && auxRangedProfile.range > 1
     val isRangedMain: Boolean get() = range > 1
@@ -207,7 +433,7 @@ data class UnitTemplate(
             archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR || role.contains("Alliance", ignoreCase = true) || role.contains("Death Company", ignoreCase = true) ->
                 UnitRoleCategory.ALLIANCE_IMPERIUM
 
-            isHero || archetype == UnitArchetype.CAPTAIN || archetype == UnitArchetype.CAPTAIN_TITUS || archetype == UnitArchetype.HIVE_TYRANT ||
+            isHero || archetype == UnitArchetype.CAPTAIN || archetype == UnitArchetype.CAPTAIN_TITUS || archetype == UnitArchetype.MALUM_CAEDO || archetype == UnitArchetype.HIVE_TYRANT ||
                 role.contains("Hero", ignoreCase = true) || role.contains("Character", ignoreCase = true) || role.contains("Leader", ignoreCase = true) ->
                 UnitRoleCategory.HERO_CHARACTER
 
@@ -230,7 +456,8 @@ data class UnitTemplate(
 @Immutable
 data class RosterSlot(
     val slotId: String,
-    val templateId: String
+    val templateId: String,
+    val weaponOption: String = ""
 )
 
 enum class TerrainType {
@@ -238,6 +465,8 @@ enum class TerrainType {
     RUIN_WALL,
     PILLAR,
     BARRICADE,
+    CONTAINER,
+    CRATE,
     CRATER,
     OBJECTIVE
 }
@@ -308,10 +537,19 @@ data class BattleUnit(
     val isHero: Boolean = false,
     val hasFeelNoPain: Boolean = false,
     val inheritedPassiveIds: List<String> = emptyList(),
-    val honourOfUltramarPendingRemoval: Boolean = false
+    val honourOfUltramarPendingRemoval: Boolean = false,
+    val powerSwordProfile: PowerSwordProfile = PowerSwordProfile.STRIKE,
+    val wrathNextTurnMoveBonusCm: Int = 0,
+    val wrathChargeBonusDice: Int = 0,
+    val attackedCountThisEnemyTurn: Int = 0,
+    val wasChargedByEnemy: Boolean = false
 ) {
+    val isCaptainTitus: Boolean
+        get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
+    val isMalumCaedo: Boolean
+        get() = template.archetype == UnitArchetype.MALUM_CAEDO || template.id == "malum_caedo"
     val isHeroLeader: Boolean
-        get() = isHero || template.isHero || template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
+        get() = isHero || template.isHero || isCaptainTitus || isMalumCaedo
     val pos: GridPos get() = GridPos(x, y)
     val worldPos: WorldPos get() = WorldPos(worldX, worldY)
     val isAlive: Boolean get() = totalWounds > 0
@@ -527,7 +765,8 @@ data class DiscoveredCoopRoom(
 data class CoopRosterUnit(
     val entryId: String,
     val ownerPlayerId: String,
-    val templateId: String
+    val templateId: String,
+    val weaponOption: String = ""
 )
 
 @Immutable

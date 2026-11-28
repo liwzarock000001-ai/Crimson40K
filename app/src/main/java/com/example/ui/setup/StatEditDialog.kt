@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.model.LegionaryWeaponChoice
 import com.example.model.TerminatorWeaponChoice
 import com.example.model.UnitArchetype
 import com.example.model.UnitTemplate
@@ -78,7 +79,8 @@ fun StatEditDialog(
 ) {
     val pal = factionPalette(template.faction)
     val isWarrior = template.archetype == UnitArchetype.WARRIOR
-    val isTerminator = template.archetype == UnitArchetype.TERMINATOR || template.archetype == UnitArchetype.CHAOS_TERMINATOR
+    val isTerminator = template.archetype == UnitArchetype.TERMINATOR
+    val isLegionary = template.archetype == UnitArchetype.LEGIONARY
 
     // Core unit profile
     var points by remember(template.id) { mutableStateOf(template.points.toString()) }
@@ -200,6 +202,57 @@ fun StatEditDialog(
     var tClawAp by remember(template.id) { mutableStateOf(initTermClaws.armorPen.toString()) }
     var tClawD by remember(template.id) { mutableStateOf(initTermClaws.damage.toString()) }
     var tClawSus by remember(template.id) { mutableStateOf(initTermClaws.sustainedHits.toString()) }
+
+    // Independent Legionary Weapon 1 (Boltgun Ranged) & Weapon 2 (Astartes Chainsword Melee)
+    val initLegBoltgun = remember(template.id) {
+        template.legionaryBoltgunProfile ?: WeaponProfile(
+            name = "Boltgun",
+            range = if (template.range > 1) template.range else 5,
+            attacksPerModel = if (template.range > 1) template.attacksPerModel else 2,
+            skill = template.ballisticSkill,
+            strength = if (template.range > 1) template.strength else 5,
+            armorPen = if (template.range > 1) template.armorPen else 1,
+            damage = if (template.range > 1) template.damage else 1,
+            sustainedHits = if (template.range > 1) template.mainSustainedHits else 0,
+            assault = if (template.range > 1) template.mainWeaponAssault else true,
+            pistol = if (template.range > 1) template.mainWeaponPistol else false
+        )
+    }
+    val initLegChainsword = remember(template.id) {
+        template.legionaryChainswordProfile ?: WeaponProfile(
+            name = "Astartes Chainsword",
+            range = 1,
+            attacksPerModel = if (template.range <= 1) template.attacksPerModel else 4,
+            skill = if (template.range <= 1) template.weaponSkill else 3,
+            strength = if (template.range <= 1) template.strength else 5,
+            armorPen = if (template.range <= 1) template.armorPen else 1,
+            damage = if (template.range <= 1) template.damage else 1,
+            sustainedHits = if (template.range <= 1) template.mainSustainedHits else 0
+        )
+    }
+    var legionaryWeapon by remember(template.id) {
+        mutableStateOf(
+            template.legionaryWeapon
+                ?: if (template.range > 1) LegionaryWeaponChoice.BOLTGUN else LegionaryWeaponChoice.CHAINSWORD
+        )
+    }
+    var legWeaponMenuExpanded by remember { mutableStateOf(false) }
+    var legBoltRange by remember(template.id) { mutableStateOf(initLegBoltgun.range.toString()) }
+    var legBoltA by remember(template.id) { mutableStateOf(initLegBoltgun.attacksPerModel.toString()) }
+    var legBoltBs by remember(template.id) { mutableStateOf(initLegBoltgun.skill.toString()) }
+    var legBoltS by remember(template.id) { mutableStateOf(initLegBoltgun.strength.toString()) }
+    var legBoltAp by remember(template.id) { mutableStateOf(initLegBoltgun.armorPen.toString()) }
+    var legBoltD by remember(template.id) { mutableStateOf(initLegBoltgun.damage.toString()) }
+    var legBoltSus by remember(template.id) { mutableStateOf(initLegBoltgun.sustainedHits.toString()) }
+    var legBoltAssault by remember(template.id) { mutableStateOf(initLegBoltgun.assault) }
+    var legBoltPistol by remember(template.id) { mutableStateOf(initLegBoltgun.pistol) }
+
+    var legChainA by remember(template.id) { mutableStateOf(initLegChainsword.attacksPerModel.toString()) }
+    var legChainWs by remember(template.id) { mutableStateOf(initLegChainsword.skill.toString()) }
+    var legChainS by remember(template.id) { mutableStateOf(initLegChainsword.strength.toString()) }
+    var legChainAp by remember(template.id) { mutableStateOf(initLegChainsword.armorPen.toString()) }
+    var legChainD by remember(template.id) { mutableStateOf(initLegChainsword.damage.toString()) }
+    var legChainSus by remember(template.id) { mutableStateOf(initLegChainsword.sustainedHits.toString()) }
 
     // Pistol stats
     var pistolAttacks by remember(template.id) { mutableStateOf(template.pistolAttacks.toString()) }
@@ -410,6 +463,74 @@ fun StatEditDialog(
                                 TwoFieldRow("Melee Attacks (A)", tClawA, { tClawA = it }, "Weapon WS (2-6+)", tClawWs, { tClawWs = it })
                                 TwoFieldRow("Strength S (1-20)", tClawS, { tClawS = it }, "Armor Pen (0-5)", tClawAp, { tClawAp = it })
                                 TwoFieldRow("Melee Damage (D)", tClawD, { tClawD = it }, "Sustained Hits X (0-6)", tClawSus, { tClawSus = it })
+                            }
+
+                            isLegionary -> {
+                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
+                                Text("DEFAULT LOADOUT (PICK ONE — EACH SQUAD CAN OVERRIDE)", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                ExposedDropdownMenuBox(
+                                    expanded = legWeaponMenuExpanded,
+                                    onExpandedChange = { legWeaponMenuExpanded = it }
+                                ) {
+                                    OutlinedTextField(
+                                        value = legionaryWeapon.label,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        shape = grimdarkBevelShape(4.dp),
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = legWeaponMenuExpanded) },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = InputDark,
+                                            unfocusedContainerColor = InputDark,
+                                            focusedBorderColor = pal.trimBorder,
+                                            unfocusedBorderColor = BorderSteel,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                            .fillMaxWidth()
+                                            .testTag("legionary_weapon_dropdown")
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = legWeaponMenuExpanded,
+                                        onDismissRequest = { legWeaponMenuExpanded = false },
+                                        modifier = Modifier.background(CardSlate)
+                                    ) {
+                                        LegionaryWeaponChoice.entries.forEach { choice ->
+                                            DropdownMenuItem(
+                                                text = { Text(choice.label, color = TextPrimary) },
+                                                onClick = {
+                                                    legionaryWeapon = choice
+                                                    legWeaponMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "Exclusive choice: Boltgun squads fight with Close combat weapon (A3 S4 AP0 D1); Chainsword squads use Bolt Pistol for ranged.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = WarmAmber
+                                )
+
+                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
+                                Text("WEAPON 1: BOLTGUN (RANGED OPTION)", style = MaterialTheme.typography.labelMedium, color = TacticalCyan)
+                                TwoFieldRow("Attack Range (Tiles)", legBoltRange, { legBoltRange = it }, "Ranged Attacks (A)", legBoltA, { legBoltA = it })
+                                TwoFieldRow("Ballistic BS (2-6+)", legBoltBs, { legBoltBs = it }, "Strength S (1-20)", legBoltS, { legBoltS = it })
+                                TwoFieldRow("Armor Pen (0-5)", legBoltAp, { legBoltAp = it }, "Ranged Damage (D)", legBoltD, { legBoltD = it })
+                                StatTextField("Sustained Hits X (0-6)", legBoltSus, { legBoltSus = it })
+                                WeaponTagSwitches(
+                                    assaultChecked = legBoltAssault,
+                                    onAssaultChanged = { legBoltAssault = it },
+                                    pistolChecked = legBoltPistol,
+                                    onPistolChanged = { legBoltPistol = it }
+                                )
+
+                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
+                                Text("WEAPON 2: ASTARTES CHAINSWORD (MELEE OPTION • 2CM)", style = MaterialTheme.typography.labelMedium, color = ImperialGold)
+                                TwoFieldRow("Melee Attacks (A)", legChainA, { legChainA = it }, "Weapon WS (2-6+)", legChainWs, { legChainWs = it })
+                                TwoFieldRow("Strength S (1-20)", legChainS, { legChainS = it }, "Armor Pen (0-5)", legChainAp, { legChainAp = it })
+                                TwoFieldRow("Melee Damage (D)", legChainD, { legChainD = it }, "Sustained Hits X (0-6)", legChainSus, { legChainSus = it })
                             }
 
                             isRangedNow -> {
@@ -644,6 +765,38 @@ fun StatEditDialog(
                                             terminatorHammerProfile = savedHammer,
                                             terminatorClawsProfile = savedClaws
                                         )
+                                    }
+
+                                    isLegionary -> {
+                                        val savedBoltgun = WeaponProfile(
+                                            name = "Boltgun",
+                                            range = legBoltRange.toIntOrNull()?.coerceIn(2, 12) ?: initLegBoltgun.range,
+                                            attacksPerModel = legBoltA.toIntOrNull()?.coerceIn(1, 10) ?: initLegBoltgun.attacksPerModel,
+                                            skill = legBoltBs.toIntOrNull()?.coerceIn(2, 6) ?: initLegBoltgun.skill,
+                                            strength = legBoltS.toIntOrNull()?.coerceIn(1, 20) ?: initLegBoltgun.strength,
+                                            armorPen = legBoltAp.toIntOrNull()?.coerceIn(0, 5) ?: initLegBoltgun.armorPen,
+                                            damage = legBoltD.toIntOrNull()?.coerceIn(1, 500) ?: initLegBoltgun.damage,
+                                            sustainedHits = legBoltSus.toIntOrNull()?.coerceIn(0, 6) ?: initLegBoltgun.sustainedHits,
+                                            assault = legBoltAssault,
+                                            pistol = legBoltPistol,
+                                            twinLinked = initLegBoltgun.twinLinked
+                                        )
+                                        val savedChainsword = WeaponProfile(
+                                            name = "Astartes Chainsword",
+                                            range = 1,
+                                            attacksPerModel = legChainA.toIntOrNull()?.coerceIn(1, 10) ?: initLegChainsword.attacksPerModel,
+                                            skill = legChainWs.toIntOrNull()?.coerceIn(2, 6) ?: initLegChainsword.skill,
+                                            strength = legChainS.toIntOrNull()?.coerceIn(1, 20) ?: initLegChainsword.strength,
+                                            armorPen = legChainAp.toIntOrNull()?.coerceIn(0, 5) ?: initLegChainsword.armorPen,
+                                            damage = legChainD.toIntOrNull()?.coerceIn(1, 500) ?: initLegChainsword.damage,
+                                            sustainedHits = legChainSus.toIntOrNull()?.coerceIn(0, 6) ?: initLegChainsword.sustainedHits,
+                                            twinLinked = initLegChainsword.twinLinked
+                                        )
+                                        baseSaved.copy(
+                                            legionaryWeapon = legionaryWeapon,
+                                            legionaryBoltgunProfile = savedBoltgun,
+                                            legionaryChainswordProfile = savedChainsword
+                                        ).resolveWeaponOption(legionaryWeapon.name)
                                     }
 
                                     else -> {

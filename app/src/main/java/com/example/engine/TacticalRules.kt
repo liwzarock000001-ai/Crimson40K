@@ -82,11 +82,30 @@ object TacticalRules {
 
     fun hasEffectivePassive(unit: BattleUnit, templateId: String, allUnits: List<BattleUnit>? = null): Boolean {
         if (unit.template.id == templateId || templateId in unit.inheritedPassiveIds) return true
-        if (templateId == "captain_titus" && unit.isHeroLeader) return true
+        if (templateId == "captain_titus" && unit.isCaptainTitus) return true
+        if (templateId == "malum_caedo" && unit.isMalumCaedo) return true
         val partner = partnerOf(unit, allUnits) ?: return false
         if (partner.template.id == templateId || templateId in partner.inheritedPassiveIds) return true
-        if (templateId == "captain_titus" && partner.isHeroLeader) return true
+        if (templateId == "captain_titus" && partner.isCaptainTitus) return true
+        if (templateId == "malum_caedo" && partner.isMalumCaedo) return true
         return false
+    }
+
+    fun hasMalumCaedoTeamAura(unit: BattleUnit, allUnits: List<BattleUnit>?): Boolean {
+        if (allUnits == null) return false
+        if (unit.isMalumCaedo) return true
+        val partner = partnerOf(unit, allUnits)
+        if (partner?.isMalumCaedo == true) return true
+        return allUnits.any { it.isAlive && it.isAllyOf(unit) && it.isMalumCaedo }
+    }
+
+    fun effectiveAttackedCountThisEnemyTurn(unit: BattleUnit, allUnits: List<BattleUnit>?): Int {
+        var cnt = unit.attackedCountThisEnemyTurn
+        val partner = partnerOf(unit, allUnits)
+        if (partner != null) {
+            cnt = maxOf(cnt, partner.attackedCountThisEnemyTurn)
+        }
+        return cnt
     }
 
     fun feelNoPainTarget(unit: BattleUnit, allUnits: List<BattleUnit>? = null): Int? {
@@ -96,31 +115,37 @@ object TacticalRules {
             val cur = best
             best = if (cur == null) valid else minOf(cur, valid)
         }
-        if (unit.isHeroLeader || hasEffectivePassive(unit, "captain_titus", allUnits)) {
+        if (unit.isCaptainTitus) {
             consider(5)
+        }
+        if (unit.isMalumCaedo || unit.template.feelNoPainTarget == 4 || hasEffectivePassive(unit, "malum_caedo", allUnits)) {
+            consider(4)
         }
         val selfTplFnp = unit.template.feelNoPainTarget?.takeIf { it in 2..6 }
         consider(selfTplFnp)
         for (pid in unit.inheritedPassiveIds) {
             if (pid == "captain_titus") consider(5)
+            else if (pid == "malum_caedo") consider(4)
             else DefaultCatalog.defaultTemplates.firstOrNull { it.id == pid }?.feelNoPainTarget?.let(::consider)
         }
         // Mutually share Feel No Pain between Leader and attached Bodyguard Squad
         val partner = partnerOf(unit, allUnits)
         if (partner != null) {
-            if (partner.isHeroLeader) consider(5)
+            if (partner.isCaptainTitus) consider(5)
+            if (partner.isMalumCaedo || partner.template.feelNoPainTarget == 4) consider(4)
             val partnerTplFnp = partner.template.feelNoPainTarget?.takeIf { it in 2..6 }
             consider(partnerTplFnp)
             if (partnerTplFnp == null && partner.hasFeelNoPain) {
-                consider(5)
+                consider(if (partner.isMalumCaedo) 4 else 5)
             }
             for (pid in partner.inheritedPassiveIds) {
                 if (pid == "captain_titus") consider(5)
+                else if (pid == "malum_caedo") consider(4)
                 else DefaultCatalog.defaultTemplates.firstOrNull { it.id == pid }?.feelNoPainTarget?.let(::consider)
             }
         }
         if (best == null && unit.hasFeelNoPain) {
-            consider(5)
+            consider(if (unit.isMalumCaedo) 4 else 5)
         }
         return best
     }
@@ -453,11 +478,20 @@ object TacticalRules {
                 if (MapGenerator.blocksLos(map[cy][cx])) return false
             }
             val e2 = 2 * err
-            if (e2 > -dy) {
+            val stepX = e2 > -dy
+            val stepY = e2 < dx
+            if (stepX && stepY) {
+                val nx = cx + sx
+                val ny = cy + sy
+                val blockX = nx in 0 until W && cy in 0 until H && MapGenerator.blocksLos(map[cy][nx])
+                val blockY = cx in 0 until W && ny in 0 until H && MapGenerator.blocksLos(map[ny][cx])
+                if (blockX && blockY) return false
+            }
+            if (stepX) {
                 err -= dy
                 cx += sx
             }
-            if (e2 < dx) {
+            if (stepY) {
                 err += dx
                 cy += sy
             }
@@ -475,20 +509,18 @@ object TacticalRules {
         map: Array<Array<TerrainType>>
     ): Boolean {
         val defTerrain = map[defY][defX]
-        if (defTerrain == TerrainType.CRATER || defTerrain == TerrainType.BARRICADE || defTerrain == TerrainType.OBJECTIVE) {
+        if (defTerrain == TerrainType.CRATER || defTerrain == TerrainType.OBJECTIVE) {
             return true
         }
         val dirX = (atkX - defX).coerceIn(-1, 1)
         val dirY = (atkY - defY).coerceIn(-1, 1)
         val cx1 = defX + dirX
         if (cx1 in 0 until W && !(cx1 == atkX && defY == atkY)) {
-            val t = map[defY][cx1]
-            if (t == TerrainType.BARRICADE || t == TerrainType.RUIN_WALL) return true
+            if (MapGenerator.isProp(map[defY][cx1])) return true
         }
         val cy2 = defY + dirY
         if (cy2 in 0 until H && !(defX == atkX && cy2 == atkY)) {
-            val t = map[cy2][defX]
-            if (t == TerrainType.BARRICADE || t == TerrainType.RUIN_WALL) return true
+            if (MapGenerator.isProp(map[cy2][defX])) return true
         }
         return false
     }
@@ -575,10 +607,18 @@ object TacticalRules {
         WeaponMode.SKILL -> if (isMelee) 0 else attacker.template.mainAntiFly
     }
 
-    fun weaponCleave(attacker: BattleUnit, mode: WeaponMode, isMelee: Boolean): Int = when (mode) {
-        WeaponMode.MAIN, WeaponMode.SKILL -> if (isMelee && !attacker.template.isRangedMain) attacker.template.mainCleave else 0
-        else -> 0
-    }.coerceAtLeast(0)
+    fun weaponCleave(attacker: BattleUnit, mode: WeaponMode, isMelee: Boolean, allUnits: List<BattleUnit>? = null): Int {
+        var base = when (mode) {
+            WeaponMode.MAIN, WeaponMode.SKILL -> if (isMelee) attacker.template.mainCleave else 0
+            else -> 0
+        }.coerceAtLeast(0)
+        val partner = partnerOf(attacker, allUnits)
+        val isChargingOrCharged = attacker.hasCharged || attacker.wasChargedByEnemy || partner?.hasCharged == true || partner?.wasChargedByEnemy == true
+        if (isMelee && isChargingOrCharged && hasMalumCaedoTeamAura(attacker, allUnits)) {
+            base += 1
+        }
+        return base
+    }
 
     fun modeUsesMelee(attacker: BattleUnit, mode: WeaponMode): Boolean =
         weaponRange(attacker, mode) <= 1 || (mode == WeaponMode.MAIN && attacker.hasCharged)
@@ -720,7 +760,9 @@ object TacticalRules {
     ): ChargePreview? {
         if (!charger.canCharge || isEngagedInMelee(charger, allUnits) || !target.isAlive || target.isCloaked || charger.isAllyOf(target)) return null
         val curDist = hypot(charger.worldX - target.worldX, charger.worldY - target.worldY)
-        val maxChargeCenterDist = (12.0f / CM_PER_TILE) + MELEE_MAX_CENTER_TILES
+        val hasWrathCharge = charger.wrathChargeBonusDice > 0 || (partnerOf(charger, allUnits)?.wrathChargeBonusDice ?: 0) > 0
+        val maxChargeCmAllowed = 12.0f + (if (hasWrathCharge) 6.0f else 0f)
+        val maxChargeCenterDist = (maxChargeCmAllowed / CM_PER_TILE) + MELEE_MAX_CENTER_TILES
         if (curDist <= MELEE_MAX_CENTER_TILES || curDist > maxChargeCenterDist) return null
 
         // Check direct straight-line charge point at 1.05 tiles from target
@@ -733,8 +775,8 @@ object TacticalRules {
         ) {
             val dTiles = hypot(directX - charger.worldX, directY - charger.worldY)
             val dCm = dTiles * CM_PER_TILE
-            if (dCm <= 12.0f + 0.05f) {
-                val reqRoll = ceil(dCm.toDouble()).toInt().coerceIn(2, 12)
+            if (dCm <= maxChargeCmAllowed + 0.05f) {
+                val reqRoll = ceil(dCm.toDouble()).toInt().coerceIn(2, if (hasWrathCharge) 18 else 12)
                 return ChargePreview(
                     targetUid = target.uid,
                     targetName = target.template.name,
@@ -749,7 +791,7 @@ object TacticalRules {
         }
 
         // Fallback BFS around obstacles to find closest walkable engagement tile adjacent to target
-        val maxChargeTilesBfs = ceil(12.0f / CM_PER_TILE).toInt() + 1
+        val maxChargeTilesBfs = ceil(maxChargeCmAllowed / CM_PER_TILE).toInt() + 1
         val search = computeReachableTiles(charger, map, allUnits, maxMpOverride = maxChargeTilesBfs)
         var bestTile: GridPos? = null
         var bestWorldDist = Float.MAX_VALUE
@@ -774,7 +816,7 @@ object TacticalRules {
                         py = step.y.toFloat()
                     }
                     val pathCm = pathLen * CM_PER_TILE
-                    if (pathCm <= 12.0f + 0.05f && pathLen < bestWorldDist) {
+                    if (pathCm <= maxChargeCmAllowed + 0.05f && pathLen < bestWorldDist) {
                         bestWorldDist = pathLen
                         bestTile = gp
                     }
@@ -785,7 +827,7 @@ object TacticalRules {
         val tilePath = reconstructPath(dest, charger.pos, search.parents)
         val worldPath = tilePath.map { WorldPos(it.x.toFloat(), it.y.toFloat()) }
         val distCm = bestWorldDist * CM_PER_TILE
-        val reqRoll = ceil(distCm.toDouble()).toInt().coerceIn(2, 12)
+        val reqRoll = ceil(distCm.toDouble()).toInt().coerceIn(2, if (hasWrathCharge) 18 else 12)
         return ChargePreview(
             targetUid = target.uid,
             targetName = target.template.name,

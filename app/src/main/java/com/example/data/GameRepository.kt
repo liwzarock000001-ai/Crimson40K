@@ -21,6 +21,12 @@ class GameRepository(private val gameDao: GameDao) {
         gameDao.insertBattleRecord(record)
     }
 
+    suspend fun getRecentBattlesOnce(): List<BattleRecordEntity> = gameDao.getRecentBattlesOnce()
+
+    suspend fun replaceBattleRecords(records: List<BattleRecordEntity>) {
+        gameDao.replaceBattleRecords(records)
+    }
+
     suspend fun getSavedBattleOnce(): SavedSkirmishBattleEntity? = gameDao.getSavedBattleOnce()
 
     suspend fun saveSkirmishBattle(battle: SavedSkirmishBattleEntity) {

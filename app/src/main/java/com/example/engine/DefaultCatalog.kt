@@ -1,17 +1,19 @@
 package com.example.engine
 
 import com.example.model.Faction
+import com.example.model.LegionaryWeaponChoice
 import com.example.model.RosterSlot
 import com.example.model.TerminatorWeaponChoice
 import com.example.model.UnitArchetype
 import com.example.model.UnitTemplate
 import com.example.model.WarriorWeaponChoice
+import com.example.model.WeaponProfile
 import org.json.JSONArray
 import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 18
+    const val CATALOG_EDITION = 20
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
@@ -274,6 +276,49 @@ object DefaultCatalog {
             leadableIds = listOf("intercessors", "assault_intercessors", "hellblasters", "bladeguard_veterans")
         ),
         UnitTemplate(
+            id = "malum_caedo",
+            name = "Malum Caedo",
+            faction = Faction.MARINES,
+            archetype = UnitArchetype.MALUM_CAEDO,
+            role = "HERO • Ultramarine Veteran",
+            points = 150,
+            squadSize = 1,
+            woundsPerModel = 6,
+            toughness = 5,
+            save = 2,
+            invulnSave = null,
+            armorPen = 1,
+            moveCm = 15,
+            strength = 5,
+            damage = 2,
+            attacksPerModel = 8,
+            range = 1,
+            ballisticSkill = 2,
+            weaponSkill = 2,
+            leadership = 6,
+            objectiveControl = 1,
+            baseDiameterMm = 40,
+            isHero = true,
+            feelNoPainTarget = 4,
+            skillName = "Wrath of Ultramar (Auto)",
+            skillDesc = "Auto Aura: Grants +1 Sustained Hits to entire team (stacking) and +1 Cleave when Charging or Charged. Also grants FNP 4+ and Wrath of Ultramar move/charge buffs (+1D6 move next turn, +1D6 charge up to 18cm, -1 BS to enemies on 2nd+ attack).",
+            skillCooldown = 0,
+            passiveName = "Power Sword Extra Attacks & Master-crafted Chainsword",
+            passiveDesc = "Master-crafted Chainsword (A8 WS2+ S5 AP-1 D2, Sustained Hits 1, Anti-Non-Monster/Vehicle 2+, Cleave 2). Power Sword Extra Attacks (Strike: A3 S7 AP-3 D3 Devastating Wounds OR Sweep: A5 S6 AP-2 D2 Sustained Hits 1). Leader of Assault Intercessors and Bladeguard Veterans.",
+            mainWeaponName = "Master-crafted Chainsword",
+            mainSustainedHits = 1,
+            mainCleave = 2,
+            meleeWeaponName = "Master-crafted Chainsword",
+            meleeAttacks = 8,
+            meleeWeaponSkill = 2,
+            meleeStrength = 5,
+            meleeArmorPen = 1,
+            meleeDamage = 2,
+            meleeSustainedHits = 1,
+            meleeAntiNonMonsterVehicle = 2,
+            leadableIds = listOf("assault_intercessors", "bladeguard_veterans")
+        ),
+        UnitTemplate(
             id = "terminators",
             name = "Assault Terminator",
             faction = Faction.MARINES,
@@ -491,14 +536,15 @@ object DefaultCatalog {
             skillDesc = "Auto-activates when starting to shoot or fight: Re-roll unmodified Wound rolls of 1 for 1 turn (shooting, melee & counter-attacks). Cooldown: 1 Turn.",
             skillCooldown = 1,
             passiveName = "Dark Pacts",
-            passiveDesc = "When selected to shoot or fight, may make a Dark Pact: take a 2D6 Leadership test (fail: D3 mortal wounds), then gain [LETHAL HITS] or [SUSTAINED HITS 1] for that phase.",
+            passiveDesc = "Dark Pacts: 2D6 Ld test (fail: D3 MW) for [LETHAL HITS] or [SUSTAINED HITS 1]. Choose ONE primary weapon per squad: Boltgun (24\" A2 S5 AP-1 D1 Assault) OR Astartes Chainsword (Melee A4 S5 AP-1 D1).",
+            legionaryWeapon = LegionaryWeaponChoice.BOLTGUN,
             mainWeaponName = "Boltgun",
             mainWeaponAssault = true,
-            meleeWeaponName = "Astartes Chainsword",
-            meleeAttacks = 4,
+            meleeWeaponName = "Close combat weapon",
+            meleeAttacks = 3,
             meleeWeaponSkill = 3,
-            meleeStrength = 5,
-            meleeArmorPen = 1,
+            meleeStrength = 4,
+            meleeArmorPen = 0,
             meleeDamage = 1,
             pistolWeaponName = "Bolt Pistol",
             pistolAttacks = 1,
@@ -506,7 +552,26 @@ object DefaultCatalog {
             pistolStrength = 4,
             pistolArmorPen = 0,
             pistolRange = 3,
-            pistolCooldown = 1
+            pistolCooldown = 1,
+            legionaryBoltgunProfile = WeaponProfile(
+                name = "Boltgun",
+                range = 5,
+                attacksPerModel = 2,
+                skill = 3,
+                strength = 5,
+                armorPen = 1,
+                damage = 1,
+                assault = true
+            ),
+            legionaryChainswordProfile = WeaponProfile(
+                name = "Astartes Chainsword",
+                range = 1,
+                attacksPerModel = 4,
+                skill = 3,
+                strength = 5,
+                armorPen = 1,
+                damage = 1
+            )
         ),
         UnitTemplate(
             id = "chaos_terminator",
@@ -520,11 +585,11 @@ object DefaultCatalog {
             toughness = 5,
             save = 2,
             invulnSave = 4,
-            armorPen = 2,
+            armorPen = 1,
             moveCm = 12, // 5"
-            strength = 8,
-            damage = 3,
-            attacksPerModel = 4,
+            strength = 5,
+            damage = 1,
+            attacksPerModel = 2,
             range = 5, // 24"
             ballisticSkill = 3,
             weaponSkill = 3,
@@ -535,16 +600,17 @@ object DefaultCatalog {
             skillDesc = "Teleports anywhere on the battlefield (> 8 cm from enemies) via Teleport Beacon & Warp Strike.",
             skillCooldown = 4,
             passiveName = "Mark of Chaos • Dark Pacts",
-            passiveDesc = "40mm Base, T5, 2+, 4++ Invuln, 4W. Combi-bolter & Accursed Weapons with Dark Pacts & Teleport Strike.",
+            passiveDesc = "40mm Base, T5, 2+, 4++ Invuln, 4W. Combi-bolter (24\" A2 BS3+ S5 AP-1 D1 Rapid Fire 2) & Accursed weapon (Melee A4 WS3+ S5 AP-2 D1).",
             mainWeaponName = "Combi-bolter",
-            mainWeaponAssault = true,
-            mainRapidFire = 1,
-            meleeWeaponName = "Accursed Weapons",
+            mainWeaponAssault = false,
+            mainRapidFire = 2,
+            meleeWeaponName = "Accursed weapon",
             meleeAttacks = 4,
             meleeWeaponSkill = 3,
-            meleeStrength = 8,
+            meleeStrength = 5,
             meleeArmorPen = 2,
-            meleeDamage = 2,
+            meleeDamage = 1,
+            meleeSustainedHits = 0,
             pistolWeaponName = "Bolt Pistol",
             pistolAttacks = 1,
             pistolDamage = 1,
@@ -964,6 +1030,7 @@ object DefaultCatalog {
                 put("skillCooldown", t.skillCooldown)
                 put("weaponChoice", t.weaponChoice?.name ?: "")
                 put("terminatorWeapon", t.terminatorWeapon?.name ?: "")
+                put("legionaryWeapon", t.legionaryWeapon?.name ?: "")
                 put("mainWeaponName", t.mainWeaponName)
                 put("mainWeaponAssault", t.mainWeaponAssault)
                 put("mainWeaponHeavy", t.mainWeaponHeavy)
@@ -1002,6 +1069,8 @@ object DefaultCatalog {
                 t.warriorRangedProfile?.let { put("warriorRangedProfile", profileToJson(it)) }
                 t.terminatorHammerProfile?.let { put("terminatorHammerProfile", profileToJson(it)) }
                 t.terminatorClawsProfile?.let { put("terminatorClawsProfile", profileToJson(it)) }
+                t.legionaryBoltgunProfile?.let { put("legionaryBoltgunProfile", profileToJson(it)) }
+                t.legionaryChainswordProfile?.let { put("legionaryChainswordProfile", profileToJson(it)) }
             })
         }
         return arr.toString()
@@ -1029,6 +1098,8 @@ object DefaultCatalog {
                     else existing.terminatorWeapon
                     val wcStr = obj.optString("weaponChoice")
                     val wc = if (wcStr.isNotBlank()) runCatching { WarriorWeaponChoice.valueOf(wcStr) }.getOrNull() ?: existing.weaponChoice else existing.weaponChoice
+                    val lwStr = obj.optString("legionaryWeapon")
+                    val lw = if (lwStr.isNotBlank()) runCatching { LegionaryWeaponChoice.valueOf(lwStr) }.getOrNull() ?: existing.legionaryWeapon else existing.legionaryWeapon
                     base[id] = if (id == "terminators" && tw == TerminatorWeaponChoice.LIGHTNING_CLAWS && existing.terminatorClawsProfile != null) {
                         val claws = existing.terminatorClawsProfile
                         existing.copy(
@@ -1059,8 +1130,10 @@ object DefaultCatalog {
                             mainSustainedHits = rngProf.sustainedHits,
                             mainTwinLinked = rngProf.twinLinked
                         )
+                    } else if (id == "legionaries" && lw == LegionaryWeaponChoice.CHAINSWORD) {
+                        existing.resolveWeaponOption(LegionaryWeaponChoice.CHAINSWORD.name)
                     } else {
-                        existing.copy(weaponChoice = wc, terminatorWeapon = tw)
+                        existing.copy(weaponChoice = wc, terminatorWeapon = tw, legionaryWeapon = lw)
                     }
                     continue
                 }
@@ -1068,9 +1141,12 @@ object DefaultCatalog {
                 val wc = if (wcStr.isNotBlank()) runCatching { WarriorWeaponChoice.valueOf(wcStr) }.getOrNull() else existing.weaponChoice
                 val twStr = obj.optString("terminatorWeapon")
                 val tw = if (twStr.isNotBlank()) runCatching { TerminatorWeaponChoice.valueOf(twStr) }.getOrNull() else existing.terminatorWeapon
+                val lwStr = obj.optString("legionaryWeapon")
+                val lw = if (lwStr.isNotBlank()) runCatching { LegionaryWeaponChoice.valueOf(lwStr) }.getOrNull() else existing.legionaryWeapon
                 val isLegacyTerminator = id == "terminators" &&
                     !obj.has("terminatorWeapon") &&
                     (obj.optString("mainWeaponName") == "Lightning Claws & Thunder Hammer" || obj.optInt("range", 1) == 4)
+                val isLegacyCombinedLegionary = id == "legionaries" && !obj.has("legionaryWeapon")
                 val rawInv = if (obj.has("invulnSave")) obj.optInt("invulnSave", 0) else (existing.invulnSave ?: 0)
                 val parsedInv = if (rawInv in 2..6) rawInv else null
                 base[id] = existing.copy(
@@ -1096,9 +1172,10 @@ object DefaultCatalog {
                     feelNoPainTarget = if (obj.has("feelNoPainTarget")) {
                         obj.optInt("feelNoPainTarget", 0).takeIf { it in 2..6 }
                     } else existing.feelNoPainTarget,
-                    skillCooldown = if (id == "terminators" || id == "captain_titus" || id == "death_company_assault_intercessor" || id == "bladeguard_veterans") existing.skillCooldown else obj.optInt("skillCooldown", existing.skillCooldown).coerceIn(0, 8),
+                    skillCooldown = obj.optInt("skillCooldown", existing.skillCooldown).coerceIn(0, 8),
                     weaponChoice = wc,
                     terminatorWeapon = tw,
+                    legionaryWeapon = lw,
                     mainWeaponName = if (isLegacyTerminator) existing.mainWeaponName else obj.optString("mainWeaponName", existing.mainWeaponName).ifBlank { existing.mainWeaponName },
                     mainWeaponAssault = if (isLegacyTerminator) existing.mainWeaponAssault else if (obj.has("mainWeaponAssault")) obj.optBoolean("mainWeaponAssault", existing.mainWeaponAssault) else existing.mainWeaponAssault,
                     mainWeaponHeavy = obj.optBoolean("mainWeaponHeavy", existing.mainWeaponHeavy),
@@ -1110,14 +1187,14 @@ object DefaultCatalog {
                     mainAntiFly = obj.optInt("mainAntiFly", existing.mainAntiFly).coerceIn(0, 6),
                     mainCleave = obj.optInt("mainCleave", existing.mainCleave).coerceIn(0, 10),
                     mainSustainedNonMonsterVehicle = obj.optInt("mainSustainedNonMonsterVehicle", existing.mainSustainedNonMonsterVehicle).coerceIn(0, 6),
-                    meleeWeaponName = obj.optString("meleeWeaponName", existing.meleeWeaponName).ifBlank { existing.meleeWeaponName },
-                    meleeAttacks = obj.optInt("meleeAttacks", existing.meleeAttacks).coerceIn(0, 10),
-                    meleeWeaponSkill = obj.optInt("meleeWeaponSkill", existing.meleeWeaponSkill).coerceIn(0, 6),
-                    meleeStrength = obj.optInt("meleeStrength", existing.meleeStrength).coerceIn(1, 20),
-                    meleeArmorPen = obj.optInt("meleeArmorPen", existing.meleeArmorPen).coerceIn(0, 5),
-                    meleeDamage = obj.optInt("meleeDamage", existing.meleeDamage).coerceIn(1, 500),
-                    meleeSustainedHits = obj.optInt("meleeSustainedHits", existing.meleeSustainedHits).coerceIn(0, 6),
-                    meleeTwinLinked = obj.optBoolean("meleeTwinLinked", existing.meleeTwinLinked),
+                    meleeWeaponName = if (isLegacyCombinedLegionary) existing.meleeWeaponName else obj.optString("meleeWeaponName", existing.meleeWeaponName).ifBlank { existing.meleeWeaponName },
+                    meleeAttacks = if (isLegacyCombinedLegionary) existing.meleeAttacks else obj.optInt("meleeAttacks", existing.meleeAttacks).coerceIn(0, 10),
+                    meleeWeaponSkill = if (isLegacyCombinedLegionary) existing.meleeWeaponSkill else obj.optInt("meleeWeaponSkill", existing.meleeWeaponSkill).coerceIn(0, 6),
+                    meleeStrength = if (isLegacyCombinedLegionary) existing.meleeStrength else obj.optInt("meleeStrength", existing.meleeStrength).coerceIn(1, 20),
+                    meleeArmorPen = if (isLegacyCombinedLegionary) existing.meleeArmorPen else obj.optInt("meleeArmorPen", existing.meleeArmorPen).coerceIn(0, 5),
+                    meleeDamage = if (isLegacyCombinedLegionary) existing.meleeDamage else obj.optInt("meleeDamage", existing.meleeDamage).coerceIn(1, 500),
+                    meleeSustainedHits = if (isLegacyCombinedLegionary) existing.meleeSustainedHits else obj.optInt("meleeSustainedHits", existing.meleeSustainedHits).coerceIn(0, 6),
+                    meleeTwinLinked = if (isLegacyCombinedLegionary) existing.meleeTwinLinked else obj.optBoolean("meleeTwinLinked", existing.meleeTwinLinked),
                     meleeAntiNonMonsterVehicle = obj.optInt("meleeAntiNonMonsterVehicle", existing.meleeAntiNonMonsterVehicle).coerceIn(0, 6),
                     leadableIds = obj.optJSONArray("leadableIds")?.let { lArr ->
                         (0 until lArr.length()).mapNotNull { idx -> lArr.optString(idx).takeIf { it.isNotBlank() } }
@@ -1138,7 +1215,9 @@ object DefaultCatalog {
                     warriorMeleeProfile = jsonToProfile(obj.optJSONObject("warriorMeleeProfile"), existing.warriorMeleeProfile),
                     warriorRangedProfile = jsonToProfile(obj.optJSONObject("warriorRangedProfile"), existing.warriorRangedProfile),
                     terminatorHammerProfile = jsonToProfile(obj.optJSONObject("terminatorHammerProfile"), existing.terminatorHammerProfile),
-                    terminatorClawsProfile = jsonToProfile(obj.optJSONObject("terminatorClawsProfile"), existing.terminatorClawsProfile)
+                    terminatorClawsProfile = jsonToProfile(obj.optJSONObject("terminatorClawsProfile"), existing.terminatorClawsProfile),
+                    legionaryBoltgunProfile = jsonToProfile(obj.optJSONObject("legionaryBoltgunProfile"), existing.legionaryBoltgunProfile),
+                    legionaryChainswordProfile = jsonToProfile(obj.optJSONObject("legionaryChainswordProfile"), existing.legionaryChainswordProfile)
                 )
             }
             base
@@ -1153,6 +1232,9 @@ object DefaultCatalog {
             arr.put(JSONObject().apply {
                 put("slotId", slot.slotId)
                 put("templateId", slot.templateId)
+                if (slot.weaponOption.isNotBlank()) {
+                    put("weaponOption", slot.weaponOption)
+                }
             })
         }
         return arr.toString()
@@ -1168,7 +1250,8 @@ object DefaultCatalog {
                 list.add(
                     RosterSlot(
                         slotId = obj.getString("slotId"),
-                        templateId = obj.getString("templateId")
+                        templateId = obj.getString("templateId"),
+                        weaponOption = obj.optString("weaponOption", "")
                     )
                 )
             }

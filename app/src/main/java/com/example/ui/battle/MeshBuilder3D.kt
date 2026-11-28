@@ -525,6 +525,42 @@ class MeshAccumulator {
         }
     }
 
+    fun addMeshRotatedY(
+        src: MeshGeometry,
+        tx: Float,
+        ty: Float,
+        tz: Float,
+        rotYDeg: Float,
+        sx: Float = 1f,
+        sy: Float = 1f,
+        sz: Float = 1f
+    ) {
+        val rad = (rotYDeg * PI / 180.0).toFloat()
+        val c = cos(rad)
+        val s = sin(rad)
+        val d = src.data
+        var i = 0
+        while (i < d.size) {
+            val px = d[i] * sx
+            val py = d[i + 1] * sy
+            val pz = d[i + 2] * sz
+            val nx = d[i + 3]
+            val ny = d[i + 4]
+            val nz = d[i + 5]
+            floats.add(px * c + pz * s + tx)
+            floats.add(py + ty)
+            floats.add(-px * s + pz * c + tz)
+            floats.add(nx * c + nz * s)
+            floats.add(ny)
+            floats.add(-nx * s + nz * c)
+            floats.add(d[i + 6])
+            floats.add(d[i + 7])
+            floats.add(d[i + 8])
+            floats.add(d[i + 9])
+            i += 10
+        }
+    }
+
     fun build(): MeshGeometry = MeshGeometry(floats.toFloatArray())
 }
 
@@ -585,45 +621,138 @@ object MeshCatalog3D {
         }.build()
     }
 
+    // 1. Dark Gothic Cathedral Ruin Wall (tall, ragged battlements, lancet pillar arches & rubble)
     val rockBoulder: MeshGeometry by lazy {
         MeshAccumulator().apply {
-            val stoneR = 0.52f; val stoneG = 0.56f; val stoneB = 0.60f
-            addBox(0f, 0.22f, 0f, 0.82f, 0.44f, 0.76f, stoneR, stoneG, stoneB)
-            addOrientedEllipsoid(0.15f, 0.38f, 0.12f, 0.34f, 0.32f, 0.32f, rotXDeg = 15f, rotYDeg = 24f, r = stoneR * 1.12f, g = stoneG * 1.12f, b = stoneB * 1.12f)
-            addOrientedEllipsoid(-0.2f, 0.28f, -0.15f, 0.28f, 0.26f, 0.28f, rotXDeg = -20f, rotYDeg = -35f, r = stoneR * 0.85f, g = stoneG * 0.85f, b = stoneB * 0.85f)
-            addBox(0.05f, 0.10f, -0.2f, 0.50f, 0.22f, 0.44f, stoneR * 0.9f, stoneG * 0.9f, stoneB * 0.9f)
+            val darkStone = 0.21f; val midStone = 0.28f; val trimStone = 0.36f
+            // Rubble & ruined floor plinth
+            addBox(0f, 0.045f, 0f, 0.94f, 0.09f, 0.90f, 0.17f, 0.17f, 0.18f)
+            addBox(-0.22f, 0.11f, 0.26f, 0.24f, 0.10f, 0.20f, midStone, midStone, midStone + 0.02f)
+            addBox(0.24f, 0.10f, -0.24f, 0.22f, 0.08f, 0.18f, darkStone, darkStone, darkStone + 0.02f)
+            // Main Gothic wall spine along X with lancet pillars
+            addBox(0f, 0.42f, -0.18f, 0.90f, 0.70f, 0.24f, darkStone, darkStone, darkStone + 0.03f)
+            addBox(-0.34f, 0.78f, -0.18f, 0.20f, 0.96f, 0.28f, midStone, midStone, midStone + 0.03f)
+            addBox(0.02f, 0.68f, -0.18f, 0.18f, 0.76f, 0.26f, darkStone, darkStone, darkStone + 0.03f)
+            addBox(0.35f, 0.88f, -0.18f, 0.20f, 1.12f, 0.28f, midStone, midStone, midStone + 0.03f)
+            // Gothic lintel arch & jagged crown
+            addBox(0f, 0.94f, -0.18f, 0.56f, 0.14f, 0.24f, trimStone, trimStone, trimStone + 0.04f)
+            addBox(0.28f, 1.32f, -0.18f, 0.18f, 0.32f, 0.24f, midStone, midStone, midStone + 0.03f)
+            // Side buttress & second-story ruin deck ledge
+            addBox(-0.34f, 0.54f, 0.12f, 0.22f, 0.82f, 0.44f, darkStone * 0.95f, darkStone, darkStone + 0.04f)
+            addBox(-0.08f, 0.52f, 0.06f, 0.54f, 0.07f, 0.44f, trimStone * 0.9f, trimStone * 0.9f, trimStone)
         }.build()
     }
 
+    // 2A. Glowing Fire & Rising Black Smoke Plume (top-left burning wreckage marker in photo)
+    val smokeWreckage: MeshGeometry by lazy {
+        MeshAccumulator().apply {
+            // Scorched wreckage crater & debris
+            addCylinder(0f, 0f, 0f, 0.46f, 0.34f, 0.10f, 10, 0.13f, 0.11f, 0.10f)
+            addOrientedBox(-0.14f, 0.14f, 0.10f, 0.34f, 0.14f, 0.22f, rotYDeg = 28f, r = 0.20f, g = 0.18f, b = 0.16f)
+            // Bright glowing orange-yellow fire core
+            addOrientedEllipsoid(0f, 0.26f, 0f, 0.26f, 0.28f, 0.26f, latSegs = 5, lonSegs = 8, r = 1.0f, g = 0.62f, b = 0.14f, a = EMISSIVE_ALPHA)
+            addOrientedEllipsoid(0.05f, 0.46f, -0.03f, 0.20f, 0.22f, 0.20f, latSegs = 4, lonSegs = 8, r = 0.95f, g = 0.42f, b = 0.08f, a = EMISSIVE_ALPHA)
+            // Billowing dark soot smoke column rising high
+            addOrientedEllipsoid(-0.03f, 0.74f, 0.02f, 0.30f, 0.30f, 0.28f, latSegs = 5, lonSegs = 9, r = 0.22f, g = 0.19f, b = 0.17f)
+            addOrientedEllipsoid(0.06f, 1.06f, -0.04f, 0.34f, 0.32f, 0.32f, latSegs = 5, lonSegs = 9, r = 0.15f, g = 0.14f, b = 0.14f)
+            addOrientedEllipsoid(-0.04f, 1.38f, 0.05f, 0.29f, 0.28f, 0.27f, latSegs = 4, lonSegs = 8, r = 0.11f, g = 0.11f, b = 0.12f)
+            addOrientedEllipsoid(0.03f, 1.66f, 0.01f, 0.21f, 0.22f, 0.20f, latSegs = 4, lonSegs = 8, r = 0.09f, g = 0.09f, b = 0.10f)
+        }.build()
+    }
+
+    // 2B. Yellow-Black Mechanicus Industrial Reactor / Pipe Rig (left-edge yellow rig in photo)
     val treePine: MeshGeometry by lazy {
         MeshAccumulator().apply {
-            // Sturdy trunk
-            addCylinder(0f, 0f, 0f, 0.18f, 0.12f, 0.85f, 8, 0.45f, 0.32f, 0.20f)
-            // Layered lush green foliage canopy
-            addOrientedEllipsoid(0f, 0.85f, 0f, 0.55f, 0.65f, 0.55f, latSegs = 5, lonSegs = 10, r = 0.18f, g = 0.62f, b = 0.24f)
-            addOrientedEllipsoid(0f, 1.25f, 0f, 0.42f, 0.52f, 0.42f, latSegs = 4, lonSegs = 8, r = 0.22f, g = 0.72f, b = 0.28f)
-            addOrientedEllipsoid(0f, 1.55f, 0f, 0.25f, 0.38f, 0.25f, latSegs = 4, lonSegs = 8, r = 0.28f, g = 0.80f, b = 0.34f)
+            val hazardYellow = 0.78f; val hazardG = 0.61f; val hazardB = 0.15f
+            val darkSteel = 0.17f; val midSteel = 0.32f
+            // Heavy armored base skid
+            addBox(0f, 0.07f, 0f, 0.88f, 0.14f, 0.84f, darkSteel, darkSteel, darkSteel + 0.02f)
+            // Main yellow-ochre turbine cylinder & hazard bands
+            addCylinder(0f, 0.14f, 0f, 0.32f, 0.30f, 0.54f, 12, hazardYellow, hazardG, hazardB)
+            addCylinder(0f, 0.28f, 0f, 0.335f, 0.335f, 0.10f, 12, darkSteel, darkSteel, darkSteel + 0.02f)
+            addCylinder(0f, 0.54f, 0f, 0.325f, 0.325f, 0.09f, 12, darkSteel, darkSteel, darkSteel + 0.02f)
+            // Steel exhaust pipes & manifold dome
+            addCylinder(0f, 0.68f, 0f, 0.25f, 0.14f, 0.20f, 12, midSteel, midSteel + 0.02f, midSteel + 0.04f)
+            addCylinder(-0.24f, 0.14f, -0.20f, 0.08f, 0.08f, 0.88f, 8, midSteel, midSteel, midSteel + 0.03f)
+            addCylinder(0.24f, 0.14f, 0.20f, 0.08f, 0.08f, 0.78f, 8, hazardYellow * 0.9f, hazardG * 0.9f, hazardB)
         }.build()
     }
 
+    // 2C. Industrial Promethium Fuel Drum Cluster (mid-board industrial barrel stacks)
+    val fuelBarrels: MeshGeometry by lazy {
+        MeshAccumulator().apply {
+            val metalDark = 0.20f; val rustRed = 0.48f; val brassRing = 0.62f
+            addBox(0f, 0.04f, 0f, 0.88f, 0.08f, 0.86f, metalDark, metalDark, metalDark + 0.02f)
+            // Three clustered tall fuel barrels
+            addCylinder(-0.20f, 0.08f, -0.16f, 0.19f, 0.19f, 0.56f, 10, rustRed, 0.18f, 0.14f)
+            addCylinder(-0.20f, 0.36f, -0.16f, 0.20f, 0.20f, 0.05f, 10, brassRing, 0.50f, 0.22f)
+            addCylinder(0.20f, 0.08f, -0.10f, 0.19f, 0.19f, 0.62f, 10, 0.24f, 0.34f, 0.22f)
+            addCylinder(0.20f, 0.38f, -0.10f, 0.20f, 0.20f, 0.05f, 10, metalDark, metalDark, metalDark)
+            addCylinder(0.02f, 0.08f, 0.22f, 0.20f, 0.20f, 0.52f, 10, 0.64f, 0.48f, 0.16f)
+            addCylinder(0.02f, 0.32f, 0.22f, 0.21f, 0.21f, 0.05f, 10, metalDark, metalDark, metalDark)
+        }.build()
+    }
+
+    // 3. Gothic Iron Palisade / Broken Parapet Fence (blocking LoS & movement)
     val barricade: MeshGeometry by lazy {
         MeshAccumulator().apply {
-            addBox(0f, 0.06f, 0f, 0.90f, 0.12f, 0.52f, 0.14f, 0.14f, 0.15f)
-            addBox(0f, 0.24f, 0f, 0.82f, 0.28f, 0.28f, 0.24f, 0.25f, 0.27f)
-            addBox(-0.28f, 0.25f, 0f, 0.11f, 0.33f, 0.34f, 0.32f, 0.32f, 0.34f)
-            addBox(0f, 0.25f, 0f, 0.10f, 0.31f, 0.32f, 0.30f, 0.30f, 0.32f)
-            addBox(0.28f, 0.25f, 0f, 0.11f, 0.33f, 0.34f, 0.32f, 0.32f, 0.34f)
-            addBox(0f, 0.39f, 0f, 0.84f, 0.05f, 0.22f, 0.54f, 0.42f, 0.18f)
+            val ironDark = 0.18f; val ironMid = 0.26f; val stoneBase = 0.28f
+            addBox(0f, 0.08f, 0f, 0.94f, 0.16f, 0.38f, stoneBase, stoneBase, stoneBase + 0.02f)
+            addBox(0f, 0.38f, 0f, 0.90f, 0.44f, 0.20f, ironDark, ironDark, ironDark + 0.03f)
+            // Vertical Gothic pillars & spiked finials
+            for (px in listOf(-0.36f, -0.12f, 0.12f, 0.36f)) {
+                addBox(px, 0.44f, 0f, 0.10f, 0.56f, 0.26f, ironMid, ironMid, ironMid + 0.03f)
+                addBox(px, 0.76f, 0f, 0.06f, 0.14f, 0.12f, 0.44f, 0.40f, 0.30f)
+            }
+            addBox(0f, 0.62f, 0f, 0.86f, 0.06f, 0.14f, 0.36f, 0.36f, 0.38f)
         }.build()
     }
 
+    // 4. Olive-Green Munitorum Armored Shipping Container (bottom-left green containers in photo)
+    val armoredContainer: MeshGeometry by lazy {
+        MeshAccumulator().apply {
+            val oliveR = 0.27f; val oliveG = 0.38f; val oliveB = 0.21f
+            val trimR = 0.17f; val trimG = 0.19f; val trimB = 0.18f
+            val brassR = 0.66f; val brassG = 0.54f; val brassB = 0.24f
+            // Main container hull
+            addBox(0f, 0.35f, 0f, 0.92f, 0.68f, 0.78f, oliveR, oliveG, oliveB)
+            // Corrugated side ribs
+            for (rx in listOf(-0.32f, -0.16f, 0f, 0.16f, 0.32f)) {
+                addBox(rx, 0.36f, 0f, 0.07f, 0.60f, 0.84f, oliveR * 1.12f, oliveG * 1.12f, oliveB * 1.12f)
+            }
+            // Heavy gunmetal end frames & top lock hatch
+            addBox(-0.44f, 0.36f, 0f, 0.08f, 0.72f, 0.84f, trimR, trimG, trimB)
+            addBox(0.44f, 0.36f, 0f, 0.08f, 0.72f, 0.84f, trimR, trimG, trimB)
+            addBox(0f, 0.71f, 0f, 0.78f, 0.05f, 0.60f, oliveR * 0.85f, oliveG * 0.85f, oliveB * 0.85f)
+            // Brass Munitorum Aquila/hatch boss
+            addCylinder(0f, 0.73f, 0f, 0.14f, 0.12f, 0.05f, 8, brassR, brassG, brassB)
+        }.build()
+    }
+
+    // 5. Tan / Wooden Munitorum Supply Cargo Crate (top-right crates in photo)
+    val cargoCrate: MeshGeometry by lazy {
+        MeshAccumulator().apply {
+            val woodR = 0.56f; val woodG = 0.42f; val woodB = 0.24f
+            val darkTrim = 0.20f
+            addBox(0f, 0.30f, 0f, 0.88f, 0.60f, 0.76f, woodR, woodG, woodB)
+            // Plank ribs & iron strapping
+            for (rx in listOf(-0.28f, 0f, 0.28f)) {
+                addBox(rx, 0.31f, 0f, 0.10f, 0.62f, 0.80f, woodR * 0.82f, woodG * 0.82f, woodB * 0.82f)
+            }
+            addBox(-0.41f, 0.31f, 0f, 0.07f, 0.64f, 0.80f, darkTrim, darkTrim, darkTrim + 0.02f)
+            addBox(0.41f, 0.31f, 0f, 0.07f, 0.64f, 0.80f, darkTrim, darkTrim, darkTrim + 0.02f)
+            addBox(0f, 0.61f, 0f, 0.72f, 0.04f, 0.58f, woodR * 1.08f, woodG * 1.08f, woodB * 1.08f)
+        }.build()
+    }
+
+    // 6. Dark Urban Blast Crater (central dark sculpted crater in photo — walkable cover)
     val crater: MeshGeometry by lazy {
         MeshAccumulator().apply {
-            addRing(0f, 0.024f, 0f, 0.27f, 0.47f, 12, 0.16f, 0.14f, 0.13f)
-            addCylinder(0f, 0.01f, 0f, 0.46f, 0.37f, 0.065f, 12, 0.12f, 0.11f, 0.11f)
-            addDisc(0f, 0.016f, 0f, 0.28f, 12, 0.07f, 0.05f, 0.05f)
-            addBox(0f, 0.020f, 0f, 0.26f, 0.014f, 0.045f, 0.95f, 0.34f, 0.06f, EMISSIVE_ALPHA)
-            addBox(0f, 0.020f, 0f, 0.045f, 0.014f, 0.24f, 0.85f, 0.25f, 0.05f, EMISSIVE_ALPHA)
+            addRing(0f, 0.024f, 0f, 0.28f, 0.48f, 14, 0.24f, 0.22f, 0.21f)
+            addCylinder(0f, 0.008f, 0f, 0.47f, 0.36f, 0.055f, 14, 0.18f, 0.17f, 0.17f)
+            addDisc(0f, 0.015f, 0f, 0.30f, 14, 0.11f, 0.10f, 0.10f)
+            addOrientedBox(-0.18f, 0.04f, 0.22f, 0.12f, 0.06f, 0.10f, rotYDeg = 22f, r = 0.26f, g = 0.25f, b = 0.24f)
+            addOrientedBox(0.22f, 0.04f, -0.16f, 0.11f, 0.05f, 0.09f, rotYDeg = -34f, r = 0.22f, g = 0.21f, b = 0.21f)
         }.build()
     }
 
@@ -662,6 +791,7 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.INCURSOR to "")
                 archetypeMeshes.remove(UnitArchetype.BRUTALIS_DREADNOUGHT to "")
                 archetypeMeshes.remove(UnitArchetype.CAPTAIN_TITUS to "")
+                archetypeMeshes.remove(UnitArchetype.MALUM_CAEDO to "")
                 archetypeMeshes.remove(UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR to "")
             }
         }
@@ -731,6 +861,18 @@ object MeshCatalog3D {
                             rotationYDeg = 0f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.MALUM_CAEDO) {
+                    val stream = openAssetStream("malum_caedo_with_powersword-chainsword.glb")
+                        ?: openAssetStream("Malum_Caedo_with_powersword-chainsword.glb")
+                        ?: openAssetStream("malum_caedo.glb")
+                    stream?.use {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 1.02f,
+                            rotateYPlus90 = false,
+                            rotationYDeg = 0f
+                        )
+                    } ?: UnitMeshSculptor3D.build(UnitArchetype.CAPTAIN, variant)
                 } else if (archetype == UnitArchetype.CAPTAIN_TITUS) {
                     val stream = openAssetStream("captain_titus.glb")
                         ?: openAssetStream("Captain_Titus.glb")
@@ -752,7 +894,7 @@ object MeshCatalog3D {
                             rotateYPlus90 = false,
                             rotationYDeg = 0f
                         )
-                    } ?: UnitMeshSculptor3D.build(UnitArchetype.TERMINATOR, variant)
+                    } ?: UnitMeshSculptor3D.build(UnitArchetype.CHAOS_TERMINATOR, variant)
                 } else if (archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR) {
                     val stream = openAssetStream("death_companyassault_Intercessor.glb")
                         ?: openAssetStream("death_company_assault_intercessor.glb")
@@ -774,24 +916,35 @@ object MeshCatalog3D {
 
     fun buildStaticMapBatches(map: SectorMap): Pair<MeshGeometry, MeshGeometry> {
         val floor = MeshAccumulator()
-        val w = MapGenerator.GRID_W
-        val h = MapGenerator.GRID_H
+        val w = map.rows.firstOrNull()?.size ?: MapGenerator.GRID_W
+        val h = map.rows.size
 
+        // Heavy dark tabletop board base & trim
         floor.addBox(
             cx = w / 2f - 0.5f,
             cy = -0.24f,
             cz = h / 2f - 0.5f,
-            sx = w + 0.65f,
+            sx = w + 0.72f,
             sy = 0.48f,
-            sz = h + 0.65f,
-            r = 0.28f,
-            g = 0.42f,
-            b = 0.24f
+            sz = h + 0.72f,
+            r = 0.16f,
+            g = 0.16f,
+            b = 0.17f
         )
-        floor.addBox(w / 2f - 0.5f, 0.004f, -0.76f, w + 0.55f, 0.025f, 0.06f, 0.46f, 0.40f, 0.28f)
-        floor.addBox(w / 2f - 0.5f, 0.004f, h - 0.24f, w + 0.55f, 0.025f, 0.06f, 0.46f, 0.40f, 0.28f)
-        floor.addBox(-0.76f, 0.004f, h / 2f - 0.5f, 0.06f, 0.025f, h + 0.55f, 0.46f, 0.40f, 0.28f)
-        floor.addBox(w - 0.24f, 0.004f, h / 2f - 0.5f, 0.06f, 0.025f, h + 0.55f, 0.46f, 0.40f, 0.28f)
+        floor.addBox(w / 2f - 0.5f, 0.004f, -0.78f, w + 0.62f, 0.03f, 0.08f, 0.28f, 0.27f, 0.25f)
+        floor.addBox(w / 2f - 0.5f, 0.004f, h - 0.22f, w + 0.62f, 0.03f, 0.08f, 0.28f, 0.27f, 0.25f)
+        floor.addBox(-0.78f, 0.004f, h / 2f - 0.5f, 0.08f, 0.03f, h + 0.62f, 0.28f, 0.27f, 0.25f)
+        floor.addBox(w - 0.22f, 0.004f, h / 2f - 0.5f, 0.08f, 0.03f, h + 0.62f, 0.28f, 0.27f, 0.25f)
+
+        // Modular tabletop panel seams (every 12 tiles in X, 16 tiles in Z like physical board tiles)
+        for (sx in listOf(11.5f, 23.5f)) {
+            if (sx < w - 1) {
+                floor.addBox(sx, 0.005f, h / 2f - 0.5f, 0.045f, 0.008f, h.toFloat(), 0.14f, 0.13f, 0.13f)
+            }
+        }
+        if (h > 16) {
+            floor.addBox(w / 2f - 0.5f, 0.005f, 15.5f, w.toFloat(), 0.008f, 0.045f, 0.14f, 0.13f, 0.13f)
+        }
 
         val obstacles = MeshAccumulator()
         val rows = map.rows
@@ -799,30 +952,67 @@ object MeshCatalog3D {
             for (gx in 0 until w) {
                 val terrain = rows[gy][gx]
                 val checker = (gx + gy) % 2 == 0
+                val dirt = MapGenerator.isDirtPatch(gx, gy)
                 val r: Float
                 val g: Float
                 val b: Float
                 if (terrain == TerrainType.OBJECTIVE) {
-                    r = 0.20f; g = 0.52f; b = 0.56f
+                    r = 0.24f; g = 0.46f; b = 0.50f
+                } else if (terrain == TerrainType.CRATER) {
+                    r = 0.28f; g = 0.25f; b = 0.23f
+                } else if (dirt) {
+                    r = if (checker) 0.42f else 0.38f
+                    g = if (checker) 0.31f else 0.28f
+                    b = if (checker) 0.21f else 0.19f
                 } else {
-                    r = if (checker) 0.26f else 0.24f
-                    g = if (checker) 0.56f else 0.52f
-                    b = if (checker) 0.30f else 0.27f
+                    r = if (checker) 0.54f else 0.50f
+                    g = if (checker) 0.54f else 0.50f
+                    b = if (checker) 0.53f else 0.49f
                 }
                 floor.addMeshTranslated(tileQuad, gx.toFloat(), 0f, gy.toFloat(), tintR = r, tintG = g, tintB = b)
 
                 when (terrain) {
                     TerrainType.RUIN_WALL -> {
+                        val hasRight = gx + 1 < w && rows[gy][gx + 1] == TerrainType.RUIN_WALL
+                        val hasLeft = gx - 1 >= 0 && rows[gy][gx - 1] == TerrainType.RUIN_WALL
+                        val hasUp = gy - 1 >= 0 && rows[gy - 1][gx] == TerrainType.RUIN_WALL
+                        val hasDown = gy + 1 < h && rows[gy + 1][gx] == TerrainType.RUIN_WALL
+                        val rotDeg = when {
+                            (hasUp || hasDown) && !(hasLeft || hasRight) -> 90f
+                            gx > w / 2 -> 180f
+                            else -> 0f
+                        }
                         obstacles.addMeshTranslated(shadowDisc, gx - 0.10f, 0f, gy - 0.08f, sx = 1.48f, sz = 1.48f)
-                        obstacles.addMeshTranslated(rockBoulder, gx.toFloat(), 0f, gy.toFloat())
+                        obstacles.addMeshRotatedY(rockBoulder, gx.toFloat(), 0f, gy.toFloat(), rotDeg)
                     }
                     TerrainType.PILLAR -> {
-                        obstacles.addMeshTranslated(shadowDisc, gx - 0.12f, 0f, gy - 0.09f, sx = 1.32f, sz = 1.32f)
-                        obstacles.addMeshTranslated(treePine, gx.toFloat(), 0f, gy.toFloat())
+                        obstacles.addMeshTranslated(shadowDisc, gx - 0.10f, 0f, gy - 0.08f, sx = 1.38f, sz = 1.38f)
+                        when {
+                            (gy < 8 && gx < 10) || (gy >= 26 && gx >= 28) ->
+                                obstacles.addMeshTranslated(smokeWreckage, gx.toFloat(), 0f, gy.toFloat())
+                            gx in 10..26 || gy == 12 ->
+                                obstacles.addMeshTranslated(fuelBarrels, gx.toFloat(), 0f, gy.toFloat())
+                            else ->
+                                obstacles.addMeshTranslated(treePine, gx.toFloat(), 0f, gy.toFloat())
+                        }
                     }
                     TerrainType.BARRICADE -> {
-                        obstacles.addMeshTranslated(shadowDisc, gx - 0.08f, 0f, gy - 0.06f, sx = 1.16f, sz = 1.05f)
-                        obstacles.addMeshTranslated(barricade, gx.toFloat(), 0f, gy.toFloat())
+                        val hasVert = (gy - 1 >= 0 && rows[gy - 1][gx] == TerrainType.BARRICADE) ||
+                            (gy + 1 < h && rows[gy + 1][gx] == TerrainType.BARRICADE)
+                        val rotDeg = if (hasVert) 90f else if (gy > 18) 28f else 0f
+                        obstacles.addMeshTranslated(shadowDisc, gx - 0.08f, 0f, gy - 0.06f, sx = 1.24f, sz = 1.12f)
+                        obstacles.addMeshRotatedY(barricade, gx.toFloat(), 0f, gy.toFloat(), rotDeg)
+                    }
+                    TerrainType.CONTAINER -> {
+                        val isVertical = (gy - 1 >= 0 && rows[gy - 1][gx] == TerrainType.CONTAINER) ||
+                            (gy + 1 < h && rows[gy + 1][gx] == TerrainType.CONTAINER)
+                        val rotDeg = if (isVertical) 90f else 0f
+                        obstacles.addMeshTranslated(shadowDisc, gx - 0.10f, 0f, gy - 0.08f, sx = 1.42f, sz = 1.38f)
+                        obstacles.addMeshRotatedY(armoredContainer, gx.toFloat(), 0f, gy.toFloat(), rotDeg)
+                    }
+                    TerrainType.CRATE -> {
+                        obstacles.addMeshTranslated(shadowDisc, gx - 0.08f, 0f, gy - 0.07f, sx = 1.34f, sz = 1.30f)
+                        obstacles.addMeshRotatedY(cargoCrate, gx.toFloat(), 0f, gy.toFloat(), if (gy > 4) 15f else 0f)
                     }
                     TerrainType.CRATER -> {
                         obstacles.addMeshTranslated(crater, gx.toFloat(), 0f, gy.toFloat())

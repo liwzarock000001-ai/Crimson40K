@@ -24,6 +24,164 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidSavePayload(saveType, p) {
+      return p is map && (
+        (saveType == 'settings' &&
+         p.keys().hasOnly(['soundVolume', 'sfxEnabled', 'bgmVolume', 'bgmEnabled', 'graphicsLevel', 'screenBrightness']) &&
+         p.soundVolume is number && p.soundVolume >= 0 && p.soundVolume <= 1 &&
+         p.sfxEnabled is bool &&
+         p.bgmVolume is number && p.bgmVolume >= 0 && p.bgmVolume <= 1 &&
+         p.bgmEnabled is bool &&
+         p.graphicsLevel is int && p.graphicsLevel >= 1 && p.graphicsLevel <= 4 &&
+         p.screenBrightness is number && p.screenBrightness >= 0.5 && p.screenBrightness <= 1.5) ||
+        (saveType == 'setup' &&
+         p.keys().hasOnly([
+           'playerFaction', 'enemyFaction', 'pointLimit', 'p2Enabled', 'p4Enabled',
+           'p1Roster', 'p2Roster', 'p3Roster', 'p4Roster', 'customTemplates'
+         ]) &&
+         p.playerFaction is string && p.playerFaction.size() >= 1 && p.playerFaction.size() <= 30 &&
+         p.enemyFaction is string && p.enemyFaction.size() >= 1 && p.enemyFaction.size() <= 30 &&
+         p.pointLimit is int && p.pointLimit >= 500 && p.pointLimit <= 5000 &&
+         p.p2Enabled is bool &&
+         p.p4Enabled is bool &&
+         p.p1Roster is list && p.p1Roster.size() <= 40 &&
+         p.p2Roster is list && p.p2Roster.size() <= 40 &&
+         p.p3Roster is list && p.p3Roster.size() <= 40 &&
+         p.p4Roster is list && p.p4Roster.size() <= 40 &&
+         p.customTemplates is list && p.customTemplates.size() <= 50) ||
+        (saveType == 'battle' &&
+         p.keys().hasOnly([
+           'hasSave', 'round', 'activeFaction', 'playerFaction', 'enemyFaction', 'mapId',
+           'units', 'reserveUnits', 'isDeploymentPhase', 'deploymentTurnPlayerId',
+           'deploymentTurnPlayerName', 'deploymentTeamIndex', 'isCoopMode',
+           'coopTurnOrder', 'coopTurnIndex', 'activeCoopPlayerId', 'activeCoopPlayerName',
+           'selectedUnitUid', 'selectedReserveUnitUid', 'templates',
+           'playerKills', 'enemyKills', 'marineModelsAlive', 'xenosModelsAlive',
+           'combatLogs', 'battleUpdatedAtMs'
+         ]) &&
+         p.hasSave is bool &&
+         p.round is int && p.round >= 1 && p.round <= 500 &&
+         p.activeFaction is string && p.activeFaction.size() >= 1 && p.activeFaction.size() <= 30 &&
+         p.playerFaction is string && p.playerFaction.size() >= 1 && p.playerFaction.size() <= 30 &&
+         p.enemyFaction is string && p.enemyFaction.size() >= 1 && p.enemyFaction.size() <= 30 &&
+         p.mapId is int &&
+         p.units is list && p.units.size() <= 60 &&
+         p.reserveUnits is list && p.reserveUnits.size() <= 60 &&
+         p.isDeploymentPhase is bool &&
+         p.deploymentTurnPlayerId is string && p.deploymentTurnPlayerId.size() <= 30 &&
+         p.deploymentTurnPlayerName is string && p.deploymentTurnPlayerName.size() <= 60 &&
+         p.deploymentTeamIndex is int && p.deploymentTeamIndex >= 0 && p.deploymentTeamIndex <= 1 &&
+         p.isCoopMode is bool &&
+         p.coopTurnOrder is list && p.coopTurnOrder.size() <= 8 &&
+         p.coopTurnIndex is int && p.coopTurnIndex >= 0 && p.coopTurnIndex <= 16 &&
+         p.activeCoopPlayerId is string && p.activeCoopPlayerId.size() <= 30 &&
+         p.activeCoopPlayerName is string && p.activeCoopPlayerName.size() <= 60 &&
+         p.selectedUnitUid is string && p.selectedUnitUid.size() <= 80 &&
+         p.selectedReserveUnitUid is string && p.selectedReserveUnitUid.size() <= 80 &&
+         p.templates is list && p.templates.size() <= 50 &&
+         p.playerKills is int && p.playerKills >= 0 && p.playerKills <= 1000 &&
+         p.enemyKills is int && p.enemyKills >= 0 && p.enemyKills <= 1000 &&
+         p.marineModelsAlive is int && p.marineModelsAlive >= 0 && p.marineModelsAlive <= 1000 &&
+         p.xenosModelsAlive is int && p.xenosModelsAlive >= 0 && p.xenosModelsAlive <= 1000 &&
+         p.combatLogs is list && p.combatLogs.size() <= 30 &&
+         p.battleUpdatedAtMs is int && p.battleUpdatedAtMs >= 0) ||
+        (saveType == 'coop_setup' &&
+         p.keys().hasOnly([
+           'hostCommanderName', 'joinCommanderName', 'pointLimit',
+           'spawnAiEnemyIfSameFaction', 'players', 'assignedUnits'
+         ]) &&
+         p.hostCommanderName is string && p.hostCommanderName.size() <= 30 &&
+         p.joinCommanderName is string && p.joinCommanderName.size() <= 30 &&
+         p.pointLimit is int && p.pointLimit >= 500 && p.pointLimit <= 5000 &&
+         p.spawnAiEnemyIfSameFaction is bool &&
+         p.players is list && p.players.size() <= 4 &&
+         p.assignedUnits is list && p.assignedUnits.size() <= 40) ||
+        (saveType == 'career' &&
+         p.keys().hasOnly(['totalBattles', 'wins', 'losses', 'totalKills', 'totalLosses']) &&
+         p.totalBattles is int && p.totalBattles >= 0 && p.totalBattles <= 100000 &&
+         p.wins is int && p.wins >= 0 && p.wins <= 100000 &&
+         p.losses is int && p.losses >= 0 && p.losses <= 100000 &&
+         p.totalKills is int && p.totalKills >= 0 && p.totalKills <= 1000000 &&
+         p.totalLosses is int && p.totalLosses >= 0 && p.totalLosses <= 1000000)
+      );
+    }
+
+    function isValidUserSaveSection(saveId, data) {
+      return saveId in ['settings', 'setup', 'battle', 'coop_setup', 'career'] &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.saveType == saveId &&
+             data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100 &&
+             data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0 &&
+             isValidSavePayload(saveId, data.payload) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBattleRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.winnerFaction is string && data.winnerFaction.size() >= 1 && data.winnerFaction.size() <= 40 &&
+             data.playerFaction is string && data.playerFaction.size() >= 1 && data.playerFaction.size() <= 40 &&
+             data.playerWon is bool &&
+             data.rounds is int && data.rounds >= 1 && data.rounds <= 500 &&
+             data.playerKills is int && data.playerKills >= 0 && data.playerKills <= 1000 &&
+             data.enemyKills is int && data.enemyKills >= 0 && data.enemyKills <= 1000 &&
+             data.recordedAtMs is int && data.recordedAtMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId}/saves/{saveId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(saveId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(saveId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'saveType', 'schemaVersion', 'clientUpdatedAtMs', 'payload', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'saveType', 'schemaVersion', 'clientUpdatedAtMs', 'payload', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserSaveSection(saveId, incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(saveId) &&
+                       isValidUserSaveSection(saveId, incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().saveType == existing().saveType &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'schemaVersion', 'clientUpdatedAtMs', 'payload', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(saveId);
+    }
+
+    match /users/{userId}/battle_records/{recordId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(recordId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(recordId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'winnerFaction', 'playerFaction', 'playerWon',
+                         'rounds', 'playerKills', 'enemyKills', 'recordedAtMs', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'winnerFaction', 'playerFaction', 'playerWon',
+                         'rounds', 'playerKills', 'enemyKills', 'recordedAtMs', 'createdAt'
+                       ]) &&
+                       isValidBattleRecord(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(recordId);
+    }
+
     function isValidCoopRoom(data) {
       return data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
              data.roomCode.matches('^[a-zA-Z0-9_\\-]+$') &&
@@ -39,7 +197,7 @@ service cloud.firestore {
              data.players[0] is map &&
              data.assignedUnits is list && data.assignedUnits.size() <= 40 &&
              (data.assignedUnits.size() == 0 || data.assignedUnits[0] is map) &&
-              (!('customTemplates' in data) || (data.customTemplates is list && data.customTemplates.size() <= 30 && (data.customTemplates.size() == 0 || data.customTemplates[0] is map))) &&
+              (!('customTemplates' in data) || (data.customTemplates is list && data.customTemplates.size() <= 50 && (data.customTemplates.size() == 0 || data.customTemplates[0] is map))) &&
               (!('battleState' in data) || data.battleState is map) &&
               (!('heartbeats' in data) || (data.heartbeats is map && data.heartbeats.size() <= 4)) &&
               data.createdAt is timestamp &&

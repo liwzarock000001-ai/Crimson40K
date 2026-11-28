@@ -447,5 +447,246 @@ test("Members can send their own heartbeat, cannot spoof another member heartbea
   await assertSucceeds(aliceDb.collection("coop_rooms").doc("777111").delete());
 });
 
+function validSettingsSave(uid = ALICE_UID, ts = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    saveType: "settings",
+    schemaVersion: 1,
+    clientUpdatedAtMs: Date.now() - 1000,
+    payload: {
+      soundVolume: 0.8,
+      sfxEnabled: true,
+      bgmVolume: 0.75,
+      bgmEnabled: true,
+      graphicsLevel: 3,
+      screenBrightness: 1.0,
+    },
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function validSetupSave(uid = ALICE_UID, ts = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    saveType: "setup",
+    schemaVersion: 1,
+    clientUpdatedAtMs: Date.now() - 1000,
+    payload: {
+      playerFaction: "MARINES",
+      enemyFaction: "BLACK_LEGION",
+      pointLimit: 2000,
+      p2Enabled: true,
+      p4Enabled: true,
+      p1Roster: [{ slotId: "p1_1", templateId: "intercessors", weaponOption: "" }],
+      p2Roster: [{ slotId: "p2_1", templateId: "incursors", weaponOption: "" }],
+      p3Roster: [{ slotId: "p3_1", templateId: "legionaries", weaponOption: "CHAINSWORD" }],
+      p4Roster: [{ slotId: "p4_1", templateId: "legionaries", weaponOption: "BOLTGUN" }],
+      customTemplates: [{ id: "intercessors", points: 85, squadSize: 5 }],
+    },
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function validBattleSave(uid = ALICE_UID, ts = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    saveType: "battle",
+    schemaVersion: 1,
+    clientUpdatedAtMs: Date.now() - 1000,
+    payload: {
+      hasSave: true,
+      round: 2,
+      activeFaction: "MARINES",
+      playerFaction: "MARINES",
+      enemyFaction: "BLACK_LEGION",
+      mapId: 123456789,
+      units: [{ uid: "u1", templateId: "intercessors", x: 5, y: 10, totalWounds: 10 }],
+      reserveUnits: [],
+      isDeploymentPhase: false,
+      deploymentTurnPlayerId: "",
+      deploymentTurnPlayerName: "",
+      deploymentTeamIndex: 0,
+      isCoopMode: true,
+      coopTurnOrder: [{ id: "p1", name: "Commander", faction: "MARINES", slotMode: "HOST" }],
+      coopTurnIndex: 0,
+      activeCoopPlayerId: "p1",
+      activeCoopPlayerName: "Commander",
+      selectedUnitUid: "u1",
+      selectedReserveUnitUid: "",
+      templates: [{ id: "intercessors", points: 85 }],
+      playerKills: 1,
+      enemyKills: 0,
+      marineModelsAlive: 5,
+      xenosModelsAlive: 4,
+      combatLogs: [],
+      battleUpdatedAtMs: Date.now() - 1000,
+    },
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+test("Cloud Save: owner can create, read, list, partial update all save sections, and cross-user / unauth / malformed writes fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").set(validSettingsSave())
+  );
+
+  // Alice creates settings, setup, and battle cloud save sections
+  const createdTs = new Date(Date.now() - 5000);
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").set(
+      validSettingsSave(ALICE_UID, createdTs)
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("setup").set(
+      validSetupSave(ALICE_UID, createdTs)
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("battle").set(
+      validBattleSave(ALICE_UID, createdTs)
+    )
+  );
+
+  // Alice reads & lists her own saves
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("battle").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("saves").get());
+
+  // Alice performs partial update (preserving createdAt, userId, and saveType)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").update({
+      clientUpdatedAtMs: Date.now(),
+      payload: {
+        soundVolume: 0.5,
+        sfxEnabled: false,
+        bgmVolume: 0.4,
+        bgmEnabled: true,
+        graphicsLevel: 4,
+        screenBrightness: 1.2,
+      },
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Immutable createdAt mutation fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").update({
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Shadow ghost field fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").update({
+      isAdmin: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Invalid bounds (graphicsLevel = 9) fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").update({
+      payload: {
+        soundVolume: 0.5,
+        sfxEnabled: true,
+        bgmVolume: 0.5,
+        bgmEnabled: true,
+        graphicsLevel: 9,
+        screenBrightness: 1.0,
+      },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Unknown saveId fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("unknown_slot").set(
+      validSettingsSave(ALICE_UID, createdTs)
+    )
+  );
+
+  // Future timestamp (> request.time) fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("coop_setup").set({
+      userId: ALICE_UID,
+      saveType: "coop_setup",
+      schemaVersion: 1,
+      clientUpdatedAtMs: Date.now(),
+      payload: {
+        hostCommanderName: "Cmd",
+        joinCommanderName: "Cmd2",
+        pointLimit: 1000,
+        spawnAiEnemyIfSameFaction: true,
+        players: [],
+        assignedUnits: [],
+      },
+      createdAt: new Date(Date.now() + 120000),
+      updatedAt: new Date(Date.now() + 120000),
+    })
+  );
+
+  // Cross-user isolation: Bob cannot read, list, create, update, or delete Alice's cloud saves
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saves").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").update({
+      clientUpdatedAtMs: Date.now(),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saves").doc("settings").delete());
+
+  // Spoofed userId inside Bob's own path fails
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).collection("saves").doc("settings").set(
+      validSettingsSave(ALICE_UID, createdTs)
+    )
+  );
+});
+
+test("Battle Records: owner can create & list immutable records while outsiders and updates fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("battle_records").doc("rec_1").set({
+      userId: ALICE_UID,
+      winnerFaction: "Ultramarines",
+      playerFaction: "Ultramarines",
+      playerWon: true,
+      rounds: 4,
+      playerKills: 6,
+      enemyKills: 2,
+      recordedAtMs: Date.now() - 3000,
+      createdAt: ts,
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("battle_records").get());
+
+  // Immutable: update denied even for owner
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("battle_records").doc("rec_1").update({
+      playerKills: 99,
+    })
+  );
+
+  // Bob cannot list or read Alice's battle records
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("battle_records").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("battle_records").doc("rec_1").get());
+});
+
+
 
 
