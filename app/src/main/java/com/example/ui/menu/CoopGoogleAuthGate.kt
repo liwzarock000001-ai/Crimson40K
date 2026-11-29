@@ -1,5 +1,6 @@
 package com.example.ui.menu
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -124,6 +125,20 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+@SuppressLint("DiscouragedApi")
+private fun resolveDefaultWebClientId(context: Context): String? {
+    val generatedId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (generatedId != 0) {
+        runCatching { context.getString(generatedId) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+    }
+    return runCatching { context.getString(R.string.firebase_web_client_id) }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+}
+
 fun attemptAutoGoogleSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -135,9 +150,7 @@ fun attemptAutoGoogleSignIn(
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveDefaultWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -182,9 +195,7 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveDefaultWebClientId(context) ?: run {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
     }
