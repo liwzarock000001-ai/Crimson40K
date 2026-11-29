@@ -2,6 +2,7 @@ package com.example.ui.setup
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,9 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.model.ChaosLordWeaponChoice
 import com.example.model.LegionaryWeaponChoice
 import com.example.model.TerminatorWeaponChoice
 import com.example.model.UnitArchetype
@@ -55,6 +61,7 @@ import com.example.model.WarriorWeaponChoice
 import com.example.model.WeaponProfile
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CardSlate
+import com.example.ui.theme.CrimsonDeep
 import com.example.ui.theme.DividerIron
 import com.example.ui.theme.EmeraldBuff
 import com.example.ui.theme.EmeraldBorder
@@ -230,6 +237,11 @@ fun StatEditDialog(
             sustainedHits = if (template.range <= 1) template.mainSustainedHits else 0
         )
     }
+    val isChaosLord = template.archetype == UnitArchetype.CHAOS_LORD
+    var chaosLordChoice by remember(template.id) {
+        mutableStateOf(template.chaosLordWeaponChoice ?: ChaosLordWeaponChoice.HAMMER_PISTOL)
+    }
+    var chaosLordMenuExpanded by remember { mutableStateOf(false) }
     var legionaryWeapon by remember(template.id) {
         mutableStateOf(
             template.legionaryWeapon
@@ -465,6 +477,144 @@ fun StatEditDialog(
                                 TwoFieldRow("Melee Damage (D)", tClawD, { tClawD = it }, "Sustained Hits X (0-6)", tClawSus, { tClawSus = it })
                             }
 
+                            isChaosLord -> {
+                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
+                                Text("CHAOS LORD WARGEAR (LIMIT: EXACTLY 2 WEAPONS)", style = MaterialTheme.typography.labelMedium, color = ImperialGold)
+                                Text(
+                                    text = "Tabletop 11th Edition: Select 1 Primary Melee weapon and 1 Secondary Weapon / Pistol (Max 2 total).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted
+                                )
+
+                                // Preset Dropdown
+                                ExposedDropdownMenuBox(
+                                    expanded = chaosLordMenuExpanded,
+                                    onExpandedChange = { chaosLordMenuExpanded = it }
+                                ) {
+                                    OutlinedTextField(
+                                        value = chaosLordChoice.label,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        shape = grimdarkBevelShape(4.dp),
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = chaosLordMenuExpanded) },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = InputDark,
+                                            unfocusedContainerColor = InputDark,
+                                            focusedBorderColor = pal.trimBorder,
+                                            unfocusedBorderColor = BorderSteel,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                            .fillMaxWidth()
+                                            .testTag("chaos_lord_weapon_dropdown")
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = chaosLordMenuExpanded,
+                                        onDismissRequest = { chaosLordMenuExpanded = false },
+                                        modifier = Modifier.background(CardSlate)
+                                    ) {
+                                        ChaosLordWeaponChoice.entries.forEach { choice ->
+                                            DropdownMenuItem(
+                                                text = { Text(choice.label, color = TextPrimary) },
+                                                onClick = {
+                                                    chaosLordChoice = choice
+                                                    chaosLordMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (chaosLordChoice.isDualMelee) {
+                                    Surface(
+                                        color = CrimsonDeep.copy(alpha = 0.5f),
+                                        border = BorderStroke(1.dp, WarmAmber),
+                                        shape = CutCornerShape(4.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "⚔️ DUAL MELEE LOADOUT: Chaos Lord equips 2 melee weapons. Use the 'Melee' dock button in battle to switch!",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = WarmAmber,
+                                            modifier = Modifier.padding(8.dp)
+                                        )
+                                    }
+                                }
+
+                                // Slot 1: Primary Melee (0/1)
+                                Text("SLOT 1: PRIMARY MELEE (CHOOSE 1)", style = MaterialTheme.typography.labelSmall, color = ImperialGold)
+                                val slot1Options = listOf(
+                                    "daemon_hammer" to "Daemon hammer (5A WS3+ S8 AP-2 D2)",
+                                    "accursed_weapon" to "Accursed weapon (6A WS2+ S6 AP-2 D1)",
+                                    "astartes_chainblade" to "Astartes chainblade (7A WS2+ S5 AP-1 D1)"
+                                )
+                                slot1Options.forEach { (key, label) ->
+                                    val isSelected = chaosLordChoice.slot1 == key
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val newChoice = ChaosLordWeaponChoice.entries.firstOrNull {
+                                                    it.slot1 == key && it.slot2 == chaosLordChoice.slot2
+                                                } ?: chaosLordChoice
+                                                chaosLordChoice = newChoice
+                                            }
+                                            .padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        RadioButton(
+                                            selected = isSelected,
+                                            onClick = {
+                                                val newChoice = ChaosLordWeaponChoice.entries.firstOrNull {
+                                                    it.slot1 == key && it.slot2 == chaosLordChoice.slot2
+                                                } ?: chaosLordChoice
+                                                chaosLordChoice = newChoice
+                                            },
+                                            colors = RadioButtonDefaults.colors(selectedColor = ImperialGold)
+                                        )
+                                        Text(text = label, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                                    }
+                                }
+
+                                // Slot 2: Secondary / Pistol (0/1)
+                                Text("SLOT 2: SECONDARY / PISTOL (CHOOSE 1)", style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
+                                val slot2Options = listOf(
+                                    "plasma_pistol" to "Plasma pistol (12\" 1A BS2+ S8 AP-3 D2)",
+                                    "power_fist" to "Power fist (5A WS3+ S8 AP-2 D2 Melee)"
+                                )
+                                slot2Options.forEach { (key, label) ->
+                                    val isSelected = chaosLordChoice.slot2 == key
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val newChoice = ChaosLordWeaponChoice.entries.firstOrNull {
+                                                    it.slot1 == chaosLordChoice.slot1 && it.slot2 == key
+                                                } ?: chaosLordChoice
+                                                chaosLordChoice = newChoice
+                                            }
+                                            .padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        RadioButton(
+                                            selected = isSelected,
+                                            onClick = {
+                                                val newChoice = ChaosLordWeaponChoice.entries.firstOrNull {
+                                                    it.slot1 == chaosLordChoice.slot1 && it.slot2 == key
+                                                } ?: chaosLordChoice
+                                                chaosLordChoice = newChoice
+                                            },
+                                            colors = RadioButtonDefaults.colors(selectedColor = TacticalCyan)
+                                        )
+                                        Text(text = label, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                                    }
+                                }
+                            }
+
                             isLegionary -> {
                                 HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
                                 Text("DEFAULT LOADOUT (PICK ONE — EACH SQUAD CAN OVERRIDE)", style = MaterialTheme.typography.labelSmall, color = TextMuted)
@@ -580,7 +730,7 @@ fun StatEditDialog(
                             }
                         }
 
-                        if (template.hasPistol) {
+                        if (template.hasPistol && !isChaosLord) {
                             HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
                             val secHeader = if (template.pistolIsPistol) "PISTOL" else "RANGED WEAPON 1"
                             Text(
@@ -797,6 +947,13 @@ fun StatEditDialog(
                                             legionaryBoltgunProfile = savedBoltgun,
                                             legionaryChainswordProfile = savedChainsword
                                         ).resolveWeaponOption(legionaryWeapon.name)
+                                    }
+
+                                    isChaosLord -> {
+                                        baseSaved.copy(
+                                            chaosLordWeaponChoice = chaosLordChoice,
+                                            chaosLordWeapons = listOf(chaosLordChoice.slot1, chaosLordChoice.slot2)
+                                        ).resolveWeaponOption(chaosLordChoice.name)
                                     }
 
                                     else -> {

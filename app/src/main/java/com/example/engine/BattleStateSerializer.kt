@@ -72,6 +72,8 @@ object BattleStateSerializer {
                 put("inheritedPassiveIds", JSONArray(u.inheritedPassiveIds))
                 put("honourOfUltramarPendingRemoval", u.honourOfUltramarPendingRemoval)
                 put("powerSwordProfile", u.powerSwordProfile.name)
+                put("chaosLordMeleeChoice", u.chaosLordMeleeChoice)
+                put("chaosLordGloryBuffActive", u.chaosLordGloryBuffActive)
                 put("wrathNextTurnMoveBonusCm", u.wrathNextTurnMoveBonusCm)
                 put("wrathChargeBonusDice", u.wrathChargeBonusDice)
                 put("attackedCountThisEnemyTurn", u.attackedCountThisEnemyTurn)
@@ -142,6 +144,8 @@ object BattleStateSerializer {
                         } ?: emptyList(),
                         honourOfUltramarPendingRemoval = o.optBoolean("honourOfUltramarPendingRemoval", false),
                         powerSwordProfile = runCatching { com.example.model.PowerSwordProfile.valueOf(o.getString("powerSwordProfile")) }.getOrDefault(com.example.model.PowerSwordProfile.STRIKE),
+                        chaosLordMeleeChoice = o.optInt("chaosLordMeleeChoice", 0),
+                        chaosLordGloryBuffActive = o.optBoolean("chaosLordGloryBuffActive", false),
                         wrathNextTurnMoveBonusCm = o.optInt("wrathNextTurnMoveBonusCm", 0),
                         wrathChargeBonusDice = o.optInt("wrathChargeBonusDice", 0),
                         attackedCountThisEnemyTurn = o.optInt("attackedCountThisEnemyTurn", 0),

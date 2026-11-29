@@ -69,6 +69,7 @@ object AiController {
                 val shouldTriggerSelf = when (unit.template.archetype) {
                     UnitArchetype.VON_RYANS_LEAPER -> distToNearest <= 7 && !unit.isCloaked
                     UnitArchetype.ASSAULT_MARINE, UnitArchetype.GENESTEALER -> true
+                    UnitArchetype.CHAOS_LORD -> isEngaged || distToNearest <= 4
                     UnitArchetype.BLADEGUARD -> false // Always-active Auto Passive
                     UnitArchetype.LEGIONARY -> false // Auto-activates when starting shooting/fighting
                     UnitArchetype.BRUTALIS_DREADNOUGHT -> false // Auto passive on charge/kill
@@ -199,7 +200,7 @@ object AiController {
     }
 
     private fun chooseAiDarkPact(unit: BattleUnit, enemy: BattleUnit, mode: WeaponMode, isMelee: Boolean): DarkPactChoice {
-        if (unit.template.archetype != UnitArchetype.LEGIONARY) return DarkPactChoice.NONE
+        if (unit.template.archetype != UnitArchetype.LEGIONARY && unit.template.archetype != UnitArchetype.CHAOS_LORD) return DarkPactChoice.NONE
         if (unit.totalWounds <= 3) return DarkPactChoice.NONE
         val strength = TacticalRules.weaponStrength(unit, mode, isMeleeOverride = isMelee)
         return if (enemy.template.toughness >= strength) DarkPactChoice.LETHAL_HITS else DarkPactChoice.SUSTAINED_HITS_1

@@ -530,7 +530,7 @@ fun Battlefield3DView(
                 emptyList()
             } else {
                 state.units.mapNotNull { hero ->
-                    val isHero = hero.isHeroLeader
+                    val isHero = hero.isCharacterLeader
                     if (!hero.isAlive || !isHero || hero.bodyguardUid != null) return@mapNotNull null
                     val squad = state.units.firstOrNull { other ->
                         other.isAlive && other.uid != hero.uid && other.isAllyOf(hero) &&

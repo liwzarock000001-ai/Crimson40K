@@ -51,6 +51,21 @@ enum class LegionaryWeaponChoice(val label: String, val shortLabel: String) {
     CHAINSWORD("Astartes Chainsword (Melee A4 WS3+ S5 AP-1 D1)", "Chainsword")
 }
 
+enum class ChaosLordWeaponChoice(
+    val label: String,
+    val shortLabel: String,
+    val slot1: String,
+    val slot2: String,
+    val isDualMelee: Boolean
+) {
+    HAMMER_PISTOL("Daemon hammer & Plasma pistol", "Hammer + Pistol", "daemon_hammer", "plasma_pistol", false),
+    HAMMER_FIST("Daemon hammer & Power fist (Dual Melee)", "Hammer + Fist", "daemon_hammer", "power_fist", true),
+    ACCURSED_PISTOL("Accursed weapon & Plasma pistol", "Accursed + Pistol", "accursed_weapon", "plasma_pistol", false),
+    ACCURSED_FIST("Accursed weapon & Power fist (Dual Melee)", "Accursed + Fist", "accursed_weapon", "power_fist", true),
+    CHAINBLADE_PISTOL("Astartes chainblade & Plasma pistol", "Chainblade + Pistol", "astartes_chainblade", "plasma_pistol", false),
+    CHAINBLADE_FIST("Astartes chainblade & Power fist (Dual Melee)", "Chainblade + Fist", "astartes_chainblade", "power_fist", true)
+}
+
 @Immutable
 data class UnitWeaponOptionInfo(
     val key: String,
@@ -67,11 +82,12 @@ enum class UnitRoleCategory(
     val sortOrder: Int
 ) {
     ALL("all", "All Units", "ALL", "ALL", "✦", 0),
-    HERO_CHARACTER("character", "Characters & Heroes", "HERO", "⭐ HERO / CHAR", "⭐", 1),
-    BATTLELINE("battleline", "Battleline", "BATTLELINE", "⚔️ BATTLELINE", "⚔️", 2),
-    INFANTRY("infantry", "Infantry", "INFANTRY", "🛡️ INFANTRY", "🛡️", 3),
-    VEHICLE_MONSTER("vehicle_monster", "Vehicles & Monsters", "VEHICLE/MONST", "⚡ VEHICLE / MONST", "⚡", 4),
-    ALLIANCE_IMPERIUM("alliance_imperium", "Alliance Imperium", "IMPERIUM", "🛡️ ALLIANCE IMPERIUM", "🛡️", 5)
+    CHARACTER("character", "Characters", "CHAR", "⭐ CHARACTER", "⭐", 1),
+    HERO("hero", "Heroes", "HERO", "👑 HERO", "👑", 2),
+    BATTLELINE("battleline", "Battleline", "BATTLELINE", "⚔️ BATTLELINE", "⚔️", 3),
+    INFANTRY("infantry", "Infantry", "INFANTRY", "🛡️ INFANTRY", "🛡️", 4),
+    VEHICLE_MONSTER("vehicle_monster", "Vehicles & Monsters", "VEHICLE/MONST", "⚡ VEHICLE / MONST", "⚡", 5),
+    ALLIANCE_IMPERIUM("alliance_imperium", "Alliance Imperium", "IMPERIUM", "🛡️ ALLIANCE IMPERIUM", "🛡️", 6)
 }
 
 enum class UnitArchetype {
@@ -82,6 +98,7 @@ enum class UnitArchetype {
     BLADEGUARD,
     TERMINATOR,
     CHAOS_TERMINATOR,
+    CHAOS_LORD,
     DREADNOUGHT,
     BRUTALIS_DREADNOUGHT,
     CAPTAIN,
@@ -160,6 +177,8 @@ data class UnitTemplate(
     val weaponChoice: WarriorWeaponChoice? = null,
     val terminatorWeapon: TerminatorWeaponChoice? = null,
     val legionaryWeapon: LegionaryWeaponChoice? = null,
+    val chaosLordWeaponChoice: ChaosLordWeaponChoice? = null,
+    val chaosLordWeapons: List<String> = emptyList(),
     val mainWeaponName: String = "Primary Weapon",
     val mainWeaponAssault: Boolean = false,
     val mainWeaponHeavy: Boolean = false,
@@ -195,6 +214,7 @@ data class UnitTemplate(
     val pistolAntiFly: Int = 0,
     val leadableIds: List<String> = emptyList(),
     val auxRangedProfile: WeaponProfile? = null,
+    val auxMeleeProfile: WeaponProfile? = null,
     val warriorMeleeProfile: WeaponProfile? = null,
     val warriorRangedProfile: WeaponProfile? = null,
     val terminatorHammerProfile: WeaponProfile? = null,
@@ -203,6 +223,8 @@ data class UnitTemplate(
     val legionaryChainswordProfile: WeaponProfile? = null
 ) {
     val maxTotalWounds: Int get() = squadSize * woundsPerModel
+    val hasDualMelee: Boolean
+        get() = archetype == UnitArchetype.CHAOS_LORD && (chaosLordWeaponChoice?.isDualMelee == true || auxMeleeProfile != null)
 
     fun availableWeaponOptions(): List<UnitWeaponOptionInfo> = when (archetype) {
         UnitArchetype.LEGIONARY -> LegionaryWeaponChoice.entries.map {
@@ -214,6 +236,9 @@ data class UnitTemplate(
         UnitArchetype.WARRIOR -> WarriorWeaponChoice.entries.map {
             UnitWeaponOptionInfo(it.name, it.shortLabel, it.label)
         }
+        UnitArchetype.CHAOS_LORD -> ChaosLordWeaponChoice.entries.map {
+            UnitWeaponOptionInfo(it.name, it.shortLabel, it.label)
+        }
         else -> emptyList()
     }
 
@@ -221,6 +246,7 @@ data class UnitTemplate(
         UnitArchetype.LEGIONARY -> (legionaryWeapon ?: if (isRangedMain) LegionaryWeaponChoice.BOLTGUN else LegionaryWeaponChoice.CHAINSWORD).name
         UnitArchetype.TERMINATOR -> (terminatorWeapon ?: TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD).name
         UnitArchetype.WARRIOR -> (weaponChoice ?: WarriorWeaponChoice.BONESWORDS).name
+        UnitArchetype.CHAOS_LORD -> (chaosLordWeaponChoice ?: ChaosLordWeaponChoice.HAMMER_PISTOL).name
         else -> ""
     }
 
@@ -405,6 +431,50 @@ data class UnitTemplate(
                 )
             }
 
+            UnitArchetype.CHAOS_LORD -> {
+                val choice = ChaosLordWeaponChoice.entries.firstOrNull { it.name == key }
+                    ?: chaosLordWeaponChoice
+                    ?: ChaosLordWeaponChoice.HAMMER_PISTOL
+                val primaryMelee = when (choice.slot1) {
+                    "daemon_hammer" -> WeaponProfile(name = "Daemon hammer", range = 1, attacksPerModel = 5, skill = 3, strength = 8, armorPen = 2, damage = 2)
+                    "astartes_chainblade" -> WeaponProfile(name = "Astartes chainblade", range = 1, attacksPerModel = 7, skill = 2, strength = 5, armorPen = 1, damage = 1)
+                    else -> WeaponProfile(name = "Accursed weapon", range = 1, attacksPerModel = 6, skill = 2, strength = 6, armorPen = 2, damage = 1)
+                }
+                val secMelee = if (choice.slot2 == "power_fist") {
+                    WeaponProfile(name = "Power fist", range = 1, attacksPerModel = 5, skill = 3, strength = 8, armorPen = 2, damage = 2)
+                } else null
+                val hasPistol = choice.slot2 == "plasma_pistol"
+                copy(
+                    chaosLordWeaponChoice = choice,
+                    chaosLordWeapons = listOf(choice.slot1, choice.slot2),
+                    range = 1,
+                    attacksPerModel = primaryMelee.attacksPerModel,
+                    weaponSkill = primaryMelee.skill,
+                    ballisticSkill = 2,
+                    strength = primaryMelee.strength,
+                    armorPen = primaryMelee.armorPen,
+                    damage = primaryMelee.damage,
+                    mainWeaponName = primaryMelee.name,
+                    mainWeaponAssault = false,
+                    mainWeaponPistol = false,
+                    meleeWeaponName = primaryMelee.name,
+                    meleeAttacks = primaryMelee.attacksPerModel,
+                    meleeWeaponSkill = primaryMelee.skill,
+                    meleeStrength = primaryMelee.strength,
+                    meleeArmorPen = primaryMelee.armorPen,
+                    meleeDamage = primaryMelee.damage,
+                    pistolWeaponName = if (hasPistol) "Plasma pistol" else "None",
+                    pistolAttacks = if (hasPistol) 1 else 0,
+                    pistolDamage = if (hasPistol) 2 else 0,
+                    pistolStrength = if (hasPistol) 8 else 0,
+                    pistolArmorPen = if (hasPistol) 3 else 0,
+                    pistolRange = if (hasPistol) 3 else 0,
+                    pistolCooldown = 1,
+                    pistolIsPistol = true,
+                    auxMeleeProfile = secMelee
+                )
+            }
+
             else -> this
         }
     }
@@ -433,9 +503,12 @@ data class UnitTemplate(
             archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR || role.contains("Alliance", ignoreCase = true) || role.contains("Death Company", ignoreCase = true) ->
                 UnitRoleCategory.ALLIANCE_IMPERIUM
 
+            archetype == UnitArchetype.CHAOS_LORD || role.contains("Character", ignoreCase = true) ->
+                UnitRoleCategory.CHARACTER
+
             isHero || archetype == UnitArchetype.CAPTAIN || archetype == UnitArchetype.CAPTAIN_TITUS || archetype == UnitArchetype.MALUM_CAEDO || archetype == UnitArchetype.HIVE_TYRANT ||
-                role.contains("Hero", ignoreCase = true) || role.contains("Character", ignoreCase = true) || role.contains("Leader", ignoreCase = true) ->
-                UnitRoleCategory.HERO_CHARACTER
+                role.contains("Hero", ignoreCase = true) || role.contains("Leader", ignoreCase = true) ->
+                UnitRoleCategory.HERO
 
             role.contains("Battleline", ignoreCase = true) ||
                 archetype == UnitArchetype.INTERCESSOR || archetype == UnitArchetype.ASSAULT_MARINE ||
@@ -539,6 +612,8 @@ data class BattleUnit(
     val inheritedPassiveIds: List<String> = emptyList(),
     val honourOfUltramarPendingRemoval: Boolean = false,
     val powerSwordProfile: PowerSwordProfile = PowerSwordProfile.STRIKE,
+    val chaosLordMeleeChoice: Int = 0,
+    val chaosLordGloryBuffActive: Boolean = false,
     val wrathNextTurnMoveBonusCm: Int = 0,
     val wrathChargeBonusDice: Int = 0,
     val attackedCountThisEnemyTurn: Int = 0,
@@ -548,8 +623,16 @@ data class BattleUnit(
         get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
     val isMalumCaedo: Boolean
         get() = template.archetype == UnitArchetype.MALUM_CAEDO || template.id == "malum_caedo"
+    val isChaosLord: Boolean
+        get() = template.archetype == UnitArchetype.CHAOS_LORD || template.id == "chaos_lord"
     val isHeroLeader: Boolean
         get() = isHero || template.isHero || isCaptainTitus || isMalumCaedo
+    val isCharacterLeader: Boolean
+        get() = isHeroLeader || isChaosLord || template.leadableIds.isNotEmpty()
+    val hasDualMelee: Boolean
+        get() = template.hasDualMelee
+    val activeChaosMeleeProfile: WeaponProfile?
+        get() = if (isChaosLord && chaosLordMeleeChoice == 1) template.auxMeleeProfile else null
     val pos: GridPos get() = GridPos(x, y)
     val worldPos: WorldPos get() = WorldPos(worldX, worldY)
     val isAlive: Boolean get() = totalWounds > 0
@@ -584,8 +667,9 @@ data class BattleUnit(
         }
     val effectiveDamage: Int
         get() {
-            var d = template.damage
+            var d = activeChaosMeleeProfile?.damage ?: template.damage
             if (buffTurnsLeft > 0) d += 1
+            if (chaosLordGloryBuffActive && !template.isRangedMain) d += 1
             return d
         }
     val effectiveHitBonus: Int
@@ -598,19 +682,23 @@ data class BattleUnit(
     val effectiveBallisticSkill: Int
         get() = (template.ballisticSkill - effectiveHitBonus).coerceIn(2, 6)
     val effectiveWeaponSkill: Int
-        get() = (template.weaponSkill - effectiveHitBonus).coerceIn(2, 6)
+        get() = ((activeChaosMeleeProfile?.skill ?: template.weaponSkill) - effectiveHitBonus).coerceIn(2, 6)
     val effectiveMeleeWeaponSkill: Int
-        get() = (template.effectiveMeleeWeaponSkill - effectiveHitBonus).coerceIn(2, 6)
+        get() = ((activeChaosMeleeProfile?.skill ?: template.effectiveMeleeWeaponSkill) - effectiveHitBonus).coerceIn(2, 6)
     val effectiveMainAttacksPerModel: Int
-        get() = template.attacksPerModel + if (template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT) brutalisAttackStacks.coerceIn(0, 4) else 0
+        get() = (activeChaosMeleeProfile?.attacksPerModel ?: template.attacksPerModel) +
+            (if (template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT) brutalisAttackStacks.coerceIn(0, 4) else 0) +
+            (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0)
     val effectiveMainStrength: Int
-        get() = template.strength +
+        get() = (activeChaosMeleeProfile?.strength ?: template.strength) +
             (if (meleeChargeBuffActive && !template.isRangedMain) 1 else 0) +
-            (if (brutalisChargeBuffActive && !template.isRangedMain) 2 else 0)
+            (if (brutalisChargeBuffActive && !template.isRangedMain) 2 else 0) +
+            (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0)
     val effectiveMainArmorPen: Int
-        get() = (template.armorPen +
+        get() = ((activeChaosMeleeProfile?.armorPen ?: template.armorPen) +
             (if (meleeChargeBuffActive && !template.isRangedMain) 1 else 0) +
-            (if (brutalisChargeBuffActive && !template.isRangedMain) 1 else 0)).coerceAtMost(6)
+            (if (brutalisChargeBuffActive && !template.isRangedMain) 1 else 0) +
+            (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0)).coerceAtMost(6)
 }
 
 enum class WeaponMode {

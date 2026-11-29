@@ -183,7 +183,7 @@ fun TabletopCategoryBadge(
 ) {
     if (category == UnitRoleCategory.ALL) return
     val (textColor, bgColor, borderColor) = when (category) {
-        UnitRoleCategory.HERO_CHARACTER -> Triple(ImperialGold, Color(0x33E5B338), ImperialGold.copy(alpha = 0.85f))
+        UnitRoleCategory.CHARACTER, UnitRoleCategory.HERO -> Triple(ImperialGold, Color(0x33E5B338), ImperialGold.copy(alpha = 0.85f))
         UnitRoleCategory.BATTLELINE -> Triple(TacticalCyan, Color(0x2838BDF8), TacticalCyan.copy(alpha = 0.8f))
         UnitRoleCategory.INFANTRY -> Triple(EmeraldBuff, Color(0x2434D399), EmeraldBuff.copy(alpha = 0.7f))
         UnitRoleCategory.VEHICLE_MONSTER -> Triple(WarmAmber, Color(0x2ECA8A04), WarmAmber.copy(alpha = 0.8f))

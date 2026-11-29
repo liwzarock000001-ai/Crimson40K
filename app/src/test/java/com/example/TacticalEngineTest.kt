@@ -1225,7 +1225,7 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(21, byId.size)
+        assertEquals(22, byId.size)
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -2696,8 +2696,10 @@ class TacticalEngineTest {
     fun tabletopCategoriesCoverAllDefaultUnitsAppropriately() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
 
-        // Heroes / Characters
-        assertEquals(com.example.model.UnitRoleCategory.HERO_CHARACTER, byId["captain_titus"]!!.category)
+        // Heroes vs Characters (separate categories)
+        assertEquals(com.example.model.UnitRoleCategory.HERO, byId["captain_titus"]!!.category)
+        assertEquals(com.example.model.UnitRoleCategory.HERO, byId["malum_caedo"]!!.category)
+        assertEquals(com.example.model.UnitRoleCategory.CHARACTER, byId["chaos_lord"]!!.category)
 
         // Battleline
         assertEquals(com.example.model.UnitRoleCategory.BATTLELINE, byId["intercessors"]!!.category)
@@ -3372,6 +3374,147 @@ class TacticalEngineTest {
         for (v in obstaclesMesh.data) {
             assertTrue("Non-finite vertex in photo map obstacle batch", v.isFinite())
         }
+    }
+
+    @Test
+    fun chaosLordSeparatesCharacterFromHeroAndEnforcesTwoWeaponLoadout() {
+        val chaosLordBase = DefaultCatalog.defaultTemplates.first { it.id == "chaos_lord" }
+        val titus = DefaultCatalog.defaultTemplates.first { it.id == "captain_titus" }
+        assertEquals(com.example.model.UnitRoleCategory.CHARACTER, chaosLordBase.category)
+        assertEquals(com.example.model.UnitRoleCategory.HERO, titus.category)
+        assertFalse(chaosLordBase.isHero)
+        assertEquals(2, chaosLordBase.skillCooldown)
+        assertEquals("Dark Pacts", chaosLordBase.passiveName)
+        assertEquals("Chance for Glory", chaosLordBase.skillName)
+        assertEquals(listOf("legionaries"), chaosLordBase.leadableIds)
+
+        // Strictly 6 combinations: 3 Slot-1 options x 2 Slot-2 options = 2 weapons per loadout
+        val choices = com.example.model.ChaosLordWeaponChoice.entries
+        assertEquals(6, choices.size)
+        for (choice in choices) {
+            val resolved = chaosLordBase.resolveWeaponOption(choice.name)
+            assertEquals(1, resolved.range) // Melee main, never treated as ranged main
+            assertFalse(resolved.isRangedMain)
+            assertEquals(2, resolved.chaosLordWeapons.size)
+            assertEquals(listOf(choice.slot1, choice.slot2), resolved.chaosLordWeapons)
+            if (choice.isDualMelee) {
+                assertTrue(resolved.hasDualMelee)
+                assertFalse(resolved.hasPistol)
+                assertNotNull(resolved.auxMeleeProfile)
+                assertEquals("Power fist", resolved.auxMeleeProfile!!.name)
+            } else {
+                assertFalse(resolved.hasDualMelee)
+                assertTrue(resolved.hasPistol)
+                assertNull(resolved.auxMeleeProfile)
+                assertEquals("Plasma pistol", resolved.pistolWeaponName)
+            }
+
+            // Verify 3D mesh builds validly for every weapon loadout
+            val mesh = UnitMeshSculptor3D.build(UnitArchetype.CHAOS_LORD, choice.name)
+            assertTrue("Expected non-trivial mesh for ${choice.name}", mesh.vertexCount > 300)
+            assertEquals(0, mesh.data.size % 10)
+            for (v in mesh.data) {
+                assertTrue("Non-finite vertex in Chaos Lord ${choice.name}", v.isFinite())
+            }
+        }
+    }
+
+    @Test
+    fun chaosLordDualMeleeSwitchChanceForGloryDarkPactsAndLeadLegionaries() {
+        val map = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val baseChaosLord = DefaultCatalog.defaultTemplates.first { it.id == "chaos_lord" }
+        val dualMeleeTpl = baseChaosLord.resolveWeaponOption(com.example.model.ChaosLordWeaponChoice.CHAINBLADE_FIST.name)
+        val legionariesTpl = DefaultCatalog.defaultTemplates.first { it.id == "legionaries" }
+        val intercessorsTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+
+        val lord = BattleUnit(
+            uid = "cl_1",
+            template = dualMeleeTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = dualMeleeTpl.maxTotalWounds,
+            maxTotalWounds = dualMeleeTpl.maxTotalWounds,
+            moveCmLeft = dualMeleeTpl.moveCm.toFloat(),
+            chaosLordMeleeChoice = 0
+        )
+        val legionaries = BattleUnit(
+            uid = "leg_1",
+            template = legionariesTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = legionariesTpl.maxTotalWounds,
+            maxTotalWounds = legionariesTpl.maxTotalWounds,
+            moveCmLeft = legionariesTpl.moveCm.toFloat()
+        )
+        val enemy = BattleUnit(
+            uid = "m_1",
+            template = intercessorsTpl,
+            faction = Faction.MARINES,
+            x = 6,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = intercessorsTpl.maxTotalWounds,
+            maxTotalWounds = intercessorsTpl.maxTotalWounds,
+            moveCmLeft = intercessorsTpl.moveCm.toFloat()
+        )
+
+        // Leader rules: CHARACTER (not EPIC HERO), can lead Legionaries, cannot lead Marines
+        assertFalse(lord.isHeroLeader)
+        assertTrue(lord.isCharacterLeader)
+        assertTrue(lord.hasDualMelee)
+        assertTrue(TacticalRules.canLeadSquad(lord, legionaries))
+        assertFalse(TacticalRules.canLeadSquad(lord, enemy))
+
+        // Slot 1: Astartes chainblade -> A7 WS2+ S5 AP-1 D1
+        assertEquals(7, TacticalRules.attacksCount(lord, WeaponMode.MAIN))
+        assertEquals(2, TacticalRules.computeHitRollNeeded(lord, WeaponMode.MAIN, CoverTag.OPEN, isMelee = true))
+        assertEquals(5, TacticalRules.weaponStrength(lord, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(1, TacticalRules.weaponAp(lord, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(1, lord.effectiveDamage)
+
+        // Switch to Slot 2: Power fist -> A5 WS3+ S8 AP-2 D2
+        val lordFist = lord.copy(chaosLordMeleeChoice = 1)
+        assertEquals(5, TacticalRules.attacksCount(lordFist, WeaponMode.MAIN))
+        assertEquals(3, TacticalRules.computeHitRollNeeded(lordFist, WeaponMode.MAIN, CoverTag.OPEN, isMelee = true))
+        assertEquals(8, TacticalRules.weaponStrength(lordFist, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(2, TacticalRules.weaponAp(lordFist, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(2, lordFist.effectiveDamage)
+
+        // Chance for Glory (2T cooldown): +1 A, +1 S, +1 AP, +1 D on melee; NO +1 Hit!
+        val gloryLord = TacticalRules.activateSelfSkillIfApplicable(lordFist, listOf(lordFist, enemy))!!
+        assertTrue(gloryLord.chaosLordGloryBuffActive)
+        assertEquals(2, gloryLord.skillCooldownLeft)
+        assertFalse(TacticalRules.canUseMode(gloryLord, WeaponMode.SKILL, listOf(gloryLord, enemy)))
+        assertEquals(6, TacticalRules.attacksCount(gloryLord, WeaponMode.MAIN))
+        assertEquals(3, TacticalRules.computeHitRollNeeded(gloryLord, WeaponMode.MAIN, CoverTag.OPEN, isMelee = true)) // Still WS3+
+        assertEquals(9, TacticalRules.weaponStrength(gloryLord, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(3, TacticalRules.weaponAp(gloryLord, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(3, gloryLord.effectiveDamage)
+
+        // Dark Pacts: Lethal Hits & Sustained Hits 1 preview
+        val lethalPreview = TacticalRules.canTarget(
+            gloryLord,
+            enemy,
+            WeaponMode.MAIN,
+            map,
+            listOf(gloryLord, enemy),
+            com.example.model.DarkPactChoice.LETHAL_HITS
+        )!!
+        assertTrue(lethalPreview.lethalHits)
+        assertEquals(com.example.model.DarkPactChoice.LETHAL_HITS, lethalPreview.darkPactChoice)
+        val sustPreview = TacticalRules.canTarget(
+            gloryLord,
+            enemy,
+            WeaponMode.MAIN,
+            map,
+            listOf(gloryLord, enemy),
+            com.example.model.DarkPactChoice.SUSTAINED_HITS_1
+        )!!
+        assertEquals(1, sustPreview.sustainedHits)
     }
 
 }

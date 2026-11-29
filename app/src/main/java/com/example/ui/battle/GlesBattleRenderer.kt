@@ -487,6 +487,7 @@ class GlesBattleRenderer(
             val meshVariant = when {
                 useClaws -> "CLAWS"
                 useLegionaryChainsword -> "CHAINSWORD"
+                unit.template.archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
                 else -> ""
             }
             val unitVbo = getOrUploadVbo(MeshCatalog3D.getUnitMesh(unit.template.archetype, meshVariant))

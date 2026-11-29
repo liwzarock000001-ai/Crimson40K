@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.OnlineRoomSummary
+import com.example.model.ChaosLordWeaponChoice
 import com.example.model.CoopNetworkRole
 import com.example.model.CoopPlayer
 import com.example.model.CoopRosterUnit
@@ -1587,13 +1588,108 @@ private fun CommanderLoadoutPane(
                                     }
                                 }
                                 if (tpl != null) {
+                                    val weaponSummary = if (tpl.archetype == UnitArchetype.CHAOS_LORD) {
+                                        val secondName = tpl.auxMeleeProfile?.name ?: tpl.pistolWeaponName
+                                        "${tpl.mainWeaponName} + $secondName"
+                                    } else {
+                                        tpl.mainWeaponName
+                                    }
                                     Text(
-                                        text = "${tpl.mainWeaponName} • ${tpl.squadSize} models • ${tpl.points} pt",
+                                        text = "$weaponSummary • ${tpl.squadSize} models • ${tpl.points} pt",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextMuted
                                     )
                                 }
-                                if (!isReadOnly && weaponOptions.isNotEmpty()) {
+                                if (!isReadOnly && tpl?.archetype == UnitArchetype.CHAOS_LORD) {
+                                    val curChoice = tpl.chaosLordWeaponChoice ?: ChaosLordWeaponChoice.HAMMER_PISTOL
+                                    val slot1Choices = listOf(
+                                        "daemon_hammer" to "Hammer",
+                                        "accursed_weapon" to "Accursed",
+                                        "astartes_chainblade" to "Chainblade"
+                                    )
+                                    val slot2Choices = listOf(
+                                        "plasma_pistol" to "Plasma Pistol",
+                                        "power_fist" to "Power Fist (Dual Melee)"
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = "WARGEAR (2/2) — PICK 1 + 1",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ImperialGold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "SLOT 1:",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextMuted
+                                            )
+                                            slot1Choices.forEach { (s1Key, s1Label) ->
+                                                val isSel = curChoice.slot1 == s1Key
+                                                val targetChoice = ChaosLordWeaponChoice.entries.first {
+                                                    it.slot1 == s1Key && it.slot2 == curChoice.slot2
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CutCornerShape(4.dp))
+                                                        .background(if (isSel) accent.copy(alpha = 0.25f) else InputDark)
+                                                        .border(1.dp, if (isSel) ImperialGold else BorderSteel, CutCornerShape(4.dp))
+                                                        .clickable { onSetUnitWeapon(entry.entryId, targetChoice.name) }
+                                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                        .testTag("coop_weapon_${entry.entryId}_s1_$s1Key")
+                                                ) {
+                                                    Text(
+                                                        text = if (isSel) "✓ $s1Label" else s1Label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isSel) ImperialGold else TextMuted,
+                                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "SLOT 2:",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextMuted
+                                            )
+                                            slot2Choices.forEach { (s2Key, s2Label) ->
+                                                val isSel = curChoice.slot2 == s2Key
+                                                val targetChoice = ChaosLordWeaponChoice.entries.first {
+                                                    it.slot1 == curChoice.slot1 && it.slot2 == s2Key
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CutCornerShape(4.dp))
+                                                        .background(if (isSel) accent.copy(alpha = 0.25f) else InputDark)
+                                                        .border(1.dp, if (isSel) ImperialGold else BorderSteel, CutCornerShape(4.dp))
+                                                        .clickable { onSetUnitWeapon(entry.entryId, targetChoice.name) }
+                                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                        .testTag("coop_weapon_${entry.entryId}_s2_$s2Key")
+                                                ) {
+                                                    Text(
+                                                        text = if (isSel) "✓ $s2Label" else s2Label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isSel) ImperialGold else TextMuted,
+                                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (!isReadOnly && weaponOptions.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),

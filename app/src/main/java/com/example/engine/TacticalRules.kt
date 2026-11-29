@@ -698,6 +698,8 @@ object TacticalRules {
                 UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> false
                 UnitArchetype.LEGIONARY ->
                     attacker.skillCooldownLeft == 0 && !attacker.legionaryWoundRerollBuffActive
+                UnitArchetype.CHAOS_LORD ->
+                    attacker.skillCooldownLeft == 0 && !attacker.chaosLordGloryBuffActive
                 else -> {
                     val isMeleeSkill = weaponRange(attacker, mode) <= 1
                     if (isMeleeSkill) {
@@ -727,7 +729,13 @@ object TacticalRules {
             else -> "${attacker.template.mainWeaponName} (${attacker.template.skillName})"
         }
         WeaponMode.MAIN -> {
-            val baseName = if (isMelee && attacker.template.isRangedMain) {
+            val baseName = if (attacker.template.archetype == UnitArchetype.CHAOS_LORD && isMelee) {
+                if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
+                    attacker.template.auxMeleeProfile.name
+                } else {
+                    attacker.template.meleeWeaponName
+                }
+            } else if (isMelee && attacker.template.isRangedMain) {
                 attacker.template.effectiveMeleeWeaponName
             } else {
                 attacker.template.mainWeaponName
@@ -736,6 +744,7 @@ object TacticalRules {
                 baseName
             } else {
                 val buffs = buildList {
+                    if (attacker.chaosLordGloryBuffActive) add("+1 ALL GLORY")
                     if (attacker.meleeChargeBuffActive) add("+1S +1AP")
                     if (attacker.brutalisChargeBuffActive) add("+2S +1AP")
                     if (attacker.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT && attacker.brutalisAttackStacks > 0) {
@@ -874,8 +883,17 @@ object TacticalRules {
 
     fun weaponStrength(attacker: BattleUnit, mode: WeaponMode, isMeleeOverride: Boolean = false): Int {
         val isMeleeCtx = isMeleeOverride || modeUsesMelee(attacker, mode)
+        val gloryBonus = if (attacker.chaosLordGloryBuffActive && isMeleeCtx) 1 else 0
         val meleeBonus = (if (attacker.meleeChargeBuffActive && isMeleeCtx) 1 else 0) +
-            (if (attacker.brutalisChargeBuffActive && isMeleeCtx) 2 else 0)
+            (if (attacker.brutalisChargeBuffActive && isMeleeCtx) 2 else 0) + gloryBonus
+        if (isMeleeCtx && attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
+            val baseS = if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
+                attacker.template.auxMeleeProfile.strength
+            } else {
+                attacker.template.effectiveMeleeStrength
+            }
+            return baseS + meleeBonus
+        }
         if (isMeleeOverride && attacker.template.isRangedMain) {
             return attacker.template.effectiveMeleeStrength + meleeBonus
         }
@@ -894,8 +912,17 @@ object TacticalRules {
 
     fun weaponAp(attacker: BattleUnit, mode: WeaponMode, isMeleeOverride: Boolean = false): Int {
         val isMeleeCtx = isMeleeOverride || modeUsesMelee(attacker, mode)
+        val gloryBonus = if (attacker.chaosLordGloryBuffActive && isMeleeCtx) 1 else 0
         val meleeBonus = (if (attacker.meleeChargeBuffActive && isMeleeCtx) 1 else 0) +
-            (if (attacker.brutalisChargeBuffActive && isMeleeCtx) 1 else 0)
+            (if (attacker.brutalisChargeBuffActive && isMeleeCtx) 1 else 0) + gloryBonus
+        if (isMeleeCtx && attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
+            val baseAp = if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
+                attacker.template.auxMeleeProfile.armorPen
+            } else {
+                attacker.template.effectiveMeleeArmorPen
+            }
+            return (baseAp + meleeBonus).coerceAtMost(6)
+        }
         if (isMeleeOverride && attacker.template.isRangedMain) {
             return (attacker.template.effectiveMeleeArmorPen + meleeBonus).coerceAtMost(6)
         }
@@ -996,7 +1023,13 @@ object TacticalRules {
         allUnits: List<BattleUnit>? = null
     ): Int {
         var needed = if (isMelee) {
-            if (attacker.template.isRangedMain) attacker.effectiveMeleeWeaponSkill else attacker.effectiveWeaponSkill
+            if (attacker.template.archetype == UnitArchetype.CHAOS_LORD && attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
+                (attacker.template.auxMeleeProfile.skill - attacker.effectiveHitBonus).coerceIn(2, 6)
+            } else if (attacker.template.isRangedMain) {
+                attacker.effectiveMeleeWeaponSkill
+            } else {
+                attacker.effectiveWeaponSkill
+            }
         } else {
             if (mode == WeaponMode.AUX_RANGED) {
                 val baseAuxSkill = attacker.template.auxRangedProfile?.skill ?: attacker.template.ballisticSkill
@@ -1095,7 +1128,8 @@ object TacticalRules {
                 attacker.template.archetype == UnitArchetype.LEGIONARY ||
                 attacker.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT ||
                 attacker.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR ||
-                attacker.template.archetype == UnitArchetype.CAPTAIN_TITUS
+                attacker.template.archetype == UnitArchetype.CAPTAIN_TITUS ||
+                attacker.template.archetype == UnitArchetype.CHAOS_LORD
             )
         ) return null
         if (!canUseMode(attacker, mode, allUnits)) return null
@@ -1172,7 +1206,9 @@ object TacticalRules {
         val woundProb = d6SuccessProbability(woundRollNeeded)
         val failSaveProb = 1f - d6SuccessProbability(saveRollNeeded)
 
-        val effectiveDarkPact = if (attacker.template.archetype == UnitArchetype.LEGIONARY) darkPactChoice else DarkPactChoice.NONE
+        val effectiveDarkPact = if (attacker.template.archetype == UnitArchetype.LEGIONARY || attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
+            darkPactChoice
+        } else DarkPactChoice.NONE
         val lethalHits = effectiveDarkPact == DarkPactChoice.LETHAL_HITS
         val rerollWoundOnes = attacker.template.archetype == UnitArchetype.GENESTEALER ||
             (attacker.template.archetype == UnitArchetype.LEGIONARY && (attacker.legionaryWoundRerollBuffActive || attacker.skillCooldownLeft == 0))
@@ -1273,16 +1309,25 @@ object TacticalRules {
         distTiles: Float? = null,
         defender: BattleUnit? = null
     ): Int {
-        val rapidBonusPerModel = if (!isMelee && isWithinHalfRange(distTiles, weaponRange(attacker, mode))) {
+        val effectiveMelee = isMelee || modeUsesMelee(attacker, mode)
+        val rapidBonusPerModel = if (!effectiveMelee && isWithinHalfRange(distTiles, weaponRange(attacker, mode))) {
             weaponRapidFire(attacker, mode, false)
         } else 0
-        val cleaveX = if (isMelee) weaponCleave(attacker, mode, true) else 0
+        val cleaveX = if (effectiveMelee) weaponCleave(attacker, mode, true) else 0
         val cleaveBonus = if (cleaveX > 0 && defender != null) (defender.aliveModels / 5) * cleaveX else 0
+        val gloryAttackBonus = if (attacker.chaosLordGloryBuffActive && effectiveMelee) 1 else 0
         val base = when (mode) {
             WeaponMode.MAIN -> attacker.aliveModels * (
-                if (isMelee && attacker.template.isRangedMain) {
+                if (effectiveMelee && attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
+                    val baseA = if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
+                        attacker.template.auxMeleeProfile.attacksPerModel
+                    } else {
+                        attacker.template.attacksPerModel
+                    }
+                    baseA + gloryAttackBonus
+                } else if (effectiveMelee && attacker.template.isRangedMain) {
                     attacker.template.effectiveMeleeAttacks
-                } else if (isMelee) {
+                } else if (effectiveMelee) {
                     attacker.effectiveMainAttacksPerModel
                 } else {
                     attacker.template.attacksPerModel + rapidBonusPerModel
@@ -1301,17 +1346,18 @@ object TacticalRules {
 
     fun canLeadSquad(hero: BattleUnit, squad: BattleUnit): Boolean {
         if (!hero.isAlive || !squad.isAlive || !hero.isAllyOf(squad) || hero.uid == squad.uid) return false
-        if (!hero.isHeroLeader) return false
+        if (!hero.isCharacterLeader) return false
         val allowed = hero.template.leadableIds.ifEmpty {
             listOf("intercessors", "assault_intercessors", "hellblasters", "bladeguard_veterans")
         }
         val isEligibleSquad = squad.template.id in allowed ||
-            squad.template.archetype in setOf(
+            (hero.template.archetype == UnitArchetype.CHAOS_LORD && squad.template.archetype == UnitArchetype.LEGIONARY) ||
+            (hero.template.archetype != UnitArchetype.CHAOS_LORD && squad.template.archetype in setOf(
                 UnitArchetype.INTERCESSOR,
                 UnitArchetype.ASSAULT_MARINE,
                 UnitArchetype.HELLBLASTER,
                 UnitArchetype.BLADEGUARD
-            )
+            ))
         return isEligibleSquad && squad.attachedLeaderUid == null && hero.bodyguardUid == null && squad.bodyguardUid == null
     }
 
@@ -1373,18 +1419,27 @@ object TacticalRules {
         val meltaBonus = if (!isMeleeOverride && isWithinHalfRange(distTiles, weaponRange(attacker, mode))) {
             weaponMelta(attacker, mode, false)
         } else 0
-        var dmg = if (isMeleeOverride && attacker.template.isRangedMain) {
+        val isMeleeCtx = isMeleeOverride || modeUsesMelee(attacker, mode)
+        val gloryDamageBonus = if (attacker.chaosLordGloryBuffActive && isMeleeCtx) 1 else 0
+        var dmg = if (isMeleeCtx && attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
+            val baseD = if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
+                attacker.template.auxMeleeProfile.damage
+            } else {
+                attacker.template.effectiveMeleeDamage
+            }
+            baseD + gloryDamageBonus
+        } else if (isMeleeOverride && attacker.template.isRangedMain) {
             attacker.template.effectiveMeleeDamage + (if (attacker.buffTurnsLeft > 0) 1 else 0)
         } else {
             when (mode) {
-                WeaponMode.MAIN -> attacker.effectiveDamage
+                WeaponMode.MAIN -> attacker.effectiveDamage + (if (isMeleeCtx) gloryDamageBonus else 0)
                 WeaponMode.PISTOL -> attacker.template.pistolDamage
                 WeaponMode.AUX_RANGED -> attacker.template.auxRangedProfile?.damage ?: 1
                 WeaponMode.SKILL -> when (attacker.template.archetype) {
                     UnitArchetype.HELLBLASTER -> attacker.effectiveDamage
                     UnitArchetype.CARNIFEX -> 1
                     UnitArchetype.HIVE_TYRANT -> 2
-                    else -> attacker.effectiveDamage
+                    else -> attacker.effectiveDamage + (if (isMeleeCtx) gloryDamageBonus else 0)
                 }
             }
         } + meltaBonus
@@ -1542,7 +1597,10 @@ object TacticalRules {
             )
         }
 
-        val appliedDarkPact = if (autoActivatedAttacker.template.archetype == UnitArchetype.LEGIONARY) {
+        val appliedDarkPact = if (
+            autoActivatedAttacker.template.archetype == UnitArchetype.LEGIONARY ||
+            autoActivatedAttacker.template.archetype == UnitArchetype.CHAOS_LORD
+        ) {
             darkPactChoice
         } else DarkPactChoice.NONE
 
@@ -2046,7 +2104,7 @@ object TacticalRules {
                         inheritedPassiveIds = inherited
                     )
                     updatedTargets.add(detachedLeader)
-                    floats.add(detachedLeader.pos to ("PASSIVE INHERITED • TITUS DETACHED" to 0xFFFFD166L))
+                    floats.add(detachedLeader.pos to ("PASSIVE INHERITED • ${leader.template.name.uppercase()} DETACHED" to 0xFFFFD166L))
                 }
             }
 
@@ -2225,7 +2283,12 @@ object TacticalRules {
         } else target
 
         val isRangedMain = counterAttacker.template.isRangedMain
-        val ws = if (isRangedMain) counterAttacker.effectiveMeleeWeaponSkill else counterAttacker.effectiveWeaponSkill
+        val ws = when {
+            counterAttacker.isChaosLord && counterAttacker.chaosLordMeleeChoice == 1 && counterAttacker.template.auxMeleeProfile != null ->
+                (counterAttacker.template.auxMeleeProfile.skill - counterAttacker.effectiveHitBonus).coerceIn(2, 6)
+            isRangedMain -> counterAttacker.effectiveMeleeWeaponSkill
+            else -> counterAttacker.effectiveWeaponSkill
+        }
         val s = weaponStrength(counterAttacker, WeaponMode.MAIN, isMeleeOverride = true)
         val ap = weaponAp(counterAttacker, WeaponMode.MAIN, isMeleeOverride = true)
         val d = damagePerUnsavedWound(counterAttacker, actualTarget, WeaponMode.MAIN, isMeleeOverride = true)
@@ -2382,7 +2445,7 @@ object TacticalRules {
                     inheritedPassiveIds = inherited
                 )
                 extraUpdates.add(detachedLeader)
-                floats.add(detachedLeader.pos to ("PASSIVE INHERITED • TITUS DETACHED" to 0xFFFFD166L))
+                floats.add(detachedLeader.pos to ("PASSIVE INHERITED • ${leader.template.name.uppercase()} DETACHED" to 0xFFFFD166L))
             }
         }
         val modelsLost = (modelsBefore - updatedTarget.aliveModels).coerceAtLeast(0)
@@ -2673,6 +2736,17 @@ object TacticalRules {
                         skillCooldownLeft = unit.template.skillCooldown,
                         legionaryWoundRerollBuffActive = true,
                         activeBuffLabel = "REROLL WOUND 1s (1T)"
+                    )
+                }
+            }
+            UnitArchetype.CHAOS_LORD -> {
+                if (unit.chaosLordGloryBuffActive) {
+                    null
+                } else {
+                    unit.copy(
+                        skillCooldownLeft = unit.template.skillCooldown,
+                        chaosLordGloryBuffActive = true,
+                        activeBuffLabel = "CHANCE FOR GLORY (+1 ALL)"
                     )
                 }
             }

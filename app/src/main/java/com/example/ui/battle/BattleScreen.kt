@@ -154,6 +154,7 @@ fun BattleScreen(
     onConfirmStrike: () -> Unit,
     onSelectDarkPact: (DarkPactChoice) -> Unit = {},
     onSelectWeaponMode: (WeaponMode) -> Unit,
+    onSwitchChaosLordMelee: () -> Unit = {},
     onRotateUnit: (Boolean) -> Unit,
     onFightFirst: () -> Unit = {},
     onEndTurn: () -> Unit,
@@ -491,7 +492,8 @@ fun BattleScreen(
                 state.targetPreview?.let { preview ->
                     TargetPreviewBanner(
                         preview = preview,
-                        canChooseDarkPact = selectedUnit?.template?.archetype == UnitArchetype.LEGIONARY,
+                        canChooseDarkPact = selectedUnit?.template?.archetype == UnitArchetype.LEGIONARY ||
+                            selectedUnit?.template?.archetype == UnitArchetype.CHAOS_LORD,
                         leadershipNeeded = selectedUnit?.template?.leadership ?: 6,
                         selectedDarkPact = state.selectedDarkPact,
                         onSelectDarkPact = onSelectDarkPact,
@@ -614,6 +616,7 @@ fun BattleScreen(
                     onRotateUnit = onRotateUnit,
                     onFightFirst = onFightFirst,
                     onSelectWeaponMode = onSelectWeaponMode,
+                    onSwitchChaosLordMelee = onSwitchChaosLordMelee,
                     onEndTurn = onEndTurn,
                     onJoinSquad = onJoinSquad,
                     onInspectSkill = { template -> viewingSkillInfoTemplate = template }
@@ -1330,8 +1333,13 @@ private fun UnitStatusCard(
                     if (unit.brutalisChargeBuffActive) {
                         StatPill("CHARGE", "+2S +1AP", WarmAmber)
                     }
+                    if (unit.chaosLordGloryBuffActive) {
+                        StatPill("GLORY", "+1 A/S/AP/D", WarmAmber)
+                    }
                     if (unit.isHeroLeader) {
                         StatPill("TYPE", "HERO", ImperialGold)
+                    } else if (unit.isChaosLord) {
+                        StatPill("TYPE", "CHARACTER", ImperialGold)
                     }
                     if (unit.bodyguardUid != null && attachedPartner != null) {
                         StatPill("LEADING", attachedPartner.template.name.take(14).uppercase(), TacticalCyan)
@@ -1380,10 +1388,16 @@ private fun UnitStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    val mainWeaponDisplay = if (unit.isChaosLord) {
+                        val activeSuffix = if (unit.chaosLordMeleeChoice == 0) " • ACTIVE" else ""
+                        "${unit.template.meleeWeaponName.uppercase()} [MELEE 1$activeSuffix]"
+                    } else {
+                        unit.template.mainWeaponName.uppercase()
+                    }
                     Text(
-                        text = unit.template.mainWeaponName.uppercase(),
+                        text = mainWeaponDisplay,
                         style = MaterialTheme.typography.labelSmall,
-                        color = WarmAmber,
+                        color = if (unit.isChaosLord && unit.chaosLordMeleeChoice == 0) ImperialGold else WarmAmber,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1532,25 +1546,65 @@ private fun UnitStatusCard(
                     }
                 }
                 Spacer(Modifier.height(3.dp))
-                val effectiveAp = unit.effectiveMainArmorPen
+                val gloryBonus = if (unit.isChaosLord && unit.chaosLordGloryBuffActive) 1 else 0
+                val effectiveAp = if (unit.isChaosLord) {
+                    (unit.template.armorPen + gloryBonus).coerceAtMost(6)
+                } else {
+                    unit.effectiveMainArmorPen
+                }
                 val apLabel = if (effectiveAp == 0) "0" else "-$effectiveAp"
-                val meleeChargeGlow = (unit.meleeChargeBuffActive || unit.brutalisChargeBuffActive) && !unit.template.isRangedMain
-                val atkStackGlow = unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT && unit.brutalisAttackStacks > 0
+                val meleeChargeGlow = (unit.meleeChargeBuffActive || unit.brutalisChargeBuffActive || unit.chaosLordGloryBuffActive) && !unit.template.isRangedMain
+                val atkStackGlow = (unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT && unit.brutalisAttackStacks > 0) ||
+                    (unit.isChaosLord && unit.chaosLordGloryBuffActive)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    val slot1A = if (unit.isChaosLord) unit.template.attacksPerModel + gloryBonus else unit.effectiveMainAttacksPerModel
+                    val slot1Ws = if (unit.isChaosLord) (unit.template.weaponSkill - unit.effectiveHitBonus).coerceIn(2, 6) else unit.effectiveWeaponSkill
+                    val slot1S = if (unit.isChaosLord) unit.template.strength + gloryBonus else unit.effectiveMainStrength
+                    val slot1D = if (unit.isChaosLord) unit.template.damage + gloryBonus + (if (unit.buffTurnsLeft > 0) 1 else 0) else unit.effectiveDamage
                     StatPill("RNG", if (unit.template.isRangedMain) "${unit.template.range}" else "2 cm", TextPrimary)
-                    StatPill("A", "${unit.effectiveMainAttacksPerModel}", if (atkStackGlow) EmeraldBuff else TextPrimary)
+                    StatPill("A", "$slot1A", if (atkStackGlow) EmeraldBuff else TextPrimary)
                     if (unit.template.isRangedMain) {
                         StatPill("BS", "${unit.effectiveBallisticSkill}+", TextPrimary)
                     } else {
-                        StatPill("WS", "${unit.effectiveWeaponSkill}+", TextPrimary)
+                        StatPill("WS", "$slot1Ws+", TextPrimary)
                     }
-                    StatPill("S", "${unit.effectiveMainStrength}", if (meleeChargeGlow) WarmAmber else TextPrimary)
+                    StatPill("S", "$slot1S", if (meleeChargeGlow) WarmAmber else TextPrimary)
                     StatPill("AP", apLabel, if (meleeChargeGlow) WarmAmber else TextPrimary)
-                    StatPill("D", "${unit.effectiveDamage}", TextPrimary)
+                    StatPill("D", "$slot1D", if (unit.isChaosLord && unit.chaosLordGloryBuffActive) WarmAmber else TextPrimary)
+                }
+
+                if (unit.isChaosLord && unit.template.auxMeleeProfile != null) {
+                    val auxM = unit.template.auxMeleeProfile
+                    Spacer(Modifier.height(5.dp))
+                    val auxAp = (auxM.armorPen + gloryBonus).coerceAtMost(6)
+                    val auxApLabel = if (auxAp == 0) "0" else "-$auxAp"
+                    val auxWs = (auxM.skill - unit.effectiveHitBonus).coerceIn(2, 6)
+                    val auxDmg = auxM.damage + gloryBonus + (if (unit.buffTurnsLeft > 0) 1 else 0)
+                    val auxActiveSuffix = if (unit.chaosLordMeleeChoice == 1) " • ACTIVE" else ""
+                    Text(
+                        text = "${auxM.name.uppercase()} [MELEE 2$auxActiveSuffix]",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (unit.chaosLordMeleeChoice == 1) ImperialGold else CrimsonSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        StatPill("RNG", "2 cm", TextPrimary)
+                        StatPill("A", "${auxM.attacksPerModel + gloryBonus}", if (atkStackGlow) EmeraldBuff else TextPrimary)
+                        StatPill("WS", "$auxWs+", TextPrimary)
+                        StatPill("S", "${auxM.strength + gloryBonus}", if (meleeChargeGlow) WarmAmber else TextPrimary)
+                        StatPill("AP", auxApLabel, if (meleeChargeGlow) WarmAmber else TextPrimary)
+                        StatPill("D", "$auxDmg", if (unit.chaosLordGloryBuffActive) WarmAmber else TextPrimary)
+                    }
                 }
 
                 if (unit.template.isRangedMain) {
@@ -2004,6 +2058,7 @@ private fun ActionDock(
     onRotateUnit: (Boolean) -> Unit,
     onFightFirst: () -> Unit,
     onSelectWeaponMode: (WeaponMode) -> Unit,
+    onSwitchChaosLordMelee: () -> Unit = {},
     onEndTurn: () -> Unit,
     onJoinSquad: (String, String) -> Unit,
     onInspectSkill: (UnitTemplate) -> Unit
@@ -2167,8 +2222,8 @@ private fun ActionDock(
 
             if (selected != null) {
                 val joinPair: Pair<BattleUnit, BattleUnit>? = if (selected.bodyguardUid == null && selected.attachedLeaderUid == null) {
-                    val isTitus = selected.isHero || selected.template.archetype == UnitArchetype.CAPTAIN_TITUS || selected.template.id == "captain_titus"
-                    if (isTitus) {
+                    val isLeaderUnit = selected.isCharacterLeader
+                    if (isLeaderUnit) {
                         val squad = allUnits.firstOrNull { u ->
                             u.isAlive && u.uid != selected.uid && u.isAllyOf(selected) &&
                             TacticalRules.canLeadSquad(selected, u) &&
@@ -2178,7 +2233,7 @@ private fun ActionDock(
                     } else {
                         val hero = allUnits.firstOrNull { u ->
                             u.isAlive && u.uid != selected.uid && u.isAllyOf(selected) &&
-                            (u.isHero || u.template.archetype == UnitArchetype.CAPTAIN_TITUS || u.template.id == "captain_titus") &&
+                            u.isCharacterLeader &&
                             TacticalRules.canLeadSquad(u, selected) &&
                             TacticalRules.isWithinJoiningReach(selected, u)
                         }
@@ -2321,6 +2376,26 @@ private fun ActionDock(
                 )
             }
 
+            if (selected != null && selected.hasDualMelee) {
+                val activeSlotName = if (selected.chaosLordMeleeChoice == 1) {
+                    selected.template.auxMeleeProfile?.name ?: "Power fist"
+                } else {
+                    selected.template.meleeWeaponName
+                }
+                ActionDockButton(
+                    title = "Melee",
+                    subtitle = "${selected.chaosLordMeleeChoice + 1}/2 ${activeSlotName.take(8).uppercase()}",
+                    icon = null,
+                    containerTop = ColorTokens.CyanSurface,
+                    containerBottom = PanelIronBottom,
+                    borderColor = ImperialGold,
+                    textColor = ImperialGold,
+                    enabled = enabled && !selected.hasFought,
+                    onClick = onSwitchChaosLordMelee,
+                    testTag = "switch_melee_button"
+                )
+            }
+
             if (selected != null && selected.template.archetype == UnitArchetype.VON_RYANS_LEAPER) {
                 val hasAdjEnemy = allUnits.any {
                     it.isAlive && !it.isCloaked && selected.isEnemyOf(it) &&
@@ -2356,16 +2431,19 @@ private fun ActionDock(
                 val isAssaultMarine = selected.template.archetype == UnitArchetype.ASSAULT_MARINE
                 val isBladeguard = selected.template.archetype == UnitArchetype.BLADEGUARD
                 val isLegionary = selected.template.archetype == UnitArchetype.LEGIONARY
+                val isChaosLord = selected.template.archetype == UnitArchetype.CHAOS_LORD
                 val isHeroLeader = selected.isHeroLeader
                 val isMeleeSkill = TacticalRules.modeUsesMelee(selected, WeaponMode.SKILL)
-                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isHeroLeader
+                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isChaosLord || isHeroLeader
                 val skillReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.SKILL, allUnits)
                 val isSkillOn = weaponMode == WeaponMode.SKILL
-                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || isHeroLeader
+                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || selected.chaosLordGloryBuffActive || isHeroLeader
                 val skillSubtitle = when {
                     isHeroLeader -> "AUTO 2+"
+                    isChaosLord && selected.chaosLordGloryBuffActive -> "GLORY +1"
                     isBuffActive -> "ACTIVE 1T"
                     selected.skillCooldownLeft > 0 -> "CD ${selected.skillCooldownLeft}"
+                    isChaosLord -> "+1 A/S/AP/D"
                     isBiovore && selected.hasShot -> "SEEDED"
                     isBiovore && isEngaged -> "IN MELEE"
                     isBiovore && selected.hasAdvanced -> "NO ADV"
@@ -2387,13 +2465,20 @@ private fun ActionDock(
                     else -> "READY"
                 }
                 ActionDockButton(
-                    title = if (isHeroLeader) "Honour" else if (isTerminator) "Teleport" else if (isBiovore) "Seed Mine" else if (isSporeMine) "Detonate" else "Skill",
+                    title = when {
+                        isHeroLeader -> "Honour"
+                        isChaosLord -> "Glory"
+                        isTerminator -> "Teleport"
+                        isBiovore -> "Seed Mine"
+                        isSporeMine -> "Detonate"
+                        else -> "Skill"
+                    },
                     subtitle = skillSubtitle,
                     icon = null,
                     containerTop = if (isSkillOn || isBuffActive) ColorTokens.CyanSurface else ColorTokens.SkillSurface,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isHeroLeader) ImperialGold else if (isSkillOn || isBuffActive) TacticalCyan else ColorTokens.SkillBorder,
-                    textColor = if (isHeroLeader) ImperialGold else if (isBuffActive) TacticalCyan else WarmAmber,
+                    borderColor = if (isHeroLeader || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isSkillOn || isBuffActive) TacticalCyan else ColorTokens.SkillBorder,
+                    textColor = if (isHeroLeader || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isBuffActive) TacticalCyan else WarmAmber,
                     enabled = true,
                     onClick = {
                         if (isHeroLeader) {
@@ -2422,6 +2507,24 @@ private fun ActionDock(
                         containerBottom = PanelIronBottom,
                         borderColor = ImperialGold,
                         textColor = ImperialGold,
+                        enabled = true,
+                        onClick = { onInspectSkill(attachedPartner.template) },
+                        onLongClick = { onInspectSkill(attachedPartner.template) },
+                        testTag = "leader_skill_button"
+                    )
+                } else if (attachedPartner.isChaosLord) {
+                    ActionDockButton(
+                        title = "Glory",
+                        subtitle = when {
+                            attachedPartner.chaosLordGloryBuffActive -> "GLORY +1"
+                            attachedPartner.skillCooldownLeft > 0 -> "CD ${attachedPartner.skillCooldownLeft}"
+                            else -> "2T CD"
+                        },
+                        icon = null,
+                        containerTop = if (attachedPartner.chaosLordGloryBuffActive) ColorTokens.CyanSurface else ColorTokens.SkillSurface,
+                        containerBottom = PanelIronBottom,
+                        borderColor = if (attachedPartner.chaosLordGloryBuffActive) ImperialGold else TacticalCyan,
+                        textColor = if (attachedPartner.chaosLordGloryBuffActive) ImperialGold else TacticalCyan,
                         enabled = true,
                         onClick = { onInspectSkill(attachedPartner.template) },
                         onLongClick = { onInspectSkill(attachedPartner.template) },

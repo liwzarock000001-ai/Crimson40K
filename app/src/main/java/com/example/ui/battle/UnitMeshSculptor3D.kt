@@ -1,5 +1,6 @@
 package com.example.ui.battle
 
+import com.example.model.ChaosLordWeaponChoice
 import com.example.model.UnitArchetype
 
 /**
@@ -44,6 +45,7 @@ object UnitMeshSculptor3D {
             UnitArchetype.MALUM_CAEDO -> buildPrimarisUltramarine(m, archetype)
             UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> buildDeathCompanyAssaultIntercessor(m)
             UnitArchetype.LEGIONARY -> buildBlackLegionLegionary(m, useChainsword = variant == "CHAINSWORD")
+            UnitArchetype.CHAOS_LORD -> buildChaosLord(m, variant)
 
             UnitArchetype.TERMAGANT -> buildTermagant(m)
             UnitArchetype.HORMAGAUNT -> buildHormagaunt(m)
@@ -341,6 +343,297 @@ object UnitMeshSculptor3D {
             m.addOrientedCylinder(mStartX, bgY + 0.006f * s, mStartZ, mEndX, bgY + 0.006f * s, mEndZ, 0.022f * s, 0.020f * s, 8, r = STEEL_R, g = STEEL_G, b = STEEL_B)
             // Drilled dark barrel muzzle bore
             m.addOrientedCylinder(mEndX - dirX * 0.006f * s, bgY + 0.006f * s, mEndZ - dirZ * 0.006f * s, mEndX + dirX * 0.004f * s, bgY + 0.006f * s, mEndZ + dirZ * 0.004f * s, 0.011f * s, 0.011f * s, 6, r = 0.03f, g = 0.03f, b = 0.04f)
+        }
+    }
+
+    private fun buildChaosLord(m: MeshAccumulator, variant: String = "") {
+        val s = 1.08f
+        val choice = ChaosLordWeaponChoice.entries.firstOrNull { it.name == variant }
+            ?: ChaosLordWeaponChoice.HAMMER_PISTOL
+        val blBlackR = 0.08f; val blBlackG = 0.09f; val blBlackB = 0.11f
+        val blBlackHiR = 0.14f; val blBlackHiG = 0.16f; val blBlackHiB = 0.19f
+        val blGoldR = 0.86f; val blGoldG = 0.66f; val blGoldB = 0.26f
+        val blBrassR = 0.72f; val blBrassG = 0.50f; val blBrassB = 0.22f
+        val boneR = 0.87f; val boneG = 0.82f; val boneB = 0.68f
+        val furR = 0.42f; val furG = 0.39f; val furB = 0.35f
+        val furDkR = 0.24f; val furDkG = 0.22f; val furDkB = 0.20f
+        val capeDarkR = 0.36f; val capeDarkG = 0.07f; val capeDarkB = 0.09f
+        val capeEdgeR = 0.50f; val capeEdgeG = 0.11f; val capeEdgeB = 0.12f
+        val leatherR = 0.42f; val leatherG = 0.26f; val leatherB = 0.15f
+
+        // 1. 40mm Tabletop Base (Steel Legion Drab rim, gravel top, grass tufts & sculpted tactical rock)
+        m.addCylinder(0f, 0.002f, 0f, 0.210f, 0.200f, 0.028f, 18, 0.47f, 0.39f, 0.27f)
+        m.addCylinder(0f, 0.028f, 0f, 0.200f, 0.195f, 0.006f, 18, 0.34f, 0.29f, 0.21f)
+        val by = 0.034f
+        // Dry grass tufts around base
+        m.addOrientedEllipsoid(0.08f * s, by + 0.005f, 0.09f * s, 0.040f, 0.014f, 0.032f, latSegs = 3, lonSegs = 6, r = 0.50f, g = 0.55f, b = 0.24f)
+        m.addOrientedEllipsoid(-0.06f * s, by + 0.005f, 0.11f * s, 0.038f, 0.013f, 0.030f, latSegs = 3, lonSegs = 6, r = 0.54f, g = 0.58f, b = 0.28f)
+        m.addOrientedEllipsoid(-0.08f * s, by + 0.005f, -0.10f * s, 0.035f, 0.012f, 0.028f, latSegs = 3, lonSegs = 6, r = 0.46f, g = 0.50f, b = 0.23f)
+        // Tactical slate grey rock slab under left foot (-Z front)
+        m.addOrientedBox(0.060f * s, by + 0.036f * s, -0.072f * s, 0.115f * s, 0.074f * s, 0.110f * s, rotYDeg = 14f, rotZDeg = -6f, r = 0.34f, g = 0.36f, b = 0.38f)
+        m.addOrientedBox(0.082f * s, by + 0.056f * s, -0.068f * s, 0.082f * s, 0.044f * s, 0.088f * s, rotYDeg = -10f, r = 0.42f, g = 0.44f, b = 0.46f)
+
+        // 2. Heroic Striding Legs: Right leg (+Z) planted back/down, Left leg (-Z) perched elevated on rock
+        // Right Leg (+Z)
+        val rFootX = 0.005f * s
+        val rFootZ = 0.098f * s
+        val rKneeX = 0.020f * s
+        val rKneeY = by + 0.195f * s
+        val rKneeZ = 0.092f * s
+        m.addOrientedBox(rFootX + 0.020f * s, by + 0.016f * s, rFootZ, 0.122f * s, 0.032f * s, 0.076f * s, rotYDeg = 20f, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addOrientedBox(rFootX + 0.048f * s, by + 0.022f * s, rFootZ, 0.048f * s, 0.018f * s, 0.068f * s, rotYDeg = 20f, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedCylinder(rFootX, by + 0.038f * s, rFootZ, rKneeX, rKneeY, rKneeZ, 0.058f * s, 0.048f * s, 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addArcTube(rKneeX + 0.014f * s, rKneeY - 0.006f * s, rKneeZ, 0.048f * s, 0.046f * s, 0.011f * s, rotYDeg = 20f, startDeg = -75f, endDeg = 75f, arcSegs = 8, tubeSegs = 4, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedCylinder(rKneeX, rKneeY, rKneeZ, 0f, by + 0.320f * s, 0.068f * s, 0.048f * s, 0.056f * s, 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        // Right thigh brown leather holster + gold clasp
+        m.addOrientedBox(0.002f * s, by + 0.262f * s, 0.124f * s, 0.056f * s, 0.092f * s, 0.030f * s, rotZDeg = 8f, r = leatherR, g = leatherG, b = leatherB)
+        m.addOrientedBox(0.002f * s, by + 0.292f * s, 0.128f * s, 0.058f * s, 0.024f * s, 0.026f * s, rotZDeg = 8f, r = blGoldR, g = blGoldG, b = blGoldB)
+
+        // Left Leg (-Z, stepped up on tactical rock!)
+        val lFootX = 0.062f * s
+        val lFootY = by + 0.078f * s
+        val lFootZ = -0.068f * s
+        val lKneeX = 0.088f * s
+        val lKneeY = by + 0.252f * s
+        val lKneeZ = -0.072f * s
+        m.addOrientedBox(lFootX + 0.018f * s, lFootY + 0.015f * s, lFootZ, 0.118f * s, 0.030f * s, 0.074f * s, rotYDeg = -16f, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addOrientedBox(lFootX + 0.044f * s, lFootY + 0.020f * s, lFootZ, 0.046f * s, 0.018f * s, 0.066f * s, rotYDeg = -16f, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedCylinder(lFootX, lFootY + 0.032f * s, lFootZ, lKneeX, lKneeY, lKneeZ, 0.056f * s, 0.050f * s, 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        // Gold greave trim + arrow + sculpted skull kneecap on left knee
+        m.addArcTube(lKneeX + 0.010f * s, lKneeY - 0.008f * s, lKneeZ, 0.050f * s, 0.048f * s, 0.012f * s, rotYDeg = -16f, startDeg = -75f, endDeg = 75f, arcSegs = 8, tubeSegs = 4, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedBox(lKneeX + 0.038f * s, lKneeY - 0.062f * s, lFootZ, 0.014f * s, 0.070f * s, 0.014f * s, rotYDeg = -16f, rotZDeg = -10f, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedEllipsoid(lKneeX + 0.044f * s, lKneeY + 0.005f * s, lKneeZ, 0.024f * s, 0.030f * s, 0.028f * s, rotYDeg = -16f, latSegs = 4, lonSegs = 8, r = boneR, g = boneG, b = boneB)
+        m.addOrientedCylinder(lKneeX, lKneeY, lKneeZ, 0.010f * s, by + 0.326f * s, -0.062f * s, 0.050f * s, 0.058f * s, 10, r = blBlackR, g = blBlackG, b = blBlackB)
+
+        // 3. Daemon Skull Belt Buckle, Steel Hanging Chains, Chaos Medallion & Tabard
+        m.addCylinder(0f, by + 0.312f * s, 0f, 0.102f * s, 0.098f * s, 0.050f * s, 12, blBlackR, blBlackG, blBlackB)
+        // Crimson & Gold Horned Daemon Skull Belt Buckle
+        m.addOrientedEllipsoid(0.102f * s, by + 0.338f * s, 0f, 0.026f * s, 0.036f * s, 0.034f * s, latSegs = 4, lonSegs = 8, r = 0.68f, g = 0.14f, b = 0.10f)
+        m.addArcTube(0.092f * s, by + 0.338f * s, 0f, 0.026f * s, 0.038f * s, 0.009f * s, startDeg = -90f, endDeg = 90f, arcSegs = 8, tubeSegs = 4, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedEllipsoid(0.122f * s, by + 0.344f * s, -0.012f * s, 0.007f * s, 0.006f * s, 0.007f * s, latSegs = 3, lonSegs = 5, r = 1.0f, g = 0.85f, b = 0.15f, a = E)
+        m.addOrientedEllipsoid(0.122f * s, by + 0.344f * s, 0.012f * s, 0.007f * s, 0.006f * s, 0.007f * s, latSegs = 3, lonSegs = 5, r = 1.0f, g = 0.85f, b = 0.15f, a = E)
+        // Two Hanging Steel Chains + 8-Point Gold Chaos Star
+        for (cz in floatArrayOf(-0.042f, 0.042f)) {
+            for (link in 0..4) {
+                m.addOrientedEllipsoid(0.096f * s, by + 0.295f * s - link * 0.028f * s, cz * s, 0.009f * s, 0.014f * s, 0.009f * s, latSegs = 3, lonSegs = 5, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+            }
+        }
+        m.addOrientedEllipsoid(0.098f * s, by + 0.165f * s, 0.038f * s, 0.010f * s, 0.022f * s, 0.022f * s, latSegs = 3, lonSegs = 6, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedBox(0.086f * s, by + 0.220f * s, 0f, 0.014f * s, 0.155f * s, 0.044f * s, rotZDeg = 6f, r = blBlackR, g = blBlackG, b = blBlackB)
+
+        // 4. Torso Cuirass, Circular Chest Grille, Beast Fur Shoulder Mantle & Tattered Crimson Cape
+        m.addOrientedEllipsoid(0.010f * s, by + 0.458f * s, 0f, 0.112f * s, 0.115f * s, 0.138f * s, latSegs = 6, lonSegs = 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addArcTube(0.014f * s, by + 0.542f * s, 0f, 0.086f * s, 0.096f * s, 0.020f * s, startDeg = -85f, endDeg = 85f, arcSegs = 10, tubeSegs = 5, r = blGoldR, g = blGoldG, b = blGoldB)
+        // Central Circular Iron Chest Vent Grille
+        m.addOrientedEllipsoid(0.112f * s, by + 0.468f * s, 0.005f * s, 0.018f * s, 0.032f * s, 0.032f * s, latSegs = 4, lonSegs = 8, r = STEEL_R * 0.85f, g = STEEL_G * 0.85f, b = STEEL_B * 0.85f)
+        for (vz in floatArrayOf(-0.011f, 0f, 0.011f)) {
+            m.addOrientedBox(0.126f * s, by + 0.468f * s, (0.005f + vz) * s, 0.006f * s, 0.024f * s, 0.004f * s, r = 0.05f, g = 0.05f, b = 0.06f)
+        }
+        // Beast Fur Pelt Mantle draped over Right Shoulder (+Z) and back collar
+        for (fIdx in 0..8) {
+            val t = fIdx / 8f
+            val fz = 0.175f * s - t * 0.165f * s
+            val fy = by + 0.520f * s + kotlin.math.sin(t * Math.PI).toFloat() * 0.068f * s
+            val fx = 0.015f * s - kotlin.math.sin(t * Math.PI).toFloat() * 0.045f * s
+            m.addOrientedEllipsoid(fx, fy, fz, 0.072f * s, 0.054f * s, 0.056f * s, rotZDeg = 12f, latSegs = 4, lonSegs = 6, r = furR, g = furG, b = furB)
+            m.addOrientedCylinder(fx + 0.024f * s, fy + 0.020f * s, fz + 0.020f * s, fx + 0.045f * s, fy - 0.032f * s, fz + 0.038f * s, 0.014f * s, 0.003f * s, 5, r = furDkR, g = furDkG, b = furDkB)
+        }
+        // Dark Charcoal Cloak Collar Fold over Left Chest (-Z) + Gold 8-Point Star Clasp
+        m.addOrientedBox(0.070f * s, by + 0.525f * s, -0.088f * s, 0.060f * s, 0.078f * s, 0.110f * s, rotXDeg = -28f, rotYDeg = 18f, r = 0.22f, g = 0.23f, b = 0.25f)
+        m.addOrientedEllipsoid(0.095f * s, by + 0.506f * s, -0.044f * s, 0.014f * s, 0.022f * s, 0.022f * s, latSegs = 3, lonSegs = 6, r = blGoldR, g = blGoldG, b = blGoldB)
+        // Flowing Tattered Crimson-Maroon Cape behind (-X) and flaring out Left (-Z)
+        m.addOrientedBox(-0.115f * s, by + 0.340f * s, -0.040f * s, 0.024f * s, 0.370f * s, 0.240f * s, rotYDeg = -18f, rotZDeg = 14f, r = capeDarkR, g = capeDarkG, b = capeDarkB)
+        m.addOrientedBox(-0.145f * s, by + 0.265f * s, -0.175f * s, 0.022f * s, 0.280f * s, 0.175f * s, rotYDeg = -34f, rotZDeg = 22f, r = capeEdgeR, g = capeEdgeG, b = capeEdgeB)
+        // Jagged Tattered Cape Points at bottom hem
+        for (tIdx in 0..4) {
+            val tz = 0.060f * s - tIdx * 0.078f * s
+            val tx = -0.155f * s - tIdx * 0.018f * s
+            m.addOrientedCylinder(tx, by + 0.155f * s, tz, tx - 0.022f * s, by + 0.045f * s, tz - 0.018f * s, 0.022f * s, 0.002f * s, 5, r = capeEdgeR, g = capeEdgeG, b = capeEdgeB)
+        }
+
+        // 5. Chaos Power Backpack & Twin Tall Trophy Racks with 3 Skulls & Crimson Tassels
+        m.addOrientedBox(-0.116f * s, by + 0.495f * s, 0f, 0.098f * s, 0.170f * s, 0.146f * s, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addOrientedEllipsoid(-0.156f * s, by + 0.525f * s, 0f, 0.050f * s, 0.050f * s, 0.050f * s, latSegs = 4, lonSegs = 8, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+        // Splayed Backpack Arms ending in Brass/Gold Skull Vents
+        for (side in floatArrayOf(-1f, 1f)) {
+            m.addOrientedCylinder(-0.125f * s, by + 0.555f * s, side * 0.060f * s, -0.145f * s, by + 0.625f * s, side * 0.195f * s, 0.026f * s, 0.022f * s, 8, r = blBlackR, g = blBlackG, b = blBlackB)
+            m.addOrientedEllipsoid(-0.140f * s, by + 0.625f * s, side * 0.215f * s, 0.036f * s, 0.040f * s, 0.036f * s, latSegs = 4, lonSegs = 8, r = blBrassR, g = blBrassG, b = blBrassB)
+            // Twin Tall Trophy Rack Poles + Spearheads + Crimson Tassels
+            val poleBaseX = -0.112f * s
+            val poleTopX = -0.105f * s
+            val poleBaseZ = side * 0.068f * s
+            val poleTopZ = side * 0.142f * s
+            m.addOrientedCylinder(poleBaseX, by + 0.580f * s, poleBaseZ, poleTopX, by + 0.905f * s, poleTopZ, 0.012f * s, 0.009f * s, 6, r = STEEL_R * 0.78f, g = STEEL_G * 0.78f, b = STEEL_B * 0.78f)
+            // Spearhead spike tip
+            m.addOrientedCylinder(poleTopX, by + 0.905f * s, poleTopZ, poleTopX + 0.005f * s, by + 0.995f * s, poleTopZ + side * 0.014f * s, 0.017f * s, 0.001f * s, 6, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+            // Flowing Crimson Tassel beneath spearhead
+            m.addOrientedCylinder(poleTopX, by + 0.895f * s, poleTopZ, poleTopX - 0.015f * s, by + 0.820f * s, poleTopZ + side * 0.052f * s, 0.012f * s, 0.022f * s, 6, r = 0.68f, g = 0.16f, b = 0.15f)
+        }
+        // Arched Trophy Rack Crossbar & 3 Impaled Pale Skulls
+        m.addArcTube(-0.108f * s, by + 0.720f * s, 0f, 0.012f * s, 0.130f * s, 0.008f * s, rotYDeg = 90f, rotXDeg = 90f, startDeg = 20f, endDeg = 160f, arcSegs = 10, tubeSegs = 4, r = STEEL_R * 0.8f, g = STEEL_G * 0.8f, b = STEEL_B * 0.8f)
+        val trophySkullPositions = arrayOf(
+            floatArrayOf(-0.105f, 0.805f, -0.072f),
+            floatArrayOf(-0.102f, 0.835f, 0.000f),
+            floatArrayOf(-0.105f, 0.790f, 0.088f)
+        )
+        for (sp in trophySkullPositions) {
+            m.addOrientedEllipsoid(sp[0] * s, by + sp[1] * s, sp[2] * s, 0.024f * s, 0.028f * s, 0.024f * s, latSegs = 4, lonSegs = 6, r = boneR, g = boneG, b = boneB)
+            m.addOrientedCylinder(sp[0] * s, by + (sp[1] + 0.022f) * s, sp[2] * s, sp[0] * s, by + (sp[1] + 0.058f) * s, sp[2] * s, 0.007f * s, 0.001f * s, 5, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+        }
+
+        // 6. Iconic Horned Chaos Lord Helmet (Gold brow/rim, pale bone skull mask, red eyes, tall ribbed horns)
+        val helmY = by + 0.618f * s
+        val helmX = 0.018f * s
+        m.addOrientedEllipsoid(helmX, helmY, 0f, 0.076f * s, 0.080f * s, 0.070f * s, latSegs = 6, lonSegs = 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        // Pale Bone Skull Mask Faceplate
+        m.addOrientedEllipsoid(helmX + 0.052f * s, helmY - 0.008f * s, 0f, 0.036f * s, 0.054f * s, 0.050f * s, latSegs = 5, lonSegs = 8, r = boneR, g = boneG, b = boneB)
+        // Gold Chaos Brow & Cheek Crest
+        m.addOrientedBox(helmX + 0.056f * s, helmY + 0.032f * s, 0f, 0.026f * s, 0.014f * s, 0.074f * s, r = blGoldR, g = blGoldG, b = blGoldB)
+        m.addOrientedBox(helmX + 0.060f * s, helmY + 0.024f * s, 0f, 0.028f * s, 0.036f * s, 0.014f * s, r = blBlackR, g = blBlackG, b = blBlackB)
+        // Glowing Crimson Eye Lenses
+        m.addOrientedBox(helmX + 0.074f * s, helmY + 0.006f * s, -0.020f * s, 0.016f * s, 0.011f * s, 0.020f * s, rotXDeg = -14f, rotYDeg = 18f, r = 0.98f, g = 0.14f, b = 0.12f, a = E)
+        m.addOrientedBox(helmX + 0.074f * s, helmY + 0.006f * s, 0.020f * s, 0.016f * s, 0.011f * s, 0.020f * s, rotXDeg = 14f, rotYDeg = -18f, r = 0.98f, g = 0.14f, b = 0.12f, a = E)
+        // Tall Curved Ribbed Horns from Gold Temple Sockets
+        for (side in floatArrayOf(-1f, 1f)) {
+            val hbZ = side * 0.054f * s
+            val hmZ = side * 0.114f * s
+            val htZ = side * 0.088f * s
+            m.addOrientedCylinder(helmX + 0.010f * s, helmY + 0.030f * s, hbZ * 0.85f, helmX + 0.020f * s, helmY + 0.054f * s, hbZ * 1.12f, 0.024f * s, 0.022f * s, 8, r = blGoldR, g = blGoldG, b = blGoldB)
+            m.addOrientedCylinder(helmX + 0.020f * s, helmY + 0.054f * s, hbZ * 1.08f, helmX + 0.034f * s, helmY + 0.135f * s, hmZ, 0.021f * s, 0.015f * s, 8, r = boneR, g = boneG, b = boneB)
+            m.addOrientedCylinder(helmX + 0.034f * s, helmY + 0.135f * s, hmZ, helmX + 0.052f * s, helmY + 0.228f * s, htZ, 0.015f * s, 0.002f * s, 8, r = boneR * 0.90f, g = boneG * 0.88f, b = boneB * 0.84f)
+        }
+
+        // 7. Baroque Gold-Trimmed Pauldrons (Right +Z partly beneath fur pelt; Left -Z full gold-trimmed Chaos dome)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val pz = side * 0.162f * s
+            val py = by + 0.506f * s
+            m.addOrientedEllipsoid(0f, py, pz, 0.106f * s, 0.098f * s, 0.092f * s, rotXDeg = side * 16f, phiEndDeg = 108f, latSegs = 5, lonSegs = 12, r = blBlackR, g = blBlackG, b = blBlackB)
+            m.addArcTube(0f, py - 0.022f * s, pz, 0.100f * s, 0.090f * s, 0.018f * s, rotXDeg = side * 16f, startDeg = 0f, endDeg = 360f, arcSegs = 12, tubeSegs = 4, r = blGoldR, g = blGoldG, b = blGoldB)
+        }
+
+        fun buildLordArm(
+            shX: Float, shY: Float, shZ: Float,
+            elX: Float, elY: Float, elZ: Float,
+            hdX: Float, hdY: Float, hdZ: Float
+        ) {
+            m.addOrientedEllipsoid(elX, elY, elZ, 0.038f * s, 0.038f * s, 0.038f * s, latSegs = 3, lonSegs = 6, r = IRON_R, g = IRON_G, b = IRON_B)
+            m.addOrientedCylinder(shX, shY, shZ, elX, elY, elZ, 0.046f * s, 0.040f * s, 8, r = blBlackR, g = blBlackG, b = blBlackB)
+            m.addOrientedCylinder(elX, elY, elZ, hdX, hdY, hdZ, 0.038f * s, 0.046f * s, 8, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+            val cuffX = elX + (hdX - elX) * 0.78f
+            val cuffY = elY + (hdY - elY) * 0.78f
+            val cuffZ = elZ + (hdZ - elZ) * 0.78f
+            m.addOrientedCylinder(cuffX, cuffY, cuffZ, hdX, hdY, hdZ, 0.048f * s, 0.047f * s, 8, r = blGoldR, g = blGoldG, b = blGoldB)
+            m.addOrientedEllipsoid(hdX, hdY, hdZ, 0.036f * s, 0.036f * s, 0.034f * s, latSegs = 3, lonSegs = 6, r = blBlackR, g = blBlackG, b = blBlackB)
+        }
+
+        // 8. Right Arm (+Z) — Slot 1 Primary Melee Weapon (Accursed Axe / Daemon Hammer / Chainblade)
+        val rHdX = 0.095f * s
+        val rHdY = by + 0.345f * s
+        val rHdZ = 0.215f * s
+        buildLordArm(
+            shX = 0f, shY = by + 0.490f * s, shZ = 0.162f * s,
+            elX = -0.025f * s, elY = by + 0.395f * s, elZ = 0.200f * s,
+            hdX = rHdX, hdY = rHdY, hdZ = rHdZ
+        )
+
+        when (choice.slot1) {
+            "daemon_hammer" -> {
+                // Heavy Black Legion Daemon Hammer swept diagonally forward & slightly upward
+                val dirX = 0.74f; val dirY = 0.48f; val dirZ = 0.22f
+                val hStartX = rHdX - dirX * 0.12f * s
+                val hStartY = rHdY - dirY * 0.12f * s
+                val hStartZ = rHdZ - dirZ * 0.12f * s
+                val hEndX = rHdX + dirX * 0.36f * s
+                val hEndY = rHdY + dirY * 0.36f * s
+                val hEndZ = rHdZ + dirZ * 0.36f * s
+                m.addOrientedCylinder(hStartX, hStartY, hStartZ, hEndX, hEndY, hEndZ, 0.017f * s, 0.018f * s, 8, r = 0.52f, g = 0.14f, b = 0.14f)
+                m.addOrientedEllipsoid(hStartX, hStartY, hStartZ, 0.024f * s, 0.024f * s, 0.024f * s, latSegs = 3, lonSegs = 6, r = blGoldR, g = blGoldG, b = blGoldB)
+                // Ornate Hammer Head
+                m.addOrientedBox(hEndX, hEndY, hEndZ, 0.092f * s, 0.158f * s, 0.088f * s, rotZDeg = -32f, rotYDeg = -16f, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+                m.addOrientedBox(hEndX, hEndY, hEndZ, 0.100f * s, 0.056f * s, 0.094f * s, rotZDeg = -32f, rotYDeg = -16f, r = blGoldR, g = blGoldG, b = blGoldB)
+                // Glowing Daemon Core on Hammer Faces
+                m.addOrientedBox(hEndX + 0.026f * s, hEndY + 0.044f * s, hEndZ, 0.052f * s, 0.022f * s, 0.096f * s, rotZDeg = -32f, rotYDeg = -16f, r = 0.98f, g = 0.32f, b = 0.12f, a = E)
+                m.addOrientedCylinder(hEndX, hEndY, hEndZ, hEndX + dirX * 0.095f * s, hEndY + dirY * 0.095f * s, hEndZ + dirZ * 0.095f * s, 0.018f * s, 0.002f * s, 6, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+            }
+            "astartes_chainblade" -> {
+                val csPitch = 36f
+                val radP = Math.toRadians(csPitch.toDouble())
+                val csDirX = kotlin.math.cos(radP).toFloat()
+                val csDirY = kotlin.math.sin(radP).toFloat()
+                m.addOrientedCylinder(rHdX - csDirX * 0.06f * s, rHdY - csDirY * 0.06f * s, rHdZ, rHdX + csDirX * 0.05f * s, rHdY + csDirY * 0.05f * s, rHdZ, 0.016f * s, 0.016f * s, 8, r = IRON_R, g = IRON_G, b = IRON_B)
+                m.addOrientedBox(rHdX + csDirX * 0.052f * s, rHdY + csDirY * 0.052f * s, rHdZ, 0.028f * s, 0.072f * s, 0.042f * s, rotZDeg = csPitch, r = blGoldR, g = blGoldG, b = blGoldB)
+                val midX = rHdX + csDirX * 0.225f * s
+                val midY = rHdY + csDirY * 0.225f * s
+                m.addOrientedBox(midX, midY, rHdZ, 0.340f * s, 0.050f * s, 0.030f * s, rotZDeg = csPitch, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+                m.addOrientedBox(midX - csDirY * 0.016f * s, midY + csDirX * 0.016f * s, rHdZ, 0.315f * s, 0.016f * s, 0.034f * s, rotZDeg = csPitch, r = blGoldR, g = blGoldG, b = blGoldB)
+                for (tIdx in 0..6) {
+                    val dist = 0.090f * s + tIdx * 0.044f * s
+                    m.addOrientedBox(rHdX + csDirX * dist + csDirY * 0.030f * s, rHdY + csDirY * dist - csDirX * 0.030f * s, rHdZ, 0.022f * s, 0.026f * s, 0.014f * s, rotZDeg = csPitch + 24f, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+                }
+            }
+            else -> {
+                // Accursed Weapon: Serrated Double-Notched Chaos Chain-Axe (Exact match to photo!)
+                val dirX = 0.68f; val dirY = -0.52f; val dirZ = 0.42f
+                val hStartX = rHdX - dirX * 0.14f * s
+                val hStartY = rHdY - dirY * 0.14f * s
+                val hStartZ = rHdZ - dirZ * 0.14f * s
+                val hEndX = rHdX + dirX * 0.30f * s
+                val hEndY = rHdY + dirY * 0.30f * s
+                val hEndZ = rHdZ + dirZ * 0.30f * s
+                // Crimson-wrapped haft
+                m.addOrientedCylinder(hStartX, hStartY, hStartZ, hEndX, hEndY, hEndZ, 0.015f * s, 0.016f * s, 8, r = 0.54f, g = 0.16f, b = 0.16f)
+                // Steel motor housing & top spike
+                m.addOrientedBox(hEndX, hEndY, hEndZ, 0.095f * s, 0.068f * s, 0.048f * s, rotZDeg = -34f, rotYDeg = -28f, r = STEEL_R * 0.85f, g = STEEL_G * 0.85f, b = STEEL_B * 0.85f)
+                m.addOrientedCylinder(hEndX, hEndY, hEndZ, hEndX + dirX * 0.12f * s, hEndY + dirY * 0.12f * s, hEndZ + dirZ * 0.12f * s, 0.016f * s, 0.002f * s, 6, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+                // Double-notched Chaos Axe Blade with Gold Trim & Steel Sawteeth
+                val bladeX = hEndX + 0.045f * s
+                val bladeY = hEndY - 0.025f * s
+                val bladeZ = hEndZ + 0.020f * s
+                m.addOrientedBox(bladeX, bladeY, bladeZ, 0.115f * s, 0.148f * s, 0.026f * s, rotZDeg = -34f, rotYDeg = -28f, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+                m.addOrientedBox(bladeX, bladeY, bladeZ, 0.088f * s, 0.126f * s, 0.032f * s, rotZDeg = -34f, rotYDeg = -28f, r = blGoldR, g = blGoldG, b = blGoldB)
+                // Steel chain-teeth along axe edge
+                for (tIdx in 0..4) {
+                    val off = (-0.056f + tIdx * 0.028f) * s
+                    m.addOrientedBox(bladeX + 0.052f * s, bladeY + off, bladeZ + 0.018f * s, 0.022f * s, 0.018f * s, 0.014f * s, rotZDeg = -18f, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+                }
+            }
+        }
+
+        // 9. Left Arm (-Z) — Slot 2 Weapon (Oversized Power Fist matching photo OR Plasma Pistol)
+        val lElX = 0.025f * s
+        val lElY = by + 0.420f * s
+        val lElZ = -0.220f * s
+        val lHdX = 0.145f * s
+        val lHdY = by + 0.395f * s
+        val lHdZ = -0.215f * s
+        if (choice.slot2 == "power_fist") {
+            // Upper arm
+            m.addOrientedCylinder(0f, by + 0.490f * s, -0.162f * s, lElX, lElY, lElZ, 0.048f * s, 0.042f * s, 8, r = blBlackR, g = blBlackG, b = blBlackB)
+            // Oversized Chaos Power Fist Gauntlet with Gold Trim Plates
+            m.addOrientedBox(lHdX - 0.020f * s, lHdY, lHdZ, 0.145f * s, 0.095f * s, 0.088f * s, rotYDeg = 18f, rotZDeg = -12f, r = blBlackR, g = blBlackG, b = blBlackB)
+            m.addOrientedBox(lHdX - 0.022f * s, lHdY + 0.008f * s, lHdZ - 0.010f * s, 0.125f * s, 0.082f * s, 0.094f * s, rotYDeg = 18f, rotZDeg = -12f, r = blGoldR, g = blGoldG, b = blGoldB)
+            m.addOrientedBox(lHdX - 0.022f * s, lHdY + 0.008f * s, lHdZ - 0.010f * s, 0.095f * s, 0.060f * s, 0.098f * s, rotYDeg = 18f, rotZDeg = -12f, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+            // 4 Splayed Steel Clawed Power Fist Fingers + Thumb
+            for (fIdx in 0..3) {
+                val fy = lHdY - 0.026f * s + fIdx * 0.020f * s
+                val fz = lHdZ - 0.024f * s + fIdx * 0.012f * s
+                m.addOrientedCylinder(lHdX + 0.042f * s, fy, fz, lHdX + 0.105f * s, fy - 0.036f * s, fz - 0.012f * s, 0.013f * s, 0.006f * s, 6, r = STEEL_R * 0.72f, g = STEEL_G * 0.78f, b = STEEL_B * 0.88f)
+            }
+            m.addOrientedCylinder(lHdX + 0.030f * s, lHdY - 0.035f * s, lHdZ + 0.030f * s, lHdX + 0.072f * s, lHdY - 0.075f * s, lHdZ + 0.025f * s, 0.015f * s, 0.007f * s, 6, r = STEEL_R * 0.72f, g = STEEL_G * 0.78f, b = STEEL_B * 0.88f)
+        } else {
+            // Plasma Pistol aimed forward
+            buildLordArm(
+                shX = 0f, shY = by + 0.490f * s, shZ = -0.162f * s,
+                elX = lElX, elY = lElY, elZ = lElZ,
+                hdX = lHdX, hdY = lHdY + 0.035f * s, hdZ = lHdZ + 0.035f * s
+            )
+            val pX = lHdX + 0.068f * s
+            val pY = lHdY + 0.052f * s
+            val pZ = lHdZ + 0.035f * s
+            m.addOrientedBox(pX, pY, pZ, 0.135f * s, 0.052f * s, 0.038f * s, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+            m.addOrientedBox(pX, pY + 0.032f * s, pZ, 0.088f * s, 0.018f * s, 0.028f * s, r = 0.14f, g = 0.86f, b = 0.98f, a = E)
+            m.addOrientedBox(pX - 0.012f * s, pY - 0.022f * s, pZ, 0.095f * s, 0.016f * s, 0.042f * s, r = blGoldR, g = blGoldG, b = blGoldB)
+            m.addOrientedCylinder(pX + 0.068f * s, pY + 0.004f * s, pZ, pX + 0.105f * s, pY + 0.004f * s, pZ, 0.017f * s, 0.015f * s, 8, r = STEEL_R, g = STEEL_G, b = STEEL_B)
         }
     }
 

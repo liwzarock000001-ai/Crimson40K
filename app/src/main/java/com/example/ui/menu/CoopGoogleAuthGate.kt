@@ -242,29 +242,6 @@ fun onGoogleSignInClicked(
     }
 }
 
-fun signInWithCommanderEmail(
-    commanderName: String,
-    scope: CoroutineScope,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit
-) {
-    val sanitized = commanderName.trim().ifBlank { "Commander" }
-    val email = "cmd_${sanitized.lowercase().replace(Regex("[^a-z0-9]"), "")}_${Math.abs(sanitized.hashCode()) % 100000}@crimsonsector.app"
-    val password = "crimson_sector_secure_pass"
-    scope.launch {
-        try {
-            try {
-                Firebase.auth.signInWithEmailAndPassword(email, password).await()
-            } catch (_: Exception) {
-                Firebase.auth.createUserWithEmailAndPassword(email, password).await()
-            }
-            onAuthSuccess()
-        } catch (e: Exception) {
-            onAuthError(e.localizedMessage ?: "Commander Login failed")
-        }
-    }
-}
-
 fun signOutGoogleAccount(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
@@ -480,59 +457,6 @@ fun CoopGoogleAuthScreen(
                         } else {
                             Text("SIGN IN WITH GOOGLE", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         }
-                    }
-
-                    OutlinedTextField(
-                        value = commanderName,
-                        onValueChange = {
-                            commanderName = it
-                            errorMessage = null
-                        },
-                        label = { Text("Commander Name", style = MaterialTheme.typography.labelSmall) },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = TacticalCyan) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = TacticalCyan,
-                            unfocusedBorderColor = BorderSteel,
-                            focusedLabelColor = TacticalCyan,
-                            unfocusedLabelColor = TextMuted,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            cursorColor = TacticalCyan
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            signInWithCommanderEmail(
-                                commanderName = commanderName,
-                                scope = scope,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                }
-                            )
-                        },
-                        enabled = !isLoading && !isCheckingSilent,
-                        shape = grimdarkBevelShape(6.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CardSlate,
-                            contentColor = TacticalCyan
-                        ),
-                        border = BorderStroke(1.5.dp, TacticalCyan),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                            .testTag("coop_commander_login_button")
-                    ) {
-                        Text("QUICK COMMANDER LOGIN (BYPASS GOOGLE)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(

@@ -1,5 +1,6 @@
 package com.example.engine
 
+import com.example.model.ChaosLordWeaponChoice
 import com.example.model.Faction
 import com.example.model.LegionaryWeaponChoice
 import com.example.model.RosterSlot
@@ -300,11 +301,11 @@ object DefaultCatalog {
             baseDiameterMm = 40,
             isHero = true,
             feelNoPainTarget = 4,
-            skillName = "Wrath of Ultramar (Auto)",
-            skillDesc = "Auto Aura: Grants +1 Sustained Hits to entire team (stacking) and +1 Cleave when Charging or Charged. Also grants FNP 4+ and Wrath of Ultramar move/charge buffs (+1D6 move next turn, +1D6 charge up to 18cm, -1 BS to enemies on 2nd+ attack).",
+            skillName = "Power Sword Profiles (Strike / Sweep)",
+            skillDesc = "Tabletop Extra Attacks: Toggle SKILL weapon mode to switch between Power Sword Strike (A3 S7 AP-3 D3 Devastating Wounds) and Power Sword Sweep (A5 S6 AP-2 D2 Sustained Hits 1), alongside Master-crafted Chainsword.",
             skillCooldown = 0,
-            passiveName = "Power Sword Extra Attacks & Master-crafted Chainsword",
-            passiveDesc = "Master-crafted Chainsword (A8 WS2+ S5 AP-1 D2, Sustained Hits 1, Anti-Non-Monster/Vehicle 2+, Cleave 2). Power Sword Extra Attacks (Strike: A3 S7 AP-3 D3 Devastating Wounds OR Sweep: A5 S6 AP-2 D2 Sustained Hits 1). Leader of Assault Intercessors and Bladeguard Veterans.",
+            passiveName = "Master-crafted Chainsword & Dual Power Sword",
+            passiveDesc = "Dual Power Swords & Chainsword: Master-crafted Chainsword (A8 WS2+ S5 AP-1 D2, Sustained Hits 1, Anti-Non-Monster/Vehicle 2+, Cleave 2) + Power Sword (Strike A3 S7 AP-3 D3 Dev Wounds OR Sweep A5 S6 AP-2 D2 Sustained 1). Leader of Assault Intercessors and Bladeguard Veterans.",
             mainWeaponName = "Master-crafted Chainsword",
             mainSustainedHits = 1,
             mainCleave = 2,
@@ -316,6 +317,25 @@ object DefaultCatalog {
             meleeDamage = 2,
             meleeSustainedHits = 1,
             meleeAntiNonMonsterVehicle = 2,
+            auxRangedProfile = WeaponProfile(
+                name = "Power Sword (Strike)",
+                range = 1,
+                attacksPerModel = 3,
+                skill = 2,
+                strength = 7,
+                armorPen = 3,
+                damage = 3
+            ),
+            warriorMeleeProfile = WeaponProfile(
+                name = "Power Sword (Sweep)",
+                range = 1,
+                attacksPerModel = 5,
+                skill = 2,
+                strength = 6,
+                armorPen = 2,
+                damage = 2,
+                sustainedHits = 1
+            ),
             leadableIds = listOf("assault_intercessors", "bladeguard_veterans")
         ),
         UnitTemplate(
@@ -618,6 +638,54 @@ object DefaultCatalog {
             pistolArmorPen = 0,
             pistolRange = 3,
             pistolCooldown = 1
+        ),
+        UnitTemplate(
+            id = "chaos_lord",
+            name = "Chaos Lord",
+            faction = Faction.BLACK_LEGION,
+            archetype = UnitArchetype.CHAOS_LORD,
+            role = "Chaos Lord • Character",
+            points = 95,
+            squadSize = 1,
+            woundsPerModel = 5,
+            toughness = 4,
+            save = 3,
+            invulnSave = 4,
+            armorPen = 2,
+            moveCm = 15,
+            strength = 8,
+            damage = 2,
+            attacksPerModel = 5,
+            range = 1,
+            ballisticSkill = 2,
+            weaponSkill = 3,
+            leadership = 6,
+            objectiveControl = 1,
+            baseDiameterMm = 40,
+            isHero = false,
+            skillName = "Chance for Glory",
+            skillDesc = "Improve melee weapons by +1 Strength, +1 Attacks, +1 AP, and +1 Damage until end of turn (Cooldown: 2 turns).",
+            skillCooldown = 2,
+            passiveName = "Dark Pacts",
+            passiveDesc = "40mm Base, T4, 3+, 4++ Invuln, 5W, Ld 6+. Dark Pacts (2D6 Ld test for Lethal Hits or Sustained Hits 1; fail = D3 MW). Leads Legionaries.",
+            chaosLordWeaponChoice = ChaosLordWeaponChoice.HAMMER_PISTOL,
+            chaosLordWeapons = listOf("daemon_hammer", "plasma_pistol"),
+            mainWeaponName = "Daemon hammer",
+            mainWeaponAssault = false,
+            meleeWeaponName = "Daemon hammer",
+            meleeAttacks = 5,
+            meleeWeaponSkill = 3,
+            meleeStrength = 8,
+            meleeArmorPen = 2,
+            meleeDamage = 2,
+            pistolWeaponName = "Plasma pistol",
+            pistolAttacks = 1,
+            pistolDamage = 2,
+            pistolStrength = 8,
+            pistolArmorPen = 3,
+            pistolRange = 3,
+            pistolCooldown = 1,
+            leadableIds = listOf("legionaries")
         ),
 
         // --- TYRANIDS (Warhammer 40,000 11th Edition) ---
@@ -955,8 +1023,9 @@ object DefaultCatalog {
     )
 
     fun defaultBlackLegionRoster(): List<RosterSlot> = listOf(
-        RosterSlot("bl1", "legionaries"),
-        RosterSlot("bl2", "chaos_terminator")
+        RosterSlot("bl1", "chaos_lord"),
+        RosterSlot("bl2", "legionaries"),
+        RosterSlot("bl3", "chaos_terminator")
     )
 
     private fun profileToJson(p: com.example.model.WeaponProfile): JSONObject = JSONObject().apply {
@@ -1031,6 +1100,9 @@ object DefaultCatalog {
                 put("weaponChoice", t.weaponChoice?.name ?: "")
                 put("terminatorWeapon", t.terminatorWeapon?.name ?: "")
                 put("legionaryWeapon", t.legionaryWeapon?.name ?: "")
+                put("chaosLordWeapons", JSONArray(t.chaosLordWeapons))
+                put("chaosLordWeaponChoice", t.chaosLordWeaponChoice?.name ?: "")
+                t.auxMeleeProfile?.let { put("auxMeleeProfile", profileToJson(it)) }
                 put("mainWeaponName", t.mainWeaponName)
                 put("mainWeaponAssault", t.mainWeaponAssault)
                 put("mainWeaponHeavy", t.mainWeaponHeavy)
@@ -1143,6 +1215,9 @@ object DefaultCatalog {
                 val tw = if (twStr.isNotBlank()) runCatching { TerminatorWeaponChoice.valueOf(twStr) }.getOrNull() else existing.terminatorWeapon
                 val lwStr = obj.optString("legionaryWeapon")
                 val lw = if (lwStr.isNotBlank()) runCatching { LegionaryWeaponChoice.valueOf(lwStr) }.getOrNull() else existing.legionaryWeapon
+                val clwStr = obj.optString("chaosLordWeaponChoice")
+                val clw = if (clwStr.isNotBlank()) runCatching { ChaosLordWeaponChoice.valueOf(clwStr) }.getOrNull() else existing.chaosLordWeaponChoice
+                val auxMelee = jsonToProfile(obj.optJSONObject("auxMeleeProfile"), existing.auxMeleeProfile)
                 val isLegacyTerminator = id == "terminators" &&
                     !obj.has("terminatorWeapon") &&
                     (obj.optString("mainWeaponName") == "Lightning Claws & Thunder Hammer" || obj.optInt("range", 1) == 4)
@@ -1176,6 +1251,11 @@ object DefaultCatalog {
                     weaponChoice = wc,
                     terminatorWeapon = tw,
                     legionaryWeapon = lw,
+                    chaosLordWeaponChoice = clw,
+                    chaosLordWeapons = obj.optJSONArray("chaosLordWeapons")?.let { clArr ->
+                        (0 until clArr.length()).mapNotNull { idx -> clArr.optString(idx).takeIf { it.isNotBlank() } }
+                    } ?: existing.chaosLordWeapons,
+                    auxMeleeProfile = auxMelee,
                     mainWeaponName = if (isLegacyTerminator) existing.mainWeaponName else obj.optString("mainWeaponName", existing.mainWeaponName).ifBlank { existing.mainWeaponName },
                     mainWeaponAssault = if (isLegacyTerminator) existing.mainWeaponAssault else if (obj.has("mainWeaponAssault")) obj.optBoolean("mainWeaponAssault", existing.mainWeaponAssault) else existing.mainWeaponAssault,
                     mainWeaponHeavy = obj.optBoolean("mainWeaponHeavy", existing.mainWeaponHeavy),

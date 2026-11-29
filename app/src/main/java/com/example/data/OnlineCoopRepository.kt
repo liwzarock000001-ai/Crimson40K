@@ -955,7 +955,10 @@ class OnlineCoopRepository(
         "isHero" to u.isHero,
         "hasFeelNoPain" to u.hasFeelNoPain,
         "inheritedPassiveIds" to u.inheritedPassiveIds,
-        "honourOfUltramarPendingRemoval" to u.honourOfUltramarPendingRemoval
+        "honourOfUltramarPendingRemoval" to u.honourOfUltramarPendingRemoval,
+        "powerSwordProfile" to u.powerSwordProfile.name,
+        "chaosLordMeleeChoice" to u.chaosLordMeleeChoice,
+        "chaosLordGloryBuffActive" to u.chaosLordGloryBuffActive
     )
 
     private fun serializeBattleToNativeMap(
@@ -1232,7 +1235,10 @@ class OnlineCoopRepository(
                 "weaponChoice" to (t.weaponChoice?.name ?: ""),
                 "terminatorWeapon" to (t.terminatorWeapon?.name ?: ""),
                 "legionaryWeapon" to (t.legionaryWeapon?.name ?: ""),
+                "chaosLordWeaponChoice" to (t.chaosLordWeaponChoice?.name ?: ""),
+                "chaosLordWeapons" to t.chaosLordWeapons,
                 "auxRangedProfile" to weaponProfileToMap(t.auxRangedProfile),
+                "auxMeleeProfile" to weaponProfileToMap(t.auxMeleeProfile),
                 "warriorMeleeProfile" to weaponProfileToMap(t.warriorMeleeProfile),
                 "warriorRangedProfile" to weaponProfileToMap(t.warriorRangedProfile),
                 "terminatorHammerProfile" to weaponProfileToMap(t.terminatorHammerProfile),
@@ -1309,6 +1315,14 @@ class OnlineCoopRepository(
             val parsedLegWeapon = if (lwcRaw.isBlank()) base.legionaryWeapon else {
                 com.example.model.LegionaryWeaponChoice.entries.firstOrNull { it.name == lwcRaw } ?: base.legionaryWeapon
             }
+            val clwcRaw = (row["chaosLordWeaponChoice"] as? String).orEmpty()
+            val parsedChaosLordChoice = if (clwcRaw.isBlank()) base.chaosLordWeaponChoice else {
+                com.example.model.ChaosLordWeaponChoice.entries.firstOrNull { it.name == clwcRaw } ?: base.chaosLordWeaponChoice
+            }
+            val parsedChaosLordWeapons = (row["chaosLordWeapons"] as? List<*>)
+                ?.mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } }
+                ?.takeIf { it.isNotEmpty() }
+                ?: base.chaosLordWeapons
             baseTemplates[id] = base.copy(
                 id = id,
                 name = (row["name"] as? String) ?: base.name,
@@ -1379,7 +1393,10 @@ class OnlineCoopRepository(
                 weaponChoice = parsedChoice,
                 terminatorWeapon = parsedTermWeapon,
                 legionaryWeapon = parsedLegWeapon,
+                chaosLordWeaponChoice = parsedChaosLordChoice,
+                chaosLordWeapons = parsedChaosLordWeapons,
                 auxRangedProfile = parseWeaponProfile(row["auxRangedProfile"]) ?: base.auxRangedProfile,
+                auxMeleeProfile = parseWeaponProfile(row["auxMeleeProfile"]) ?: base.auxMeleeProfile,
                 warriorMeleeProfile = parseWeaponProfile(row["warriorMeleeProfile"]) ?: base.warriorMeleeProfile,
                 warriorRangedProfile = parseWeaponProfile(row["warriorRangedProfile"]) ?: base.warriorRangedProfile,
                 terminatorHammerProfile = parseWeaponProfile(row["terminatorHammerProfile"]) ?: base.terminatorHammerProfile,
@@ -1444,7 +1461,12 @@ class OnlineCoopRepository(
             isHero = (row["isHero"] as? Boolean) ?: tpl.isHero,
             hasFeelNoPain = (row["hasFeelNoPain"] as? Boolean) ?: (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.feelNoPainTarget != null),
             inheritedPassiveIds = (row["inheritedPassiveIds"] as? List<*>)?.mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } } ?: emptyList(),
-            honourOfUltramarPendingRemoval = (row["honourOfUltramarPendingRemoval"] as? Boolean) ?: false
+            honourOfUltramarPendingRemoval = (row["honourOfUltramarPendingRemoval"] as? Boolean) ?: false,
+            powerSwordProfile = (row["powerSwordProfile"] as? String)?.let { pName ->
+                com.example.model.PowerSwordProfile.entries.firstOrNull { it.name == pName }
+            } ?: com.example.model.PowerSwordProfile.STRIKE,
+            chaosLordMeleeChoice = ((row["chaosLordMeleeChoice"] as? Number)?.toInt() ?: 0).coerceIn(0, 1),
+            chaosLordGloryBuffActive = (row["chaosLordGloryBuffActive"] as? Boolean) ?: false
         )
     }
 

@@ -1170,13 +1170,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             "ROTATE" -> if (left != null) rotateSelectedUnit(left, fromLanClient = true)
             "JOIN_SQUAD" -> if (wx != null && wy != null) {
                 val hero = state.units.getOrNull(wx.roundToInt())
-                    ?: state.units.firstOrNull { it.isHeroLeader && it.bodyguardUid == null }
+                    ?: state.units.firstOrNull { it.isCharacterLeader && it.bodyguardUid == null }
                 val squad = state.units.getOrNull(wy.roundToInt())
                     ?: hero?.let { h ->
                         state.units.firstOrNull { u -> u.isAlive && u.uid != h.uid && u.isAllyOf(h) && TacticalRules.canLeadSquad(h, u) && TacticalRules.isWithinJoiningReach(h, u) }
                     }
                 if (hero != null && squad != null) joinSquad(hero.uid, squad.uid, fromLanClient = true)
             }
+            "SWITCH_CHAOS_LORD_MELEE" -> switchChaosLordMelee(fromLanClient = true)
             "FIGHT_FIRST" -> triggerFightFirst(fromLanClient = true)
             "END_TURN" -> endPlayerTurn(fromLanClient = true)
         }
@@ -2153,7 +2154,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     spawnFloatingText(pos, "CHAMELEONIC CLOAK: UNTARGETABLE", 0xFF4CC9F0L)
                     return
                 }
-                val pactChoice = if (sel.template.archetype == UnitArchetype.LEGIONARY) state.selectedDarkPact else DarkPactChoice.NONE
+                val pactChoice = if (sel.template.archetype == UnitArchetype.LEGIONARY || sel.template.archetype == UnitArchetype.CHAOS_LORD) state.selectedDarkPact else DarkPactChoice.NONE
                 val preview = TacticalRules.canTarget(sel, unitHit, state.weaponMode, state.map.rows, state.units, pactChoice)
                 if (preview != null && preview.inRange && preview.hasLos) {
                     sound.play(SoundType.CLICK)
@@ -3031,7 +3032,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val attacker = state.selectedUnit ?: return
-        if (attacker.template.archetype != UnitArchetype.LEGIONARY) return
+        if (attacker.template.archetype != UnitArchetype.LEGIONARY && attacker.template.archetype != UnitArchetype.CHAOS_LORD) return
         sound.play(SoundType.CLICK)
         val curPreview = state.targetPreview
         val updatedPreview = if (curPreview != null) {
@@ -3056,7 +3057,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.canCommandUnit(attacker, fromLanClient)) return
         val preview = state.targetPreview ?: return
         val target = state.units.firstOrNull { it.uid == preview.targetUid && it.isAlive } ?: return
-        val pactChoice = if (attacker.template.archetype == UnitArchetype.LEGIONARY) {
+        val pactChoice = if (attacker.template.archetype == UnitArchetype.LEGIONARY || attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
             darkPactOverride ?: preview.darkPactChoice
         } else DarkPactChoice.NONE
         launchAction {
@@ -3275,7 +3276,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val counterDefenders = if (isMelee && !skipCounterAttack && !leaperPreStruck && survivingAttacker != null && survivingAttacker.isAlive) {
             val baseDefs = outcome.updatedTargets.mapNotNull { t ->
                 newUnits.firstOrNull { it.uid == t.uid && it.isAlive && it.aliveModels > 0 && !it.isCloaked }?.takeIf { def ->
-                    TacticalRules.isWithinMeleeReach(def, survivingAttacker)
+                    def.aliveModels > 0 && TacticalRules.isWithinMeleeReach(def, survivingAttacker)
                 }
             }
             val withPartners = mutableListOf<BattleUnit>()
@@ -3527,6 +3528,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     UnitArchetype.ASSAULT_MARINE -> spawnFloatingText(selected.pos, "⚡ SHOCK ASSAULT! +1S +1AP MELEE", 0xFFFFD166L)
                     UnitArchetype.BLADEGUARD -> spawnFloatingText(selected.pos, "⚔️ REROLL 1s (HIT & SAVE 1T)", 0xFF4CC9F0L)
                     UnitArchetype.LEGIONARY -> spawnFloatingText(selected.pos, "⛧ VETERANS: REROLL WOUND 1s (1T)", 0xFFFFB703L)
+                    UnitArchetype.CHAOS_LORD -> spawnFloatingText(selected.pos, "⚔️ CHANCE FOR GLORY! (+1 A/S/AP/D)", 0xFFFFD166L)
                     else -> spawnFloatingText(selected.pos, "BOUNDING LEAP!", 0xFF38D96CL)
                 }
                 val next = recomputeSelectionOverlays(
@@ -3552,6 +3554,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         )
         _battleState.value = next
+        syncCoopHostIfNeeded(next)
+    }
+
+    fun switchChaosLordMelee(fromLanClient: Boolean = false) {
+        val state = _battleState.value
+        if (!state.canAcceptInput(fromLanClient) || state.isDeploymentPhase) return
+        if (shouldForwardToLanHost(fromLanClient)) {
+            forwardClientAction("SWITCH_CHAOS_LORD_MELEE")
+            return
+        }
+        val selected = resolveCommandableUnit(state, fromLanClient) ?: return
+        if (!selected.hasDualMelee || selected.hasFought) return
+        sound.play(SoundType.CLICK)
+        val nextChoice = if (selected.chaosLordMeleeChoice == 0) 1 else 0
+        val switchedName = if (nextChoice == 1) {
+            selected.template.auxMeleeProfile?.name ?: "Power fist"
+        } else {
+            selected.template.meleeWeaponName
+        }
+        val units = state.units.map { u ->
+            if (u.uid == selected.uid) u.copy(chaosLordMeleeChoice = nextChoice) else u
+        }
+        val updatedTargetPreview = state.targetPreview?.let { prev ->
+            val updatedAttacker = units.firstOrNull { it.uid == selected.uid }
+            val target = units.firstOrNull { it.uid == prev.targetUid && it.isAlive }
+            if (updatedAttacker != null && target != null) {
+                TacticalRules.canTarget(updatedAttacker, target, prev.weaponMode, state.map.rows, units, prev.darkPactChoice)
+            } else prev
+        }
+        val next = recomputeSelectionOverlays(
+            state.copy(
+                selectedUnitUid = selected.uid,
+                units = units,
+                weaponMode = WeaponMode.MAIN,
+                targetPreview = updatedTargetPreview
+            )
+        )
+        _battleState.value = next
+        spawnFloatingText(selected.pos, "⚔️ SWITCHED: ${switchedName.uppercase()}", 0xFFFFD166L)
         syncCoopHostIfNeeded(next)
     }
 
@@ -3595,7 +3636,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var didJoin = false
         _battleState.update { st ->
             val units = st.units.toMutableList()
-            val heroIdx = units.indexOfFirst { it.uid == heroUid && it.isHeroLeader }
+            val heroIdx = units.indexOfFirst { it.uid == heroUid && it.isCharacterLeader }
             val squadIdx = units.indexOfFirst { it.uid == targetSquadUid }
             if (heroIdx < 0 || squadIdx < 0) return@update st
             val hero = units[heroIdx]
@@ -3612,7 +3653,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 squad.hasFeelNoPain ||
                 squad.template.feelNoPainTarget != null
             val updatedHero = hero.copy(
-                isHero = true,
+                isHero = hero.isHero,
                 bodyguardUid = squad.uid,
                 worldX = squad.worldX,
                 worldY = squad.worldY,
@@ -3635,7 +3676,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             units[heroIdx] = updatedHero
             units[squadIdx] = updatedSquad
             didJoin = true
-            val fx = FloatingTextVfx(nextIdCounter++, updatedHero.pos.x.toFloat(), updatedHero.pos.y.toFloat(), "CAPTAIN TITUS JOINED!", 0xFF51CF66L, now)
+            val fx = FloatingTextVfx(nextIdCounter++, updatedHero.pos.x.toFloat(), updatedHero.pos.y.toFloat(), "${hero.template.name.uppercase()} JOINED!", 0xFF51CF66L, now)
             recomputeSelectionOverlays(
                 st.copy(
                     units = TacticalRules.applyAuras(units),
@@ -4134,6 +4175,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         meleeChargeBuffActive = false,
                         bladeguardRerollBuffActive = false,
                         legionaryWoundRerollBuffActive = false,
+                        chaosLordGloryBuffActive = false,
                         brutalisChargeBuffActive = false,
                         brutalisStackEarnedThisTurn = false
                     )
@@ -4144,14 +4186,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun clearTurnScopedMeleeBuffs(units: List<BattleUnit>): List<BattleUnit> =
         units.map { u ->
-            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn) u
+            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.chaosLordGloryBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn) u
             else u.copy(
                 meleeChargeBuffActive = false,
                 bladeguardRerollBuffActive = false,
+                chaosLordGloryBuffActive = false,
                 brutalisChargeBuffActive = false,
                 brutalisStackEarnedThisTurn = false,
                 activeBuffLabel = if (u.activeBuffLabel == "+1S +1AP MELEE" ||
                     u.activeBuffLabel == "REROLL 1s (HIT & SAVE)" ||
+                    u.activeBuffLabel == "CHANCE FOR GLORY (+1 ALL)" ||
                     u.activeBuffLabel?.startsWith("BRUTALIS") == true
                 ) null else u.activeBuffLabel
             )
@@ -4186,6 +4230,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         meleeChargeBuffActive = false,
                         bladeguardRerollBuffActive = false,
                         legionaryWoundRerollBuffActive = false,
+                        chaosLordGloryBuffActive = false,
                         brutalisChargeBuffActive = false,
                         brutalisStackEarnedThisTurn = false
                     )
