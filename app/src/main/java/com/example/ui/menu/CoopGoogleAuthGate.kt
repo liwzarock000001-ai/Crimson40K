@@ -210,9 +210,7 @@ fun onGoogleSignInClicked(
         .build()
     scope.launch {
         try {
-            val cred = withTimeout(15000L) {
-                credentialManager.getCredential(activity, request).credential
-            }
+            val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -240,9 +238,10 @@ fun onGoogleSignInClicked(
                 onAuthError("No Google account available on this device. Please sign into a Google account in device Settings.")
             }
         } catch (e: GetCredentialException) {
-            Log.e("Auth", "Google Sign-In credential error", e)
+            Log.e("Auth", "Google Sign-In credential error (${e.type}): ${e.message}", e)
             withContext(Dispatchers.Main) {
-                onAuthError(e.localizedMessage ?: "Google Sign-In failed (Play Services unresponsive)")
+                val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Play Services unresponsive"
+                onAuthError("Google Sign-In failed (${e.type}): $detail")
             }
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
