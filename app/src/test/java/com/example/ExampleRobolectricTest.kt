@@ -363,4 +363,28 @@ class ExampleRobolectricTest {
     assertEquals("Close combat weapon", migratedLeg.meleeWeaponName)
     assertEquals(3, migratedLeg.meleeAttacks)
   }
+
+  @Test
+  fun malumCaedoExtraMeleeStateSerializationRoundTrip() {
+    val templates = com.example.engine.DefaultCatalog.defaultTemplates.associateBy { it.id }
+    val caedoTpl = templates.getValue("malum_caedo")
+    val caedo = com.example.model.BattleUnit(
+      uid = "mc_ser",
+      template = caedoTpl,
+      faction = com.example.model.Faction.MARINES,
+      x = 5,
+      y = 5,
+      facing = com.example.model.Facing.EAST,
+      totalWounds = caedoTpl.maxTotalWounds,
+      maxTotalWounds = caedoTpl.maxTotalWounds,
+      moveCmLeft = caedoTpl.moveCm.toFloat(),
+      hasUsedExtraMelee = true,
+      powerSwordProfile = com.example.model.PowerSwordProfile.SWEEP
+    )
+    val json = com.example.engine.BattleStateSerializer.serializeUnits(listOf(caedo))
+    val restored = com.example.engine.BattleStateSerializer.deserializeUnits(json, templates)
+    assertEquals(1, restored.size)
+    org.junit.Assert.assertTrue(restored[0].hasUsedExtraMelee)
+    assertEquals(com.example.model.PowerSwordProfile.SWEEP, restored[0].powerSwordProfile)
+  }
 }

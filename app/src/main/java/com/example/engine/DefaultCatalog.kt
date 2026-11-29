@@ -301,11 +301,11 @@ object DefaultCatalog {
             baseDiameterMm = 40,
             isHero = true,
             feelNoPainTarget = 4,
-            skillName = "Power Sword Profiles (Strike / Sweep)",
-            skillDesc = "Tabletop Extra Attacks: Toggle SKILL weapon mode to switch between Power Sword Strike (A3 S7 AP-3 D3 Devastating Wounds) and Power Sword Sweep (A5 S6 AP-2 D2 Sustained Hits 1), alongside Master-crafted Chainsword.",
+            skillName = "Power Sword [Extra Attacks]",
+            skillDesc = "Extra Attacks Rule: Use Power Sword (Strike: A3 WS2+ S7 AP-3 D3 Devastating Wounds, or Sweep: A5 WS2+ S6 AP-2 D2 Sustained Hits 1) BEFORE attacking with Master-crafted Chainsword. If Chainsword fights first, Extra Attacks cannot be used this turn.",
             skillCooldown = 0,
             passiveName = "Master-crafted Chainsword & Dual Power Sword",
-            passiveDesc = "Dual Power Swords & Chainsword: Master-crafted Chainsword (A8 WS2+ S5 AP-1 D2, Sustained Hits 1, Anti-Non-Monster/Vehicle 2+, Cleave 2) + Power Sword (Strike A3 S7 AP-3 D3 Dev Wounds OR Sweep A5 S6 AP-2 D2 Sustained 1). Leader of Assault Intercessors and Bladeguard Veterans.",
+            passiveDesc = "Dual Power Swords & Chainsword: Master-crafted Chainsword (A8 WS2+ S5 AP-1 D2, Sustained Hits 1, Anti-Non-Monster/Vehicle 2+, Cleave 2) + Power Sword [Extra Attacks] (Strike A3 S7 AP-3 D3 Dev Wounds OR Sweep A5 S6 AP-2 D2 Sustained 1). Leader of Assault Intercessors and Bladeguard Veterans.",
             mainWeaponName = "Master-crafted Chainsword",
             mainSustainedHits = 1,
             mainCleave = 2,
@@ -324,7 +324,8 @@ object DefaultCatalog {
                 skill = 2,
                 strength = 7,
                 armorPen = 3,
-                damage = 3
+                damage = 3,
+                devastatingWounds = true
             ),
             warriorMeleeProfile = WeaponProfile(
                 name = "Power Sword (Sweep)",
@@ -1045,6 +1046,7 @@ object DefaultCatalog {
         put("antiFly", p.antiFly)
         put("cleave", p.cleave)
         put("sustainedNonMonsterVehicle", p.sustainedNonMonsterVehicle)
+        put("devastatingWounds", p.devastatingWounds)
     }
 
     private fun jsonToProfile(obj: JSONObject?, fallback: com.example.model.WeaponProfile?): com.example.model.WeaponProfile? {
@@ -1066,7 +1068,8 @@ object DefaultCatalog {
             rapidFire = obj.optInt("rapidFire", fb.rapidFire).coerceIn(0, 10),
             antiFly = obj.optInt("antiFly", fb.antiFly).coerceIn(0, 6),
             cleave = obj.optInt("cleave", fb.cleave).coerceIn(0, 10),
-            sustainedNonMonsterVehicle = obj.optInt("sustainedNonMonsterVehicle", fb.sustainedNonMonsterVehicle).coerceIn(0, 6)
+            sustainedNonMonsterVehicle = obj.optInt("sustainedNonMonsterVehicle", fb.sustainedNonMonsterVehicle).coerceIn(0, 6),
+            devastatingWounds = obj.optBoolean("devastatingWounds", fb.devastatingWounds)
         )
     }
 

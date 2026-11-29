@@ -139,7 +139,8 @@ data class WeaponProfile(
     val rapidFire: Int = 0,
     val antiFly: Int = 0,
     val cleave: Int = 0,
-    val sustainedNonMonsterVehicle: Int = 0
+    val sustainedNonMonsterVehicle: Int = 0,
+    val devastatingWounds: Boolean = false
 )
 
 @Immutable
@@ -584,6 +585,7 @@ data class BattleUnit(
     val hasCharged: Boolean = false,
     val hasShot: Boolean = false,
     val hasFought: Boolean = false,
+    val hasUsedExtraMelee: Boolean = false,
     val worldX: Float = x.toFloat(),
     val worldY: Float = y.toFloat(),
     val facingDeg: Float = facing.yawDegrees(),
@@ -627,10 +629,48 @@ data class BattleUnit(
         get() = template.archetype == UnitArchetype.CHAOS_LORD || template.id == "chaos_lord"
     val isHeroLeader: Boolean
         get() = isHero || template.isHero || isCaptainTitus || isMalumCaedo
+    val hasHonourOfUltramar: Boolean
+        get() = isCaptainTitus
     val isCharacterLeader: Boolean
         get() = isHeroLeader || isChaosLord || template.leadableIds.isNotEmpty()
     val hasDualMelee: Boolean
         get() = template.hasDualMelee
+    val hasExtraMelee: Boolean
+        get() = isMalumCaedo
+    val hasMultiProfileExtraMelee: Boolean
+        get() = isMalumCaedo
+    fun activeExtraMeleeProfile(): WeaponProfile? {
+        if (!isMalumCaedo) return null
+        return when (powerSwordProfile) {
+            PowerSwordProfile.STRIKE -> {
+                val base = template.auxRangedProfile?.takeIf { it.range <= 1 }
+                    ?: WeaponProfile(
+                        name = "Power Sword (Strike)",
+                        range = 1,
+                        attacksPerModel = 3,
+                        skill = 2,
+                        strength = 7,
+                        armorPen = 3,
+                        damage = 3,
+                        devastatingWounds = true
+                    )
+                if (base.devastatingWounds) base else base.copy(devastatingWounds = true)
+            }
+            PowerSwordProfile.SWEEP -> {
+                template.warriorMeleeProfile?.takeIf { it.range <= 1 }
+                    ?: WeaponProfile(
+                        name = "Power Sword (Sweep)",
+                        range = 1,
+                        attacksPerModel = 5,
+                        skill = 2,
+                        strength = 6,
+                        armorPen = 2,
+                        damage = 2,
+                        sustainedHits = 1
+                    )
+            }
+        }
+    }
     val activeChaosMeleeProfile: WeaponProfile?
         get() = if (isChaosLord && chaosLordMeleeChoice == 1) template.auxMeleeProfile else null
     val pos: GridPos get() = GridPos(x, y)
@@ -703,6 +743,7 @@ data class BattleUnit(
 
 enum class WeaponMode {
     MAIN,
+    EXTRA_MELEE,
     PISTOL,
     AUX_RANGED,
     SKILL
@@ -749,6 +790,7 @@ data class TargetPreview(
     val cleaveBonus: Int = 0,
     val darkPactChoice: DarkPactChoice = DarkPactChoice.NONE,
     val markedBonusApplied: Boolean = false,
+    val devastatingWounds: Boolean = false,
     val inRange: Boolean,
     val hasLos: Boolean
 )

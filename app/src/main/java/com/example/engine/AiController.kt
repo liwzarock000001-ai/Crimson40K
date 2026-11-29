@@ -28,7 +28,7 @@ sealed interface AiDecision {
 }
 
 object AiController {
-    private val MODES = arrayOf(WeaponMode.SKILL, WeaponMode.MAIN, WeaponMode.AUX_RANGED, WeaponMode.PISTOL)
+    private val MODES = arrayOf(WeaponMode.SKILL, WeaponMode.EXTRA_MELEE, WeaponMode.MAIN, WeaponMode.AUX_RANGED, WeaponMode.PISTOL)
 
     fun decideNextAction(
         aiFaction: Faction,
@@ -223,14 +223,14 @@ object AiController {
             val mode = MODES[mIdx]
             if (!TacticalRules.canUseMode(unit, mode, allUnits)) continue
             if (engagedAtPos) {
-                val isEngagedMelee = mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol
+                val isEngagedMelee = mode == WeaponMode.EXTRA_MELEE || (mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol)
                 val isEngagedPistol = (mode == WeaponMode.MAIN && unit.template.mainWeaponPistol) ||
                     (mode == WeaponMode.PISTOL && unit.template.pistolIsPistol) ||
                     (mode == WeaponMode.AUX_RANGED && unit.template.auxRangedProfile?.pistol == true)
                 if (!isEngagedMelee && !isEngagedPistol) continue
             }
 
-            val range = if (engagedAtPos && mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol) {
+            val range = if (engagedAtPos && (mode == WeaponMode.EXTRA_MELEE || (mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol))) {
                 1
             } else {
                 TacticalRules.weaponRange(unit, mode)
@@ -249,6 +249,7 @@ object AiController {
 
                 var score = preview.expectedTotalDamage.toFloat()
                 if (preview.expectedTotalDamage >= enemy.totalWounds) score += 250f
+                if (mode == WeaponMode.EXTRA_MELEE) score += 150f
                 if (mode == WeaponMode.SKILL) score += 25f
                 if (mode == WeaponMode.SKILL &&
                     unit.template.archetype == UnitArchetype.INCURSOR &&

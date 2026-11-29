@@ -44,6 +44,7 @@ object BattleStateSerializer {
                 put("hasCharged", u.hasCharged)
                 put("hasShot", u.hasShot)
                 put("hasFought", u.hasFought)
+                put("hasUsedExtraMelee", u.hasUsedExtraMelee)
                 put("worldX", u.worldX.toDouble())
                 put("worldY", u.worldY.toDouble())
                 put("facingDeg", u.facingDeg.toDouble())
@@ -114,6 +115,7 @@ object BattleStateSerializer {
                         hasCharged = o.optBoolean("hasCharged", false),
                         hasShot = o.optBoolean("hasShot", false),
                         hasFought = o.optBoolean("hasFought", false),
+                        hasUsedExtraMelee = o.optBoolean("hasUsedExtraMelee", false),
                         worldX = o.optDouble("worldX", x.toDouble()).toFloat(),
                         worldY = o.optDouble("worldY", y.toDouble()).toFloat(),
                         facingDeg = o.optDouble("facingDeg", facing.yawDegrees().toDouble()).toFloat(),

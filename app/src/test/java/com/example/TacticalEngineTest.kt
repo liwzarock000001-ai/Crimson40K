@@ -3517,4 +3517,156 @@ class TacticalEngineTest {
         assertEquals(1, sustPreview.sustainedHits)
     }
 
+    @Test
+    fun malumCaedoPowerSwordExtraAttacksProfilesAndOrderingRule() {
+        val map = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val caedoTpl = DefaultCatalog.defaultTemplates.first { it.id == "malum_caedo" }
+        val titusTpl = DefaultCatalog.defaultTemplates.first { it.id == "captain_titus" }
+        val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
+
+        val caedo = BattleUnit(
+            uid = "mc_1",
+            template = caedoTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = caedoTpl.maxTotalWounds,
+            maxTotalWounds = caedoTpl.maxTotalWounds,
+            moveCmLeft = caedoTpl.moveCm.toFloat(),
+            powerSwordProfile = com.example.model.PowerSwordProfile.STRIKE
+        )
+        val titus = BattleUnit(
+            uid = "ct_1",
+            template = titusTpl,
+            faction = Faction.MARINES,
+            x = 4,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = titusTpl.maxTotalWounds,
+            maxTotalWounds = titusTpl.maxTotalWounds,
+            moveCmLeft = titusTpl.moveCm.toFloat()
+        )
+        val enemyTermi = BattleUnit(
+            uid = "et_1",
+            template = termiTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 6,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = termiTpl.maxTotalWounds,
+            maxTotalWounds = termiTpl.maxTotalWounds,
+            moveCmLeft = termiTpl.moveCm.toFloat()
+        )
+        val allUnits = listOf(caedo, enemyTermi)
+
+        // Malum Caedo has Extra Attacks Power Sword, NOT Titus's Honour of Ultramar
+        assertTrue(caedo.hasExtraMelee)
+        assertTrue(caedo.hasMultiProfileExtraMelee)
+        assertFalse(caedo.hasHonourOfUltramar)
+        assertTrue(titus.hasHonourOfUltramar)
+        assertFalse(titus.hasExtraMelee)
+        assertFalse(TacticalRules.canUseMode(caedo, WeaponMode.SKILL, allUnits))
+
+        // Profile 1: Power Sword (Strike) -> A3, WS2+, S7, AP-3, D3, Devastating Wounds
+        assertEquals(3, TacticalRules.attacksCount(caedo, WeaponMode.EXTRA_MELEE))
+        assertEquals(2, TacticalRules.computeHitRollNeeded(caedo, WeaponMode.EXTRA_MELEE, CoverTag.OPEN, isMelee = true))
+        assertEquals(7, TacticalRules.weaponStrength(caedo, WeaponMode.EXTRA_MELEE, isMeleeOverride = true))
+        assertEquals(3, TacticalRules.weaponAp(caedo, WeaponMode.EXTRA_MELEE, isMeleeOverride = true))
+        assertTrue(TacticalRules.weaponDevastatingWounds(caedo, WeaponMode.EXTRA_MELEE))
+        val strikePreview = TacticalRules.canTarget(caedo, enemyTermi, WeaponMode.EXTRA_MELEE, map, allUnits)!!
+        assertTrue(strikePreview.isMelee)
+        assertTrue(strikePreview.devastatingWounds)
+        assertEquals("Power Sword (Strike) [EXTRA]", strikePreview.weaponName)
+
+        // Profile 2: Power Sword (Sweep) -> A5, WS2+, S6, AP-2, D2, Sustained Hits 1
+        val caedoSweep = caedo.copy(powerSwordProfile = com.example.model.PowerSwordProfile.SWEEP)
+        assertEquals(5, TacticalRules.attacksCount(caedoSweep, WeaponMode.EXTRA_MELEE))
+        assertEquals(2, TacticalRules.computeHitRollNeeded(caedoSweep, WeaponMode.EXTRA_MELEE, CoverTag.OPEN, isMelee = true))
+        assertEquals(6, TacticalRules.weaponStrength(caedoSweep, WeaponMode.EXTRA_MELEE, isMeleeOverride = true))
+        assertEquals(2, TacticalRules.weaponAp(caedoSweep, WeaponMode.EXTRA_MELEE, isMeleeOverride = true))
+        assertEquals(1, TacticalRules.weaponSustainedHits(caedoSweep, WeaponMode.EXTRA_MELEE, isMelee = true))
+        assertFalse(TacticalRules.weaponDevastatingWounds(caedoSweep, WeaponMode.EXTRA_MELEE))
+        val sweepPreview = TacticalRules.canTarget(caedoSweep, enemyTermi, WeaponMode.EXTRA_MELEE, map, listOf(caedoSweep, enemyTermi))!!
+        assertEquals("Power Sword (Sweep) [EXTRA]", sweepPreview.weaponName)
+        assertEquals(1, sweepPreview.sustainedHits)
+        assertFalse(sweepPreview.devastatingWounds)
+
+        // Rule A: Using EXTRA_MELEE first allows MAIN Melee afterwards, and blocks a second EXTRA_MELEE
+        assertTrue(TacticalRules.canUseMode(caedo, WeaponMode.EXTRA_MELEE, allUnits))
+        assertTrue(TacticalRules.canUseMode(caedo, WeaponMode.MAIN, allUnits))
+        val afterExtra = TacticalRules.resolveAttack(caedo, enemyTermi, allUnits, WeaponMode.EXTRA_MELEE, map, Random(11))
+        assertTrue(afterExtra.updatedAttacker.hasUsedExtraMelee)
+        assertFalse(afterExtra.updatedAttacker.hasFought)
+        assertFalse(TacticalRules.canUseMode(afterExtra.updatedAttacker, WeaponMode.EXTRA_MELEE, allUnits))
+        assertTrue(TacticalRules.canUseMode(afterExtra.updatedAttacker, WeaponMode.MAIN, allUnits))
+
+        val nextTarget = afterExtra.updatedTargets.firstOrNull { it.uid == enemyTermi.uid } ?: enemyTermi
+        val afterMainToo = TacticalRules.resolveAttack(
+            afterExtra.updatedAttacker,
+            nextTarget,
+            listOf(afterExtra.updatedAttacker, nextTarget),
+            WeaponMode.MAIN,
+            map,
+            Random(12)
+        )
+        assertTrue(afterMainToo.updatedAttacker.hasFought)
+        assertFalse(TacticalRules.canUseMode(afterMainToo.updatedAttacker, WeaponMode.MAIN, allUnits))
+
+        // Rule B: Using MAIN Melee first immediately locks EXTRA_MELEE
+        val mainFirst = TacticalRules.resolveAttack(caedo, enemyTermi, allUnits, WeaponMode.MAIN, map, Random(13))
+        assertTrue(mainFirst.updatedAttacker.hasFought)
+        assertFalse(mainFirst.updatedAttacker.hasUsedExtraMelee)
+        assertFalse(TacticalRules.canUseMode(mainFirst.updatedAttacker, WeaponMode.EXTRA_MELEE, allUnits))
+
+        // AI chooses EXTRA_MELEE before MAIN for Malum Caedo in melee
+        val aiDecision = AiController.decideNextAction(Faction.MARINES, allUnits, map)
+        assertTrue("Expected AI Attack decision, got $aiDecision", aiDecision is AiDecision.Attack)
+        assertEquals(WeaponMode.EXTRA_MELEE, (aiDecision as AiDecision.Attack).mode)
+    }
+
+    @Test
+    fun devastatingWoundsBypassesInvulnerableSaveOnCriticalWoundSix() {
+        val map = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val caedoTpl = DefaultCatalog.defaultTemplates.first { it.id == "malum_caedo" }
+        val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
+        val caedo = BattleUnit(
+            uid = "mc_dw",
+            template = caedoTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = caedoTpl.maxTotalWounds,
+            maxTotalWounds = caedoTpl.maxTotalWounds,
+            moveCmLeft = caedoTpl.moveCm.toFloat(),
+            powerSwordProfile = com.example.model.PowerSwordProfile.STRIKE
+        )
+        val enemy = BattleUnit(
+            uid = "et_dw",
+            template = termiTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 6,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = termiTpl.maxTotalWounds,
+            maxTotalWounds = termiTpl.maxTotalWounds,
+            moveCmLeft = termiTpl.moveCm.toFloat()
+        )
+        // Search deterministic seeds until we hit a seed that rolls at least one wound 6 (Devastating Wounds)
+        var foundDevastating = false
+        for (seed in 1..200) {
+            val out = TacticalRules.resolveAttack(caedo, enemy, listOf(caedo, enemy), WeaponMode.EXTRA_MELEE, map, Random(seed))
+            val hasDevLog = out.logEntries.any { entry -> entry.steps.any { it.note.contains("DEVASTATING WOUNDS") } }
+            if (hasDevLog) {
+                foundDevastating = true
+                assertTrue(out.totalDamageDealt >= 3)
+                assertTrue(out.floatingTexts.any { it.second.first.contains("DEV WOUNDS") })
+                break
+            }
+        }
+        assertTrue("Expected at least one Devastating Wounds trigger across seeds", foundDevastating)
+    }
+
 }
+

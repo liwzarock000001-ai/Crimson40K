@@ -1166,7 +1166,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             "CANCEL_CHARGE" -> cancelChargePreview(fromLanClient = true)
             "SELECT_DARK_PACT" -> cm?.toInt()?.let { DarkPactChoice.entries.getOrNull(it) }?.let { selectDarkPact(it, fromLanClient = true) }
             "STRIKE" -> confirmStrike(fromLanClient = true, darkPactOverride = cm?.toInt()?.let { DarkPactChoice.entries.getOrNull(it) })
-            "WEAPON_MODE" -> if (mode != null) selectWeaponMode(mode, fromLanClient = true)
+            "WEAPON_MODE" -> if (mode != null) {
+                if (mode == WeaponMode.EXTRA_MELEE && left == true) {
+                    switchPowerSwordProfile(fromLanClient = true)
+                } else {
+                    selectWeaponMode(mode, fromLanClient = true)
+                }
+            }
             "ROTATE" -> if (left != null) rotateSelectedUnit(left, fromLanClient = true)
             "JOIN_SQUAD" -> if (wx != null && wy != null) {
                 val hero = state.units.getOrNull(wx.roundToInt())
@@ -2172,6 +2178,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         sel.pistolCooldownLeft > 0 && state.weaponMode == WeaponMode.PISTOL -> "ON COOLDOWN"
                         isEngaged && !isMeleeStrike && !hasPistolPrivilege -> "IN MELEE: PISTOL/MELEE ONLY"
                         !TacticalRules.canUseMode(sel, state.weaponMode, state.units) -> when {
+                            state.weaponMode == WeaponMode.EXTRA_MELEE && sel.hasFought -> "EXTRA LOCKED: MAIN MELEE ALREADY FOUGHT"
+                            state.weaponMode == WeaponMode.EXTRA_MELEE && sel.hasUsedExtraMelee -> "EXTRA ATTACK ALREADY USED"
+                            state.weaponMode == WeaponMode.EXTRA_MELEE && sel.hasAdvanced -> "NO MELEE AFTER ADVANCE"
                             sel.hasAdvanced && state.weaponMode == WeaponMode.PISTOL -> "NO PISTOL AFTER ADVANCE"
                             sel.hasAdvanced && state.weaponMode == WeaponMode.AUX_RANGED && sel.template.auxRangedProfile?.assault != true -> "NO SHOOT AFTER ADVANCE"
                             sel.hasAdvanced && !sel.template.mainWeaponAssault -> "NO SHOOT AFTER ADVANCE"
@@ -3273,7 +3282,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val addedEnemyKills = (if (!attackerIsSide0) outcome.killsCount else 0) + (if (attackerIsSide0 && selfDied) 1 else 0)
 
         val survivingAttacker = newUnits.firstOrNull { it.uid == attacker.uid }
-        val counterDefenders = if (isMelee && !skipCounterAttack && !leaperPreStruck && survivingAttacker != null && survivingAttacker.isAlive) {
+        val counterDefenders = if (isMelee && mode != WeaponMode.EXTRA_MELEE && !skipCounterAttack && !leaperPreStruck && survivingAttacker != null && survivingAttacker.isAlive) {
             val baseDefs = outcome.updatedTargets.mapNotNull { t ->
                 newUnits.firstOrNull { it.uid == t.uid && it.isAlive && it.aliveModels > 0 && !it.isCloaked }?.takeIf { def ->
                     def.aliveModels > 0 && TacticalRules.isWithinMeleeReach(def, survivingAttacker)
@@ -3498,7 +3507,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         sound.play(SoundType.CLICK)
 
         if (mode == WeaponMode.SKILL) {
-            if (selected.isHeroLeader) {
+            if (selected.hasHonourOfUltramar) {
                 spawnFloatingText(selected.pos, "HONOUR OF ULTRAMAR: AUTO (2+ IN FIGHT)", 0xFFFFD166L)
                 return
             }
@@ -3540,7 +3549,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val nextMode = if (state.weaponMode == mode) WeaponMode.MAIN else mode
+        if (mode == WeaponMode.EXTRA_MELEE) {
+            if (!selected.hasExtraMelee) return
+            if (selected.hasFought) {
+                spawnFloatingText(selected.pos, "MAIN MELEE FOUGHT • EXTRA LOCKED", 0xFFFF4D58L)
+                return
+            }
+            if (selected.hasUsedExtraMelee) {
+                spawnFloatingText(selected.pos, "EXTRA ATTACK ALREADY USED", 0xFF9AA3B2L)
+                return
+            }
+            if (selected.hasAdvanced) {
+                spawnFloatingText(selected.pos, "NO MELEE AFTER ADVANCE", 0xFFFF4D58L)
+                return
+            }
+        }
+
+        val nextMode = if (mode == WeaponMode.MAIN) WeaponMode.MAIN else if (state.weaponMode == mode) WeaponMode.MAIN else mode
         val next = recomputeSelectionOverlays(
             state.copy(
                 selectedUnitUid = selected.uid,
@@ -3554,6 +3579,64 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         )
         _battleState.value = next
+        syncCoopHostIfNeeded(next)
+    }
+
+    fun switchPowerSwordProfile(fromLanClient: Boolean = false) {
+        val state = _battleState.value
+        if (!state.canAcceptInput(fromLanClient) || state.isDeploymentPhase) return
+        if (shouldForwardToLanHost(fromLanClient)) {
+            forwardClientAction("WEAPON_MODE") {
+                it.put("mode", WeaponMode.EXTRA_MELEE.name)
+                it.put("left", true)
+            }
+            return
+        }
+        val selected = resolveCommandableUnit(state, fromLanClient) ?: return
+        if (!selected.hasMultiProfileExtraMelee) return
+        if (selected.hasFought) {
+            spawnFloatingText(selected.pos, "MAIN MELEE FOUGHT • EXTRA LOCKED", 0xFFFF4D58L)
+            return
+        }
+        if (selected.hasUsedExtraMelee) {
+            spawnFloatingText(selected.pos, "EXTRA ATTACK ALREADY USED", 0xFF9AA3B2L)
+            return
+        }
+        sound.play(SoundType.CLICK)
+        val nextProfile = if (selected.powerSwordProfile == com.example.model.PowerSwordProfile.STRIKE) {
+            com.example.model.PowerSwordProfile.SWEEP
+        } else {
+            com.example.model.PowerSwordProfile.STRIKE
+        }
+        val units = state.units.map { u ->
+            if (u.uid == selected.uid) u.copy(powerSwordProfile = nextProfile) else u
+        }
+        val updatedSelected = units.firstOrNull { it.uid == selected.uid }
+        val nextMode = if (updatedSelected != null && TacticalRules.canUseMode(updatedSelected, WeaponMode.EXTRA_MELEE, units)) {
+            WeaponMode.EXTRA_MELEE
+        } else {
+            state.weaponMode
+        }
+        val updatedTargetPreview = state.targetPreview?.let { prev ->
+            val target = units.firstOrNull { it.uid == prev.targetUid && it.isAlive }
+            if (updatedSelected != null && target != null) {
+                TacticalRules.canTarget(updatedSelected, target, nextMode, state.map.rows, units, prev.darkPactChoice)
+            } else null
+        }
+        val next = recomputeSelectionOverlays(
+            state.copy(
+                selectedUnitUid = selected.uid,
+                units = units,
+                weaponMode = nextMode,
+                moveModeActive = false,
+                movePreview = null,
+                chargeModeActive = false,
+                chargePreview = null,
+                targetPreview = updatedTargetPreview
+            )
+        )
+        _battleState.value = next
+        spawnFloatingText(selected.pos, "⚔️ POWER SWORD: ${nextProfile.name}", 0xFFFFD166L)
         syncCoopHostIfNeeded(next)
     }
 
@@ -4165,6 +4248,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         hasCharged = false,
                         hasShot = false,
                         hasFought = false,
+                        hasUsedExtraMelee = false,
                         skillCooldownLeft = (u.skillCooldownLeft - 1).coerceAtLeast(0),
                         pistolCooldownLeft = (u.pistolCooldownLeft - 1).coerceAtLeast(0),
                         buffTurnsLeft = nextBuffTurns,
@@ -4220,6 +4304,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         hasCharged = false,
                         hasShot = false,
                         hasFought = false,
+                        hasUsedExtraMelee = false,
                         skillCooldownLeft = (u.skillCooldownLeft - 1).coerceAtLeast(0),
                         pistolCooldownLeft = (u.pistolCooldownLeft - 1).coerceAtLeast(0),
                         buffTurnsLeft = nextBuffTurns,

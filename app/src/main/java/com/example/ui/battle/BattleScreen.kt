@@ -154,6 +154,7 @@ fun BattleScreen(
     onConfirmStrike: () -> Unit,
     onSelectDarkPact: (DarkPactChoice) -> Unit = {},
     onSelectWeaponMode: (WeaponMode) -> Unit,
+    onSwitchPowerSwordProfile: () -> Unit = {},
     onSwitchChaosLordMelee: () -> Unit = {},
     onRotateUnit: (Boolean) -> Unit,
     onFightFirst: () -> Unit = {},
@@ -616,6 +617,7 @@ fun BattleScreen(
                     onRotateUnit = onRotateUnit,
                     onFightFirst = onFightFirst,
                     onSelectWeaponMode = onSelectWeaponMode,
+                    onSwitchPowerSwordProfile = onSwitchPowerSwordProfile,
                     onSwitchChaosLordMelee = onSwitchChaosLordMelee,
                     onEndTurn = onEndTurn,
                     onJoinSquad = onJoinSquad,
@@ -1007,7 +1009,8 @@ private fun TargetPreviewBanner(
                     preview.rapidFireBonus > 0 ||
                     preview.antiFlyTriggered ||
                     preview.antiNonMonsterVehicleTriggered ||
-                    preview.cleaveBonus > 0
+                    preview.cleaveBonus > 0 ||
+                    preview.devastatingWounds
                 ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1098,6 +1101,14 @@ private fun TargetPreviewBanner(
                                 text = "[SUSTAINED HITS ${preview.sustainedHits}]",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EmeraldBuff,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (preview.devastatingWounds) {
+                            Text(
+                                text = "[DEVASTATING WOUNDS]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WarmAmber,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1305,6 +1316,18 @@ private fun UnitStatusCard(
                     }
                     if (unit.hasMeleeProfile) {
                         StatPill("MELEE", if (unit.hasFought) "DONE" else "READY", if (unit.hasFought) TextMuted else CrimsonSoft)
+                    }
+                    if (unit.hasExtraMelee) {
+                        val extraLabel = when {
+                            unit.hasUsedExtraMelee -> "USED"
+                            unit.hasFought -> "LOCKED"
+                            else -> "READY"
+                        }
+                        val extraCol = when (extraLabel) {
+                            "READY" -> WarmAmber
+                            else -> TextMuted
+                        }
+                        StatPill("EXTRA", extraLabel, extraCol)
                     }
                     if (unit.hasAdvanced) {
                         StatPill("ADV", "ON", EmeraldBuff)
@@ -1604,6 +1627,47 @@ private fun UnitStatusCard(
                         StatPill("S", "${auxM.strength + gloryBonus}", if (meleeChargeGlow) WarmAmber else TextPrimary)
                         StatPill("AP", auxApLabel, if (meleeChargeGlow) WarmAmber else TextPrimary)
                         StatPill("D", "$auxDmg", if (unit.chaosLordGloryBuffActive) WarmAmber else TextPrimary)
+                    }
+                }
+
+                if (unit.hasExtraMelee) {
+                    val strikeProf = unit.template.auxRangedProfile?.takeIf { it.range <= 1 }
+                    val sweepProf = unit.template.warriorMeleeProfile?.takeIf { it.range <= 1 }
+                    listOfNotNull(
+                        strikeProf?.let { com.example.model.PowerSwordProfile.STRIKE to it },
+                        sweepProf?.let { com.example.model.PowerSwordProfile.SWEEP to it }
+                    ).forEach { (profKind, prof) ->
+                        Spacer(Modifier.height(5.dp))
+                        val isActiveProf = unit.powerSwordProfile == profKind
+                        val profApLabel = if (prof.armorPen == 0) "0" else "-${prof.armorPen}"
+                        val profWs = (prof.skill - unit.effectiveHitBonus).coerceIn(2, 6)
+                        val profDmg = prof.damage + if (unit.buffTurnsLeft > 0) 1 else 0
+                        val profTags = buildString {
+                            append("[EXTRA ATTACKS]")
+                            if (prof.devastatingWounds || profKind == com.example.model.PowerSwordProfile.STRIKE) append(" [DEV WOUNDS]")
+                            if (prof.sustainedHits > 0) append(" [SUSTAINED ${prof.sustainedHits}]")
+                            if (isActiveProf) append(" • ACTIVE")
+                        }
+                        Text(
+                            text = "${prof.name.uppercase()} $profTags",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isActiveProf) ImperialGold else WarmAmber,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            StatPill("RNG", "2 cm", TextPrimary)
+                            StatPill("A", "${prof.attacksPerModel}", TextPrimary)
+                            StatPill("WS", "$profWs+", TextPrimary)
+                            StatPill("S", "${prof.strength}", TextPrimary)
+                            StatPill("AP", profApLabel, TextPrimary)
+                            StatPill("D", "$profDmg", TextPrimary)
+                        }
                     }
                 }
 
@@ -2058,6 +2122,7 @@ private fun ActionDock(
     onRotateUnit: (Boolean) -> Unit,
     onFightFirst: () -> Unit,
     onSelectWeaponMode: (WeaponMode) -> Unit,
+    onSwitchPowerSwordProfile: () -> Unit = {},
     onSwitchChaosLordMelee: () -> Unit = {},
     onEndTurn: () -> Unit,
     onJoinSquad: (String, String) -> Unit,
@@ -2192,6 +2257,7 @@ private fun ActionDock(
 
         // Row 1: Manoeuvre & Phase Actions (Turn, Move, Advance 1D6, Charge 2D6)
         Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2315,6 +2381,7 @@ private fun ActionDock(
 
         // Row 2: Combat Modes & End Turn (Pistol shown ONLY when unit has a pistol)
         Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2396,6 +2463,69 @@ private fun ActionDock(
                 )
             }
 
+            if (selected != null && selected.hasExtraMelee) {
+                val mainSelected = weaponMode == WeaponMode.MAIN && !selected.hasFought
+                ActionDockButton(
+                    title = "Melee",
+                    subtitle = if (selected.hasFought) "FOUGHT" else selected.template.meleeWeaponName.take(8).uppercase(),
+                    icon = null,
+                    containerTop = if (mainSelected) ColorTokens.CyanSurface else PanelIronTop,
+                    containerBottom = PanelIronBottom,
+                    borderColor = if (mainSelected) TacticalCyan else BorderSteel,
+                    textColor = if (mainSelected) TacticalCyan else TextPrimary,
+                    enabled = enabled && !selected.hasFought,
+                    onClick = { onSelectWeaponMode(WeaponMode.MAIN) },
+                    testTag = "main_melee_button"
+                )
+
+                val extraReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.EXTRA_MELEE, allUnits)
+                val isExtraOn = weaponMode == WeaponMode.EXTRA_MELEE
+                val extraSub = when {
+                    selected.hasUsedExtraMelee -> "USED"
+                    selected.hasFought -> "LOCKED"
+                    selected.hasAdvanced -> "NO ADV"
+                    selected.powerSwordProfile == com.example.model.PowerSwordProfile.STRIKE -> "STRIKE"
+                    else -> "SWEEP"
+                }
+                ActionDockButton(
+                    title = "Extra",
+                    subtitle = extraSub,
+                    icon = null,
+                    containerTop = if (isExtraOn) ColorTokens.CyanSurface else ColorTokens.SkillSurface,
+                    containerBottom = PanelIronBottom,
+                    borderColor = when {
+                        isExtraOn -> TacticalCyan
+                        extraReady -> ImperialGold
+                        else -> CrimsonDeep
+                    },
+                    textColor = when {
+                        isExtraOn -> TacticalCyan
+                        extraReady -> ImperialGold
+                        else -> CrimsonSoft
+                    },
+                    enabled = extraReady,
+                    onClick = { onSelectWeaponMode(WeaponMode.EXTRA_MELEE) },
+                    testTag = "extra_melee_button"
+                )
+
+                if (selected.hasMultiProfileExtraMelee) {
+                    val profLabel = if (selected.powerSwordProfile == com.example.model.PowerSwordProfile.STRIKE) "STRIKE" else "SWEEP"
+                    val canSwitchProf = enabled && !selected.hasFought && !selected.hasUsedExtraMelee
+                    ActionDockButton(
+                        title = "P.Sword",
+                        subtitle = profLabel,
+                        icon = null,
+                        containerTop = if (canSwitchProf) ColorTokens.SkillSurface else PanelIronTop,
+                        containerBottom = PanelIronBottom,
+                        borderColor = if (canSwitchProf) WarmAmber else BorderSteel,
+                        textColor = if (canSwitchProf) WarmAmber else TextMuted,
+                        enabled = canSwitchProf,
+                        onClick = onSwitchPowerSwordProfile,
+                        testTag = "power_sword_profile_button"
+                    )
+                }
+            }
+
             if (selected != null && selected.template.archetype == UnitArchetype.VON_RYANS_LEAPER) {
                 val hasAdjEnemy = allUnits.any {
                     it.isAlive && !it.isCloaked && selected.isEnemyOf(it) &&
@@ -2422,7 +2552,8 @@ private fun ActionDock(
             if (selected != null &&
                 selected.template.archetype != UnitArchetype.BRUTALIS_DREADNOUGHT &&
                 selected.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
-                selected.template.archetype != UnitArchetype.BLADEGUARD
+                selected.template.archetype != UnitArchetype.BLADEGUARD &&
+                selected.template.archetype != UnitArchetype.MALUM_CAEDO
             ) {
                 val isTerminator = selected.template.archetype == UnitArchetype.TERMINATOR || selected.template.archetype == UnitArchetype.CHAOS_TERMINATOR
                 val isBiovore = selected.template.archetype == UnitArchetype.BIOVORE
@@ -2432,14 +2563,14 @@ private fun ActionDock(
                 val isBladeguard = selected.template.archetype == UnitArchetype.BLADEGUARD
                 val isLegionary = selected.template.archetype == UnitArchetype.LEGIONARY
                 val isChaosLord = selected.template.archetype == UnitArchetype.CHAOS_LORD
-                val isHeroLeader = selected.isHeroLeader
+                val isHonourHero = selected.hasHonourOfUltramar
                 val isMeleeSkill = TacticalRules.modeUsesMelee(selected, WeaponMode.SKILL)
-                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isChaosLord || isHeroLeader
+                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isChaosLord || isHonourHero
                 val skillReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.SKILL, allUnits)
                 val isSkillOn = weaponMode == WeaponMode.SKILL
-                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || selected.chaosLordGloryBuffActive || isHeroLeader
+                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || selected.chaosLordGloryBuffActive || isHonourHero
                 val skillSubtitle = when {
-                    isHeroLeader -> "AUTO 2+"
+                    isHonourHero -> "AUTO 2+"
                     isChaosLord && selected.chaosLordGloryBuffActive -> "GLORY +1"
                     isBuffActive -> "ACTIVE 1T"
                     selected.skillCooldownLeft > 0 -> "CD ${selected.skillCooldownLeft}"
@@ -2466,7 +2597,7 @@ private fun ActionDock(
                 }
                 ActionDockButton(
                     title = when {
-                        isHeroLeader -> "Honour"
+                        isHonourHero -> "Honour"
                         isChaosLord -> "Glory"
                         isTerminator -> "Teleport"
                         isBiovore -> "Seed Mine"
@@ -2477,11 +2608,11 @@ private fun ActionDock(
                     icon = null,
                     containerTop = if (isSkillOn || isBuffActive) ColorTokens.CyanSurface else ColorTokens.SkillSurface,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isHeroLeader || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isSkillOn || isBuffActive) TacticalCyan else ColorTokens.SkillBorder,
-                    textColor = if (isHeroLeader || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isBuffActive) TacticalCyan else WarmAmber,
+                    borderColor = if (isHonourHero || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isSkillOn || isBuffActive) TacticalCyan else ColorTokens.SkillBorder,
+                    textColor = if (isHonourHero || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isBuffActive) TacticalCyan else WarmAmber,
                     enabled = true,
                     onClick = {
-                        if (isHeroLeader) {
+                        if (isHonourHero) {
                             onSelectWeaponMode(WeaponMode.SKILL)
                             onInspectSkill(selected.template)
                         } else if (skillReady) {
@@ -2498,10 +2629,24 @@ private fun ActionDock(
             }
 
             if (attachedPartner != null) {
-                if (attachedPartner.isHeroLeader) {
+                if (attachedPartner.hasHonourOfUltramar) {
                     ActionDockButton(
                         title = "Honour",
                         subtitle = "AUTO 2+",
+                        icon = null,
+                        containerTop = ColorTokens.SkillSurface,
+                        containerBottom = PanelIronBottom,
+                        borderColor = ImperialGold,
+                        textColor = ImperialGold,
+                        enabled = true,
+                        onClick = { onInspectSkill(attachedPartner.template) },
+                        onLongClick = { onInspectSkill(attachedPartner.template) },
+                        testTag = "leader_skill_button"
+                    )
+                } else if (attachedPartner.hasExtraMelee) {
+                    ActionDockButton(
+                        title = "P.Sword",
+                        subtitle = "EXTRA ATK",
                         icon = null,
                         containerTop = ColorTokens.SkillSurface,
                         containerBottom = PanelIronBottom,
