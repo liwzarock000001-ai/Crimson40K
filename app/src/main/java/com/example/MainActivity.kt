@@ -30,6 +30,7 @@ import com.example.ui.menu.LoadGameScreen
 import com.example.ui.menu.MainMenuScreen
 import com.example.ui.menu.SettingsScreen
 import com.example.ui.menu.authStateFlow
+import com.example.ui.menu.resolveSignedInCommanderName
 import com.example.ui.menu.signOutGoogleAccount
 import com.example.ui.setup.SetupScreen
 import com.example.ui.theme.CrimsonSectorTheme
@@ -193,10 +194,9 @@ private fun CoopFlowHost(
         )
     } else {
         key(user.uid) {
-            val onlineDisplayName = (user.displayName ?: user.email?.substringBefore('@') ?: "Commander")
-                .trim()
-                .ifBlank { "Commander" }
-                .take(20)
+            val onlineDisplayName = remember(user.uid, user.displayName, user.email) {
+                resolveSignedInCommanderName(context, user)
+            }
 
             val onlineVm: OnlineCoopViewModel = viewModel(
                 key = "online_${user.uid}",
