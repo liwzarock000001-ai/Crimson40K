@@ -257,6 +257,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private var nextIdCounter = 100L
     private var nextSyncRevision = 1L
+    private var lastAppliedRemoteSyncRevision = 0L
     private var lastDeployTeam0Idx = -1
     private var lastDeployTeam1Idx = -1
     private var aiJob: Job? = null
@@ -292,6 +293,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private data class PendingRemoteCoopAction(
         val senderPlayerId: String,
         val actionType: String,
+        val unitUid: String?,
+        val targetUid: String?,
         val wx: Float?,
         val wy: Float?,
         val cm: Float?,
@@ -304,7 +307,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // Cloud Online Co-op bridge callbacks (wired in MainActivity only after Google Sign-In)
     var onlineLobbySyncPublisher: ((CoopState, Map<String, UnitTemplate>) -> Unit)? = null
     var onlineHostStatePublisher: ((BattleUiState, Map<String, UnitTemplate>) -> Unit)? = null
-    var onlineClientActionSender: ((actionType: String, wx: Float?, wy: Float?, cm: Float?, mode: WeaponMode?, left: Boolean?) -> Unit)? = null
+    var onlineClientActionSender: ((actionType: String, unitUid: String?, targetUid: String?, wx: Float?, wy: Float?, cm: Float?, mode: WeaponMode?, left: Boolean?) -> Unit)? = null
 
     init {
         val dao = AppDatabase.getInstance(application).gameDao()
@@ -345,6 +348,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 executeRemoteCoopActionNow(
                     senderPlayerId = cmd.senderPlayerId,
                     actionType = cmd.actionType,
+                    unitUid = cmd.unitUid,
+                    targetUid = cmd.targetUid,
                     wx = cmd.wx,
                     wy = cmd.wy,
                     cm = cmd.cm,
@@ -485,6 +490,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enterOnlineRoom(roomCode: String, assignedSlot: String, isHost: Boolean) {
         sound.play(SoundType.CLICK)
+        lastAppliedRemoteSyncRevision = 0L
         setupStatusJob?.cancel()
         _setupState.update { it.copy(statusMessage = null, statusIsError = false) }
         _coopState.update { st ->
@@ -530,6 +536,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isHost: Boolean? = null
     ) {
         if (status == "FINISHED") return
+        if (_coopState.value.roomCode != roomCode) {
+            lastAppliedRemoteSyncRevision = 0L
+        }
         _coopState.update { current ->
             val resolvedIsHost = isHost ?: (current.networkRole == CoopNetworkRole.LOCAL_OR_HOST)
             val resolvedLocalId = localSlotId?.takeIf { it.isNotBlank() } ?: current.localPlayerId
@@ -565,6 +574,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetOnlineCoopState(errorMessage: String? = null) {
+        lastAppliedRemoteSyncRevision = 0L
         _coopState.update {
             it.copy(
                 inRoom = false,
@@ -1012,7 +1022,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncCoopHostIfNeeded(state: BattleUiState) {
         if (state.isCoopMode && _coopState.value.networkRole == CoopNetworkRole.LOCAL_OR_HOST && _coopState.value.serverRunning) {
-            val stamped = state.copy(syncRevision = nextSyncRevision++)
+            val stamped = state.copy(
+                isAnimating = false,
+                syncRevision = nextSyncRevision++
+            )
             onlineHostStatePublisher?.invoke(stamped, _setupState.value.templates)
         }
     }
@@ -1020,11 +1033,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun applyOnlineBattleState(syncedBattle: BattleUiState, roomStatus: String) {
         if (_coopState.value.networkRole != CoopNetworkRole.CLIENT) return
         if (roomStatus == "FINISHED" && syncedBattle.summary == null && !syncedBattle.active) {
+            lastAppliedRemoteSyncRevision = 0L
             aiJob?.cancel()
             actionJob?.cancel()
             splashDismissJob?.cancel()
             saveBannerJob?.cancel()
-            _battleState.value = syncedBattle
+            _battleState.value = syncedBattle.copy(isAnimating = false)
             _coopState.update {
                 it.copy(
                     inRoom = false,
@@ -1039,6 +1053,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val prev = _battleState.value
+        if (prev.isCoopMode &&
+            prev.active &&
+            syncedBattle.active &&
+            roomStatus == "ACTIVE" &&
+            syncedBattle.syncRevision > 0L &&
+            syncedBattle.syncRevision <= lastAppliedRemoteSyncRevision &&
+            prev.isDeploymentPhase == syncedBattle.isDeploymentPhase &&
+            prev.round == syncedBattle.round &&
+            prev.activeCoopPlayerId == syncedBattle.activeCoopPlayerId &&
+            prev.units.size == syncedBattle.units.size &&
+            prev.reserveUnits.size == syncedBattle.reserveUnits.size
+        ) {
+            if (_currentScreen.value != AppScreen.COOP_BATTLE) {
+                _currentScreen.value = AppScreen.COOP_BATTLE
+            }
+            return
+        }
+        if (syncedBattle.syncRevision > 0L) {
+            lastAppliedRemoteSyncRevision = maxOf(lastAppliedRemoteSyncRevision, syncedBattle.syncRevision)
+        }
+
         val cleanUnits = syncedBattle.units.filter { it.isAlive }
         val localId = _coopState.value.localPlayerId
         val adjustedSummary = syncedBattle.summary?.let { sum ->
@@ -1094,11 +1129,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             else -> if (adjustedSummary != null) null else prev.turnSplash
         }
+        val activeIsAi = syncedBattle.activeCoopPlayerId == "AI" ||
+            syncedBattle.coopTurnOrder.firstOrNull { it.id == syncedBattle.activeCoopPlayerId }?.isAi == true
+        val resolvedSelUid = if (!syncedBattle.isDeploymentPhase && !activeIsAi && syncedBattle.activeCoopPlayerId == localId) {
+            val curSel = syncedBattle.selectedUnitUid
+            if (curSel != null && cleanUnits.any { it.uid == curSel && it.ownerPlayerId == localId }) {
+                curSel
+            } else {
+                cleanUnits.firstOrNull { it.ownerPlayerId == localId }?.uid
+            }
+        } else {
+            syncedBattle.selectedUnitUid
+        }
+        val selectionReplaced = resolvedSelUid != syncedBattle.selectedUnitUid
         val configured = syncedBattle.copy(
             units = cleanUnits,
+            selectedUnitUid = resolvedSelUid,
             localControlledPlayerId = localId,
+            isAnimating = false,
+            isAiThinking = syncedBattle.isAiThinking && activeIsAi,
             summary = adjustedSummary,
             turnSplash = clientSplash,
+            movePreview = if (selectionReplaced) null else syncedBattle.movePreview,
+            chargePreview = if (selectionReplaced) null else syncedBattle.chargePreview,
+            targetPreview = if (selectionReplaced) null else syncedBattle.targetPreview,
             graphicsLevel = _settingsState.value.graphicsLevel,
             screenBrightness = _settingsState.value.screenBrightness,
             soundEnabled = _settingsState.value.sfxEnabled
@@ -1115,6 +1169,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun executeRemoteCoopAction(
         senderPlayerId: String,
         actionType: String,
+        unitUid: String? = null,
+        targetUid: String? = null,
         wx: Float? = null,
         wy: Float? = null,
         cm: Float? = null,
@@ -1126,6 +1182,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             PendingRemoteCoopAction(
                 senderPlayerId = senderPlayerId,
                 actionType = actionType,
+                unitUid = unitUid,
+                targetUid = targetUid,
                 wx = wx,
                 wy = wy,
                 cm = cm,
@@ -1138,6 +1196,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun executeRemoteCoopActionNow(
         senderPlayerId: String,
         actionType: String,
+        unitUid: String? = null,
+        targetUid: String? = null,
         wx: Float? = null,
         wy: Float? = null,
         cm: Float? = null,
@@ -1152,8 +1212,64 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val expectedPlayerId = if (state.isDeploymentPhase) state.deploymentTurnPlayerId else state.activeCoopPlayerId
         if (expectedPlayerId != senderPlayerId) return
 
+        // Align selectedUnitUid to the client's intended unitUid before unit-targeted actions
+        if (!state.isDeploymentPhase &&
+            !unitUid.isNullOrBlank() &&
+            actionType != "DEPLOY_UNIT" &&
+            actionType != "JOIN_SQUAD" &&
+            actionType != "END_TURN"
+        ) {
+            val intendedUnit = state.units.firstOrNull { it.uid == unitUid && it.isAlive }
+            if (intendedUnit != null && state.canCommandUnit(intendedUnit, true) && state.selectedUnitUid != unitUid) {
+                val aligned = recomputeSelectionOverlays(
+                    state.copy(
+                        selectedUnitUid = unitUid,
+                        movePreview = null,
+                        chargePreview = null,
+                        targetPreview = null
+                    )
+                )
+                _battleState.value = aligned
+            }
+        }
+
+        // For STRIKE, ensure targetPreview exists and matches client's targetUid / weaponMode
+        if (actionType == "STRIKE" && !state.isDeploymentPhase && !targetUid.isNullOrBlank()) {
+            val cur = _battleState.value
+            val attacker = resolveCommandableUnit(cur, true)
+            val target = cur.units.firstOrNull { it.uid == targetUid && it.isAlive }
+            if (attacker != null && target != null) {
+                val curPreview = cur.targetPreview
+                val intendedMode = mode ?: curPreview?.weaponMode ?: cur.weaponMode
+                if (curPreview == null || curPreview.targetUid != targetUid || curPreview.weaponMode != intendedMode) {
+                    val pactChoice = if (attacker.template.archetype == UnitArchetype.LEGIONARY ||
+                        attacker.template.archetype == UnitArchetype.CHAOS_LORD
+                    ) {
+                        cm?.toInt()?.let { DarkPactChoice.entries.getOrNull(it) } ?: cur.selectedDarkPact
+                    } else {
+                        DarkPactChoice.NONE
+                    }
+                    val rebuilt = TacticalRules.canTarget(attacker, target, intendedMode, cur.map.rows, cur.units, pactChoice)
+                    if (rebuilt != null && rebuilt.inRange && rebuilt.hasLos) {
+                        _battleState.value = cur.copy(
+                            weaponMode = intendedMode,
+                            targetPreview = rebuilt
+                        )
+                    }
+                }
+            }
+        }
+
         when (actionType) {
-            "DEPLOY_UNIT" -> if (wx != null && wy != null) onWorldTapped(wx, wy, fromLanClient = true, deployUnitIndex = cm?.toInt())
+            "DEPLOY_UNIT" -> if (wx != null && wy != null) {
+                onWorldTapped(
+                    wx = wx,
+                    wy = wy,
+                    fromLanClient = true,
+                    deployUnitIndex = cm?.toInt(),
+                    deployUnitUid = unitUid
+                )
+            }
             "TAP_WORLD" -> if (wx != null && wy != null) onWorldTapped(wx, wy, fromLanClient = true)
             "TOGGLE_MOVE" -> toggleMoveMode(fromLanClient = true, desiredActive = left)
             "ADVANCE" -> advanceMove(fromLanClient = true)
@@ -1174,12 +1290,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "ROTATE" -> if (left != null) rotateSelectedUnit(left, fromLanClient = true)
-            "JOIN_SQUAD" -> if (wx != null && wy != null) {
-                val hero = state.units.getOrNull(wx.roundToInt())
-                    ?: state.units.firstOrNull { it.isCharacterLeader && it.bodyguardUid == null }
-                val squad = state.units.getOrNull(wy.roundToInt())
+            "JOIN_SQUAD" -> {
+                val cur = _battleState.value
+                val hero = (!unitUid.isNullOrBlank()).let { hasUid ->
+                    if (hasUid) cur.units.firstOrNull { it.uid == unitUid && it.isAlive } else null
+                } ?: wx?.let { cur.units.getOrNull(it.roundToInt()) }
+                    ?: cur.units.firstOrNull { it.isCharacterLeader && it.bodyguardUid == null && it.ownerPlayerId == senderPlayerId }
+                val squad = (!targetUid.isNullOrBlank()).let { hasUid ->
+                    if (hasUid) cur.units.firstOrNull { it.uid == targetUid && it.isAlive } else null
+                } ?: wy?.let { cur.units.getOrNull(it.roundToInt()) }
                     ?: hero?.let { h ->
-                        state.units.firstOrNull { u -> u.isAlive && u.uid != h.uid && u.isAllyOf(h) && TacticalRules.canLeadSquad(h, u) && TacticalRules.isWithinJoiningReach(h, u) }
+                        cur.units.firstOrNull { u ->
+                            u.isAlive && u.uid != h.uid && u.isAllyOf(h) &&
+                                TacticalRules.canLeadSquad(h, u) && TacticalRules.isWithinJoiningReach(h, u)
+                        }
                     }
                 if (hero != null && squad != null) joinSquad(hero.uid, squad.uid, fromLanClient = true)
             }
@@ -1770,12 +1894,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun forwardClientAction(action: String, fill: (JSONObject) -> Unit = {}) {
         val payload = JSONObject().apply(fill)
+        val unitUid = payload.optString("unitUid").takeIf { it.isNotBlank() } ?: _battleState.value.selectedUnitUid
+        val targetUid = payload.optString("targetUid").takeIf { it.isNotBlank() }
         val wx = if (payload.has("wx")) payload.optDouble("wx").toFloat() else null
         val wy = if (payload.has("wy")) payload.optDouble("wy").toFloat() else null
         val cm = if (payload.has("cm")) payload.optDouble("cm").toFloat() else null
         val mode = if (payload.has("mode")) runCatching { WeaponMode.valueOf(payload.optString("mode")) }.getOrNull() else null
         val left = if (payload.has("left")) payload.optBoolean("left") else null
-        onlineClientActionSender?.invoke(action, wx, wy, cm, mode, left)
+        onlineClientActionSender?.invoke(action, unitUid, targetUid, wx, wy, cm, mode, left)
     }
 
     fun selectReserveUnit(unitUid: String) {
@@ -1934,18 +2060,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         wx: Float,
         wy: Float,
         fromLanClient: Boolean,
-        deployUnitIndex: Int?
+        deployUnitIndex: Int?,
+        deployUnitUid: String? = null
     ) {
         val pos = GridPos(
             wx.roundToInt().coerceIn(0, MapGenerator.GRID_W - 1),
             wy.roundToInt().coerceIn(0, MapGenerator.GRID_H - 1)
         )
         val expectedOwner = state.deploymentTurnPlayerId
-        val unitToDeploy = if (deployUnitIndex != null) {
-            state.reserveUnits.getOrNull(deployUnitIndex)?.takeIf { expectedOwner == null || it.ownerPlayerId == expectedOwner }
-        } else {
-            state.reserveUnits.firstOrNull { it.uid == state.selectedReserveUnitUid && (expectedOwner == null || it.ownerPlayerId == expectedOwner) }
-                ?: state.reserveUnits.firstOrNull { expectedOwner == null || it.ownerPlayerId == expectedOwner }
+        val unitToDeploy = when {
+            !deployUnitUid.isNullOrBlank() ->
+                state.reserveUnits.firstOrNull { it.uid == deployUnitUid && (expectedOwner == null || it.ownerPlayerId == expectedOwner) }
+            deployUnitIndex != null ->
+                state.reserveUnits.getOrNull(deployUnitIndex)?.takeIf { expectedOwner == null || it.ownerPlayerId == expectedOwner }
+            else -> null
+        } ?: state.reserveUnits.firstOrNull {
+            it.uid == state.selectedReserveUnitUid && (expectedOwner == null || it.ownerPlayerId == expectedOwner)
+        } ?: state.reserveUnits.firstOrNull {
+            expectedOwner == null || it.ownerPlayerId == expectedOwner
         } ?: return
 
         val teamIndex = state.deploymentTeamIndex
@@ -1966,6 +2098,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (shouldForwardToLanHost(fromLanClient)) {
             val idx = state.reserveUnits.indexOfFirst { it.uid == unitToDeploy.uid }.coerceAtLeast(0)
             forwardClientAction("DEPLOY_UNIT") {
+                it.put("unitUid", unitToDeploy.uid)
                 it.put("wx", wx.toDouble())
                 it.put("wy", wy.toDouble())
                 it.put("cm", idx.toDouble())
@@ -2016,12 +2149,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         onWorldTapped(pos.x.toFloat(), pos.y.toFloat())
     }
 
-    fun onWorldTapped(wx: Float, wy: Float, fromLanClient: Boolean = false, deployUnitIndex: Int? = null) {
+    fun onWorldTapped(
+        wx: Float,
+        wy: Float,
+        fromLanClient: Boolean = false,
+        deployUnitIndex: Int? = null,
+        deployUnitUid: String? = null
+    ) {
         val state = _battleState.value
         if (!state.canAcceptInput(fromLanClient)) return
 
         if (state.isDeploymentPhase) {
-            handleDeploymentTap(state, wx, wy, fromLanClient, deployUnitIndex)
+            handleDeploymentTap(state, wx, wy, fromLanClient, deployUnitIndex, deployUnitUid)
             return
         }
 
@@ -3059,7 +3198,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val state = _battleState.value
         if (!state.canAcceptInput(fromLanClient) || state.isDeploymentPhase) return
         if (shouldForwardToLanHost(fromLanClient)) {
-            forwardClientAction("STRIKE") { it.put("cm", state.selectedDarkPact.ordinal.toDouble()) }
+            val preview = state.targetPreview
+            forwardClientAction("STRIKE") {
+                it.put("cm", state.selectedDarkPact.ordinal.toDouble())
+                if (preview != null) {
+                    it.put("targetUid", preview.targetUid)
+                    it.put("mode", preview.weaponMode.name)
+                }
+            }
             return
         }
         val attacker = state.selectedUnit ?: return
@@ -3493,6 +3639,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (unlocked) {
                 syncCoopHostIfNeeded(_battleState.value)
             }
+            autoAdvanceCoopTurnIfActivePlayerEliminated()
+        }
+    }
+
+    private fun autoAdvanceCoopTurnIfActivePlayerEliminated() {
+        val st = _battleState.value
+        if (!st.active || !st.isCoopMode || st.isDeploymentPhase || st.summary != null || st.isAnimating) return
+        val activeId = st.activeCoopPlayerId ?: return
+        val isAi = st.isAiThinking || activeId == "AI" || st.coopTurnOrder.firstOrNull { it.id == activeId }?.isAi == true
+        if (isAi) return
+        if (st.units.none { it.ownerPlayerId == activeId && it.isAlive }) {
+            advanceCoopTurnAfter(st, activeId)
         }
     }
 
@@ -3706,8 +3864,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (shouldForwardToLanHost(fromLanClient)) {
             val hIdx = state.units.indexOfFirst { it.uid == heroUid }
             val sIdx = state.units.indexOfFirst { it.uid == targetSquadUid }
-            if (hIdx >= 0 && sIdx >= 0) {
-                forwardClientAction("JOIN_SQUAD") {
+            forwardClientAction("JOIN_SQUAD") {
+                it.put("unitUid", heroUid)
+                it.put("targetUid", targetSquadUid)
+                if (hIdx >= 0 && sIdx >= 0) {
                     it.put("wx", hIdx.toDouble())
                     it.put("wy", sIdx.toDouble())
                 }

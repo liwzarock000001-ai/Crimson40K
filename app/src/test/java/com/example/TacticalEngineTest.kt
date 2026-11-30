@@ -2744,7 +2744,7 @@ class TacticalEngineTest {
             status = "FINISHED",
             memberUids = listOf(hostUid),
             heartbeatsSeconds = mapOf(hostUid to now - 5L),
-            updatedAt = com.google.firebase.Timestamp(now - 5L, 0)
+            updatedAtMs = (now - 5L) * 1000L
         )
         assertTrue(com.example.data.isAbandonedEmptyRoom(finishedRoom, hostUid, activeRoomCode = null, nowSeconds = now))
         assertFalse(com.example.data.isAbandonedEmptyRoom(finishedRoom, hostUid, activeRoomCode = "100001", nowSeconds = now))
@@ -2756,7 +2756,7 @@ class TacticalEngineTest {
             status = "LOBBY",
             memberUids = listOf(hostUid, peerUid),
             heartbeatsSeconds = mapOf(hostUid to now - 200L, peerUid to now - 30L),
-            updatedAt = com.google.firebase.Timestamp(now - 30L, 0)
+            updatedAtMs = (now - 30L) * 1000L
         )
         assertEquals(1, activeWithPeer.aliveMembersCount(now))
         assertEquals(1, activeWithPeer.otherAliveMembersCount(hostUid, now))
@@ -2769,7 +2769,7 @@ class TacticalEngineTest {
             status = "LOBBY",
             memberUids = listOf(hostUid, peerUid),
             heartbeatsSeconds = mapOf(hostUid to now - 95L, peerUid to now - 160L),
-            updatedAt = com.google.firebase.Timestamp(now - 95L, 0)
+            updatedAtMs = (now - 95L) * 1000L
         )
         assertEquals(1, abandonedSolo.aliveMembersCount(now))
         assertEquals(0, abandonedSolo.otherAliveMembersCount(hostUid, now))
@@ -2779,7 +2779,7 @@ class TacticalEngineTest {
         val freshSolo = abandonedSolo.copy(
             heartbeatsSeconds = mapOf(hostUid to now - 20L),
             memberUids = listOf(hostUid),
-            updatedAt = com.google.firebase.Timestamp(now - 20L, 0)
+            updatedAtMs = (now - 20L) * 1000L
         )
         assertFalse(com.example.data.isAbandonedEmptyRoom(freshSolo, hostUid, activeRoomCode = null, nowSeconds = now))
 
@@ -2790,7 +2790,7 @@ class TacticalEngineTest {
             status = "ACTIVE",
             memberUids = listOf(hostUid, peerUid),
             heartbeatsSeconds = mapOf(hostUid to now - 210L, peerUid to now - 210L),
-            updatedAt = com.google.firebase.Timestamp(now - 210L, 0)
+            updatedAtMs = (now - 210L) * 1000L
         )
         assertEquals(0, deadRoomForPeer.aliveMembersCount(now))
         assertTrue(com.example.data.isAbandonedEmptyRoom(deadRoomForPeer, peerUid, activeRoomCode = null, nowSeconds = now))
@@ -3668,5 +3668,127 @@ class TacticalEngineTest {
         assertTrue("Expected at least one Devastating Wounds trigger across seeds", foundDevastating)
     }
 
+    @Test
+    fun rtdbBattleCodecRoundTripPreservesLateTurnFieldsAndClearsRemoteLocks() {
+        val caedoTpl = DefaultCatalog.defaultTemplates.first { it.id == "malum_caedo" }
+        val gauntsTpl = DefaultCatalog.defaultTemplates.first { it.id == "hormagaunts" }
+        val caedo = BattleUnit(
+            uid = "p2_caedo",
+            template = caedoTpl,
+            faction = Faction.MARINES,
+            x = 4,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = 5,
+            maxTotalWounds = caedoTpl.maxTotalWounds,
+            moveCmLeft = 10f,
+            ownerPlayerId = "p2",
+            ownerPlayerName = "Friend",
+            hasUsedExtraMelee = true,
+            powerSwordProfile = com.example.model.PowerSwordProfile.SWEEP,
+            wrathNextTurnMoveBonusCm = 4,
+            wrathChargeBonusDice = 1,
+            attackedCountThisEnemyTurn = 2,
+            wasChargedByEnemy = true
+        )
+        val enemy = BattleUnit(
+            uid = "ai_gaunts",
+            template = gauntsTpl,
+            faction = Faction.XENOS,
+            x = 5,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = 6,
+            maxTotalWounds = gauntsTpl.maxTotalWounds,
+            moveCmLeft = 0f,
+            ownerPlayerId = "AI",
+            ownerPlayerName = "AI Command"
+        )
+        val p1 = com.example.model.CoopPlayer("p1", "Host", Faction.MARINES, com.example.model.CoopSlotMode.HOST, connectedClient = true)
+        val p2 = com.example.model.CoopPlayer("p2", "Friend", Faction.MARINES, com.example.model.CoopSlotMode.LAN_CLIENT, connectedClient = true)
+        val preview = com.example.model.TargetPreview(
+            targetUid = enemy.uid,
+            targetName = gauntsTpl.name,
+            hitChance = 83,
+            hitRollNeeded = 2,
+            woundRollNeeded = 3,
+            saveRollNeeded = 6,
+            usingInvuln = false,
+            isMelee = true,
+            weaponStrength = 6,
+            weaponAp = 2,
+            targetToughness = 3,
+            expectedTotalDamage = 4,
+            attacksCount = 4,
+            coverTag = com.example.model.CoverTag.OPEN,
+            weaponMode = WeaponMode.EXTRA_MELEE,
+            weaponName = "Power Sword",
+            devastatingWounds = true,
+            inRange = true,
+            hasLos = true
+        )
+        val templates = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val hostState = com.example.viewmodel.BattleUiState(
+            active = true,
+            round = 4,
+            activeFaction = Faction.MARINES,
+            playerFaction = Faction.MARINES,
+            enemyFaction = Faction.XENOS,
+            map = com.example.model.SectorMap(42L, MapGenerator.generateSectorMap(42L)),
+            units = listOf(caedo, enemy),
+            selectedUnitUid = caedo.uid,
+            weaponMode = WeaponMode.EXTRA_MELEE,
+            targetPreview = preview,
+            isAnimating = true,
+            isAiThinking = true,
+            isCoopMode = true,
+            coopTurnOrder = listOf(p1, p2),
+            coopTurnIndex = 1,
+            activeCoopPlayerId = "p2",
+            activeCoopPlayerName = "Friend",
+            localControlledPlayerId = "p1",
+            syncRevision = 19L
+        )
+
+        val serialized = com.example.data.RtdbBattleCodec.serializeBattleToNativeMap(
+            state = hostState,
+            templates = templates,
+            includeTemplates = true
+        )
+        val restored = com.example.data.RtdbBattleCodec.applyBattleMapToState(
+            battleMap = serialized,
+            current = com.example.viewmodel.BattleUiState(localControlledPlayerId = "p2"),
+            fallbackTemplates = templates
+        )
+        assertNotNull(restored)
+        restored!!
+
+        // Remote snapshot MUST never inherit isAnimating=true or human isAiThinking=true
+        assertFalse(restored.isAnimating)
+        assertFalse(restored.isAiThinking)
+        assertEquals(19L, restored.syncRevision)
+        assertEquals(4, restored.round)
+        assertEquals("p2", restored.activeCoopPlayerId)
+        assertEquals(WeaponMode.EXTRA_MELEE, restored.weaponMode)
+        assertTrue(restored.targetPreview?.devastatingWounds == true)
+
+        val restoredCaedo = restored.units.first { it.uid == caedo.uid }
+        assertTrue(restoredCaedo.hasUsedExtraMelee)
+        assertEquals(com.example.model.PowerSwordProfile.SWEEP, restoredCaedo.powerSwordProfile)
+        assertEquals(4, restoredCaedo.wrathNextTurnMoveBonusCm)
+        assertEquals(1, restoredCaedo.wrathChargeBonusDice)
+        assertEquals(2, restoredCaedo.attackedCountThisEnemyTurn)
+        assertTrue(restoredCaedo.wasChargedByEnemy)
+    }
+
+    @Test
+    fun rtdbBattleCodecAsListSafeHandlesNumericKeyedMaps() {
+        val numericMap = mapOf("10" to "ten", "2" to "two", "0" to "zero", "1" to "one")
+        val ordered = com.example.data.RtdbBattleCodec.asListSafe(numericMap)
+        assertEquals(listOf("zero", "one", "two", "ten"), ordered)
+        assertEquals(emptyList<Any?>(), com.example.data.RtdbBattleCodec.asListSafe(null))
+    }
+
 }
+
 

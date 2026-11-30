@@ -228,6 +228,13 @@ private fun CoopFlowHost(
                 }
             }
 
+            val remoteSyncTracker = remember(user.uid) {
+                object {
+                    var roomCode: String = ""
+                    var lastAppliedRevision: Long = 0L
+                }
+            }
+
             DisposableEffect(onlineVm, vm) {
                 vm.onlineLobbySyncPublisher = { st, templates ->
                     onlineVm.syncHostLobby(st, templates)
@@ -235,8 +242,17 @@ private fun CoopFlowHost(
                 vm.onlineHostStatePublisher = { st, templates ->
                     onlineVm.publishBattleState(st, templates)
                 }
-                vm.onlineClientActionSender = { actionType, wx, wy, cm, mode, left ->
-                    onlineVm.submitClientAction(actionType, wx, wy, cm, mode, left)
+                vm.onlineClientActionSender = { actionType, unitUid, targetUid, wx, wy, cm, mode, left ->
+                    onlineVm.submitClientAction(
+                        actionType = actionType,
+                        unitUid = unitUid,
+                        targetUid = targetUid,
+                        wx = wx,
+                        wy = wy,
+                        cm = cm,
+                        mode = mode,
+                        left = left
+                    )
                 }
                 onDispose {
                     vm.onlineLobbySyncPublisher = null
@@ -247,6 +263,10 @@ private fun CoopFlowHost(
 
             LaunchedEffect(activeRoom) {
                 val room = activeRoom ?: return@LaunchedEffect
+                if (remoteSyncTracker.roomCode != room.roomCode) {
+                    remoteSyncTracker.roomCode = room.roomCode
+                    remoteSyncTracker.lastAppliedRevision = 0L
+                }
                 val mySlot = room.playerUids.entries.firstOrNull { it.value == user.uid }?.key
                 val isHost = room.hostUid == user.uid
                 vm.applyOnlineRoomSnapshot(
@@ -264,13 +284,26 @@ private fun CoopFlowHost(
                 if (!isHost) {
                     val bMap = room.battleMap
                     if (bMap != null && (room.status == "ACTIVE" || room.status == "FINISHED")) {
-                        val synced = onlineVm.applyRemoteBattleSnapshot(
-                            battleMap = bMap,
-                            current = vm.battleState.value,
-                            fallbackTemplates = room.customTemplates
-                        )
-                        if (synced != null) {
-                            vm.applyOnlineBattleState(synced, room.status)
+                        val incomingRev = (bMap["syncRevision"] as? Number)?.toLong() ?: 0L
+                        val curBattle = vm.battleState.value
+                        val isDuplicateHeartbeat = room.status == "ACTIVE" &&
+                            incomingRev > 0L &&
+                            incomingRev <= remoteSyncTracker.lastAppliedRevision &&
+                            curBattle.active &&
+                            curBattle.isCoopMode &&
+                            currentScreen == AppScreen.COOP_BATTLE
+                        if (!isDuplicateHeartbeat) {
+                            val synced = onlineVm.applyRemoteBattleSnapshot(
+                                battleMap = bMap,
+                                current = curBattle,
+                                fallbackTemplates = room.customTemplates
+                            )
+                            if (synced != null) {
+                                vm.applyOnlineBattleState(synced, room.status)
+                                if (incomingRev > 0L) {
+                                    remoteSyncTracker.lastAppliedRevision = maxOf(remoteSyncTracker.lastAppliedRevision, incomingRev)
+                                }
+                            }
                         }
                     }
                     if (room.status == "FINISHED" && !vm.coopState.value.inRoom) {
@@ -284,6 +317,8 @@ private fun CoopFlowHost(
                     vm.executeRemoteCoopAction(
                         senderPlayerId = act.playerId,
                         actionType = act.actionType,
+                        unitUid = act.unitUid,
+                        targetUid = act.targetUid,
                         wx = act.wx,
                         wy = act.wy,
                         cm = act.cm,

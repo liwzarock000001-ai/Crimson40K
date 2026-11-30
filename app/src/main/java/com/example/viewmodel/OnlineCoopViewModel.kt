@@ -8,14 +8,14 @@ import com.example.data.OnlineCoopRepository
 import com.example.data.OnlineRoomSnapshot
 import com.example.data.OnlineRoomSummary
 import com.example.data.RoomPresencePolicy
-import com.example.data.extractFirestoreRootError
+import com.example.data.extractDatabaseRootError
 import com.example.data.isAbandonedEmptyRoom
+import com.example.data.isDatabasePermissionDenied
 import com.example.model.CoopPlayer
 import com.example.model.CoopRosterUnit
 import com.example.model.CoopState
 import com.example.model.UnitTemplate
 import com.example.model.WeaponMode
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -61,9 +61,9 @@ class OnlineCoopViewModel(
         }
         .map<List<OnlineRoomSummary>, UiState<List<OnlineRoomSummary>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = extractFirestoreRootError(error)
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
+            val dbError = extractDatabaseRootError(error)
+            if (dbError == null && error is CancellationException) throw error
+            val rootError = dbError ?: error
             Log.w(TAG, "Error observing online rooms", rootError)
             emit(UiState.Error(rootError.message ?: "Failed to load online rooms"))
         }
@@ -120,8 +120,13 @@ class OnlineCoopViewModel(
                     // Coalesce to newest pending snapshot if one arrived while waiting/retrying
                     while (true) {
                         val newer = battlePublishChannel.tryReceive().getOrNull() ?: break
-                        currentReq = newer
-                        attempt = 0
+                        if (newer.status == "FINISHED" ||
+                            newer.roomCode != currentReq.roomCode ||
+                            newer.state.syncRevision >= currentReq.state.syncRevision
+                        ) {
+                            currentReq = newer
+                            attempt = 0
+                        }
                     }
                     val needTemplates = currentReq.roomCode != publishedTemplatesForRoom ||
                         currentReq.templates.hashCode() != publishedTemplatesHash
@@ -142,10 +147,10 @@ class OnlineCoopViewModel(
                     }
                     val err = result.exceptionOrNull()
                     if (err is CancellationException) throw err
-                    Log.w(TAG, "Failed to sync battle state to cloud (attempt ${attempt + 1})", err)
-                    val fsErr = err?.let { extractFirestoreRootError(it) }
-                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        _errorMessage.value = fsErr.message ?: "Cloud sync rejected by room rules."
+                    Log.w(TAG, "Failed to sync battle state to RTDB (attempt ${attempt + 1})", err)
+                    val dbErr = err?.let { extractDatabaseRootError(it) }
+                    if (isDatabasePermissionDenied(err)) {
+                        _errorMessage.value = dbErr?.message ?: err?.message ?: "Cloud sync rejected by room rules."
                         break
                     }
                     attempt++
@@ -385,21 +390,28 @@ class OnlineCoopViewModel(
         currentRoomCode = roomCode
         processedActionIds.clear()
 
+        repository.attachDisconnectCleanup(
+            roomCode = roomCode,
+            slotId = currentPlayerSlotId,
+            isHost = asHost,
+            isLobby = (_activeRoom.value?.status ?: "LOBBY") == "LOBBY"
+        )
+
         roomObserverJob = viewModelScope.launch {
             var sawNonNullSnapshot = false
             repository.observeRoom(roomCode)
                 .retryWhen { cause, attempt ->
                     if (cause is CancellationException) return@retryWhen false
-                    val fsErr = extractFirestoreRootError(cause)
-                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return@retryWhen false
-                    Log.w(TAG, "Room listener error (retrying attempt ${attempt + 1})", fsErr ?: cause)
+                    if (isDatabasePermissionDenied(cause)) return@retryWhen false
+                    val dbErr = extractDatabaseRootError(cause)
+                    Log.w(TAG, "Room listener error (retrying attempt ${attempt + 1})", dbErr ?: cause)
                     delay(((attempt + 1) * 750L).coerceAtMost(5000L))
                     currentRoomCode == roomCode
                 }
                 .catch { error ->
-                    val firestoreError = extractFirestoreRootError(error)
-                    if (firestoreError == null && error is CancellationException) throw error
-                    _errorMessage.value = (firestoreError ?: error).message ?: "Connection lost to Room #$roomCode"
+                    val dbError = extractDatabaseRootError(error)
+                    if (dbError == null && error is CancellationException) throw error
+                    _errorMessage.value = (dbError ?: error).message ?: "Connection lost to Room #$roomCode"
                 }
                 .collect { snap ->
                     _activeRoom.value = snap
@@ -409,7 +421,18 @@ class OnlineCoopViewModel(
                         if (resolvedSlot != null) {
                             currentPlayerSlotId = resolvedSlot
                         }
-                        if (snap.hostUid == currentUserId && actionsObserverJob?.isActive != true) {
+                        val resolvedIsHost = snap.hostUid == currentUserId
+                        if (snap.status == "FINISHED") {
+                            repository.detachDisconnectCleanup(cancelRemote = true)
+                        } else {
+                            repository.attachDisconnectCleanup(
+                                roomCode = roomCode,
+                                slotId = currentPlayerSlotId,
+                                isHost = resolvedIsHost,
+                                isLobby = snap.status == "LOBBY"
+                            )
+                        }
+                        if (resolvedIsHost && actionsObserverJob?.isActive != true) {
                             startObservingHostActions(roomCode)
                         }
                     } else if (sawNonNullSnapshot && currentRoomCode == roomCode) {
@@ -457,16 +480,16 @@ class OnlineCoopViewModel(
             repository.observeRoomActions(roomCode, currentUserId)
                 .retryWhen { cause, attempt ->
                     if (cause is CancellationException) return@retryWhen false
-                    val fsErr = extractFirestoreRootError(cause)
-                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return@retryWhen false
-                    Log.w(TAG, "Actions listener error (retrying attempt ${attempt + 1})", fsErr ?: cause)
+                    if (isDatabasePermissionDenied(cause)) return@retryWhen false
+                    val dbErr = extractDatabaseRootError(cause)
+                    Log.w(TAG, "Actions listener error (retrying attempt ${attempt + 1})", dbErr ?: cause)
                     delay(((attempt + 1) * 750L).coerceAtMost(5000L))
                     currentRoomCode == roomCode
                 }
                 .catch { error ->
-                    val firestoreError = extractFirestoreRootError(error)
-                    if (firestoreError == null && error is CancellationException) throw error
-                    Log.w(TAG, "Error observing client actions", firestoreError ?: error)
+                    val dbError = extractDatabaseRootError(error)
+                    if (dbError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Error observing client actions", dbError ?: error)
                 }
                 .onCompletion {
                     actionsObserverJob = null
@@ -512,6 +535,8 @@ class OnlineCoopViewModel(
 
     fun submitClientAction(
         actionType: String,
+        unitUid: String? = null,
+        targetUid: String? = null,
         wx: Float? = null,
         wy: Float? = null,
         cm: Float? = null,
@@ -527,6 +552,8 @@ class OnlineCoopViewModel(
                 hostUid = snap.hostUid,
                 playerId = currentPlayerSlotId,
                 actionType = actionType,
+                unitUid = unitUid,
+                targetUid = targetUid,
                 wx = wx,
                 wy = wy,
                 cm = cm,
@@ -534,14 +561,16 @@ class OnlineCoopViewModel(
                 left = left
             )
             if (res.isFailure) {
-                val fsErr = res.exceptionOrNull()?.let { extractFirestoreRootError(it) }
-                if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                val err = res.exceptionOrNull()
+                if (!isDatabasePermissionDenied(err)) {
                     delay(350L)
                     res = repository.submitClientAction(
                         roomCode = code,
                         hostUid = snap.hostUid,
                         playerId = currentPlayerSlotId,
                         actionType = actionType,
+                        unitUid = unitUid,
+                        targetUid = targetUid,
                         wx = wx,
                         wy = wy,
                         cm = cm,
@@ -603,6 +632,7 @@ class OnlineCoopViewModel(
         roomObserverJob = null
         actionsObserverJob?.cancel()
         actionsObserverJob = null
+        repository.detachDisconnectCleanup(cancelRemote = true)
         currentRoomCode = null
         publishedTemplatesForRoom = null
         publishedTemplatesHash = 0
