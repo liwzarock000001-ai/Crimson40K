@@ -99,6 +99,8 @@ enum class UnitArchetype {
     TERMINATOR,
     CHAOS_TERMINATOR,
     CHAOS_LORD,
+    CHAOS_SPAWN,
+    TRAITOR_GUARDSMAN,
     DREADNOUGHT,
     BRUTALIS_DREADNOUGHT,
     CAPTAIN,
@@ -115,6 +117,17 @@ enum class UnitArchetype {
     HIVE_TYRANT,
     BIOVORE,
     SPORE_MINE
+}
+
+enum class TraitorSquadWeaponChoice(val label: String, val shortLabel: String) {
+    LASGUN("Lasgun (Range 5, A2 Assault BS4+ S3 AP0 D1)", "Lasgun"),
+    CHAINSWORD("Astartes Chainsword (Melee A3 WS4+ S3 AP0 D1)", "Chainsword")
+}
+
+enum class TraitorSergeantWeaponChoice(val label: String, val shortLabel: String) {
+    CHAINSWORD("Chainsword & Pistol (Melee A3 WS4+ S3 AP0 D1)", "Chainsword"),
+    MELTAGUN("Meltagun [MELTA 2] (Range 3, A1 BS4+ S9 AP-4 D4)", "Meltagun"),
+    PLASMAGUN("Plasmagun [RAPID FIRE 1] (Range 6, A1 BS4+ S8 AP-3 D2)", "Plasmagun")
 }
 
 enum class PowerSwordProfile(val label: String) {
@@ -221,7 +234,9 @@ data class UnitTemplate(
     val terminatorHammerProfile: WeaponProfile? = null,
     val terminatorClawsProfile: WeaponProfile? = null,
     val legionaryBoltgunProfile: WeaponProfile? = null,
-    val legionaryChainswordProfile: WeaponProfile? = null
+    val legionaryChainswordProfile: WeaponProfile? = null,
+    val traitorSquadWeapon: TraitorSquadWeaponChoice? = null,
+    val traitorSergeantWeapon: TraitorSergeantWeaponChoice? = null
 ) {
     val maxTotalWounds: Int get() = squadSize * woundsPerModel
     val hasDualMelee: Boolean
@@ -248,6 +263,7 @@ data class UnitTemplate(
         UnitArchetype.TERMINATOR -> (terminatorWeapon ?: TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD).name
         UnitArchetype.WARRIOR -> (weaponChoice ?: WarriorWeaponChoice.BONESWORDS).name
         UnitArchetype.CHAOS_LORD -> (chaosLordWeaponChoice ?: ChaosLordWeaponChoice.HAMMER_PISTOL).name
+        UnitArchetype.TRAITOR_GUARDSMAN -> "${traitorSquadWeapon ?: TraitorSquadWeaponChoice.LASGUN}|${traitorSergeantWeapon ?: TraitorSergeantWeaponChoice.CHAINSWORD}"
         else -> ""
     }
 
@@ -255,6 +271,48 @@ data class UnitTemplate(
         val key = optionKey.trim().ifBlank { activeWeaponOptionKey() }
         if (key.isBlank()) return this
         return when (archetype) {
+            UnitArchetype.TRAITOR_GUARDSMAN -> {
+                val parts = key.split("|")
+                val squadChoice = parts.firstOrNull { p -> TraitorSquadWeaponChoice.entries.any { it.name == p } }?.let { TraitorSquadWeaponChoice.valueOf(it) }
+                    ?: traitorSquadWeapon
+                    ?: TraitorSquadWeaponChoice.LASGUN
+                val sgtChoice = parts.getOrNull(1)?.let { p -> TraitorSergeantWeaponChoice.entries.any { it.name == p } }?.let { if (it) TraitorSergeantWeaponChoice.valueOf(parts[1]) else null }
+                    ?: parts.firstOrNull { p -> TraitorSergeantWeaponChoice.entries.any { it.name == p } }?.let { TraitorSergeantWeaponChoice.valueOf(it) }
+                    ?: traitorSergeantWeapon
+                    ?: TraitorSergeantWeaponChoice.CHAINSWORD
+
+                val sqProf = when (squadChoice) {
+                    TraitorSquadWeaponChoice.LASGUN -> WeaponProfile(name = "Lasgun", range = 5, attacksPerModel = 2, skill = 4, strength = 3, armorPen = 0, damage = 1, assault = true)
+                    TraitorSquadWeaponChoice.CHAINSWORD -> WeaponProfile(name = "Astartes Chainsword", range = 1, attacksPerModel = 3, skill = 4, strength = 3, armorPen = 0, damage = 1)
+                }
+                val sgtAuxProf = when (sgtChoice) {
+                    TraitorSergeantWeaponChoice.CHAINSWORD -> null
+                    TraitorSergeantWeaponChoice.MELTAGUN -> WeaponProfile(name = "Meltagun", range = 3, attacksPerModel = 1, skill = 4, strength = 9, armorPen = 4, damage = 4, melta = 2)
+                    TraitorSergeantWeaponChoice.PLASMAGUN -> WeaponProfile(name = "Plasmagun", range = 6, attacksPerModel = 1, skill = 4, strength = 8, armorPen = 3, damage = 2, rapidFire = 1)
+                }
+                val isRangedSq = squadChoice == TraitorSquadWeaponChoice.LASGUN
+                copy(
+                    traitorSquadWeapon = squadChoice,
+                    traitorSergeantWeapon = sgtChoice,
+                    range = if (isRangedSq) sqProf.range else 1,
+                    attacksPerModel = sqProf.attacksPerModel,
+                    ballisticSkill = sqProf.skill,
+                    weaponSkill = sqProf.skill,
+                    strength = sqProf.strength,
+                    armorPen = sqProf.armorPen,
+                    damage = sqProf.damage,
+                    mainWeaponName = sqProf.name,
+                    mainWeaponAssault = sqProf.assault,
+                    mainWeaponPistol = false,
+                    auxRangedProfile = sgtAuxProf,
+                    meleeWeaponName = if (isRangedSq) "Close combat weapon" else sqProf.name,
+                    meleeAttacks = if (isRangedSq) 2 else sqProf.attacksPerModel,
+                    meleeWeaponSkill = sqProf.skill,
+                    meleeStrength = sqProf.strength,
+                    meleeArmorPen = sqProf.armorPen,
+                    meleeDamage = sqProf.damage
+                )
+            }
             UnitArchetype.LEGIONARY -> {
                 val choice = LegionaryWeaponChoice.entries.firstOrNull { it.name == key }
                     ?: legionaryWeapon
@@ -607,6 +665,8 @@ data class BattleUnit(
     val brutalisChargeBuffActive: Boolean = false,
     val brutalisAttackStacks: Int = 0,
     val brutalisStackEarnedThisTurn: Boolean = false,
+    val chaosSpawnBuffStacks: Int = 0,
+    val chaosSpawnStackEarnedThisTurn: Boolean = false,
     val attachedLeaderUid: String? = null,
     val bodyguardUid: String? = null,
     val isHero: Boolean = false,
@@ -733,12 +793,14 @@ data class BattleUnit(
         get() = (activeChaosMeleeProfile?.strength ?: template.strength) +
             (if (meleeChargeBuffActive && !template.isRangedMain) 1 else 0) +
             (if (brutalisChargeBuffActive && !template.isRangedMain) 2 else 0) +
-            (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0)
+            (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0) +
+            (if (template.archetype == UnitArchetype.CHAOS_SPAWN) chaosSpawnBuffStacks.coerceIn(0, 2) else 0)
     val effectiveMainArmorPen: Int
         get() = ((activeChaosMeleeProfile?.armorPen ?: template.armorPen) +
             (if (meleeChargeBuffActive && !template.isRangedMain) 1 else 0) +
             (if (brutalisChargeBuffActive && !template.isRangedMain) 1 else 0) +
-            (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0)).coerceAtMost(6)
+            (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0) +
+            (if (template.archetype == UnitArchetype.CHAOS_SPAWN) chaosSpawnBuffStacks.coerceIn(0, 2) else 0)).coerceAtMost(6)
 }
 
 enum class WeaponMode {

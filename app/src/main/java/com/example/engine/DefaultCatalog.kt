@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 20
+    const val CATALOG_EDITION = 22
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
@@ -686,7 +686,79 @@ object DefaultCatalog {
             pistolArmorPen = 3,
             pistolRange = 3,
             pistolCooldown = 1,
-            leadableIds = listOf("legionaries")
+            leadableIds = listOf("legionaries", "traitor_guardsmen")
+        ),
+        UnitTemplate(
+            id = "chaos_spawn",
+            name = "Chaos Spawn",
+            faction = Faction.BLACK_LEGION,
+            archetype = UnitArchetype.CHAOS_SPAWN,
+            role = "Chaos Beast",
+            points = 70,
+            squadSize = 2,
+            woundsPerModel = 4,
+            toughness = 5,
+            save = 4,
+            invulnSave = null,
+            feelNoPainTarget = 5,
+            armorPen = 1,
+            moveCm = 20, // 8"
+            strength = 5,
+            damage = 2,
+            attacksPerModel = 6,
+            range = 1,
+            ballisticSkill = 4,
+            weaponSkill = 4,
+            leadership = 7,
+            objectiveControl = 1,
+            baseDiameterMm = 50,
+            skillName = "Writhing Mutations (Auto)",
+            skillDesc = "Auto Passive: Whenever attacked (if alive), permanently gains +1 S and -1 AP (AP improves by 1), max 2 stacks (max 1 stack per turn).",
+            skillCooldown = 0,
+            passiveName = "Dark Pacts • Feel No Pain 5+",
+            passiveDesc = "50mm Base, 2 models, 4W, T5, Sv 4+, FNP 5+, M 8\" (20 cm), Hideous Mutations (Melee 6A WS4+ S5 AP-1 D2). Dark Pacts (Ld 7+: Lethal Hits / Sustained Hits 1). Auto-gains +1S & AP-1 when attacked (max 2 stacks, 1/turn). Max 2 units per army.",
+            mainWeaponName = "Hideous Mutations",
+            mainWeaponAssault = false,
+            pistolDamage = 0
+        ),
+        UnitTemplate(
+            id = "traitor_guardsmen",
+            name = "Traitor Guardsmen Squad",
+            faction = Faction.BLACK_LEGION,
+            archetype = UnitArchetype.TRAITOR_GUARDSMAN,
+            role = "Traitor Infantry Squad",
+            points = 75,
+            squadSize = 10,
+            woundsPerModel = 1,
+            toughness = 3,
+            save = 5,
+            invulnSave = null,
+            armorPen = 0,
+            moveCm = 18, // 6"
+            strength = 3,
+            damage = 1,
+            attacksPerModel = 2,
+            range = 5,
+            ballisticSkill = 4,
+            weaponSkill = 4,
+            leadership = 7,
+            objectiveControl = 2,
+            baseDiameterMm = 28,
+            skillName = "Fanatical Zeal (Auto)",
+            skillDesc = "Auto Passive: +1 Save (5+ -> 4+) when this unit is less than 12 cm (< 4.0f tiles) from any enemy model.",
+            skillCooldown = 0,
+            passiveName = "Dark Pacts • Proximity Save +1",
+            passiveDesc = "10 models (9 Guardsmen + 1 Sergeant). Squad wargear: Lasgun or Chainsword. Sergeant wargear: Chainsword, Meltagun [MELTA 2], or Plasmagun [RAPID FIRE 1]. Dark Pacts (2D6 Ld test for Lethal Hits or Sustained Hits 1; fail = D3 MW). +1 Save when < 12cm from enemy.",
+            traitorSquadWeapon = com.example.model.TraitorSquadWeaponChoice.LASGUN,
+            traitorSergeantWeapon = com.example.model.TraitorSergeantWeaponChoice.CHAINSWORD,
+            mainWeaponName = "Lasgun",
+            mainWeaponAssault = true,
+            meleeWeaponName = "Close combat weapon",
+            meleeAttacks = 2,
+            meleeWeaponSkill = 4,
+            meleeStrength = 3,
+            meleeArmorPen = 0,
+            meleeDamage = 1
         ),
 
         // --- TYRANIDS (Warhammer 40,000 11th Edition) ---
@@ -1026,7 +1098,9 @@ object DefaultCatalog {
     fun defaultBlackLegionRoster(): List<RosterSlot> = listOf(
         RosterSlot("bl1", "chaos_lord"),
         RosterSlot("bl2", "legionaries"),
-        RosterSlot("bl3", "chaos_terminator")
+        RosterSlot("bl3", "chaos_terminator"),
+        RosterSlot("bl4", "chaos_spawn"),
+        RosterSlot("bl5", "traitor_guardsmen")
     )
 
     private fun profileToJson(p: com.example.model.WeaponProfile): JSONObject = JSONObject().apply {
@@ -1105,6 +1179,8 @@ object DefaultCatalog {
                 put("legionaryWeapon", t.legionaryWeapon?.name ?: "")
                 put("chaosLordWeapons", JSONArray(t.chaosLordWeapons))
                 put("chaosLordWeaponChoice", t.chaosLordWeaponChoice?.name ?: "")
+                put("traitorSquadWeapon", t.traitorSquadWeapon?.name ?: "")
+                put("traitorSergeantWeapon", t.traitorSergeantWeapon?.name ?: "")
                 t.auxMeleeProfile?.let { put("auxMeleeProfile", profileToJson(it)) }
                 put("mainWeaponName", t.mainWeaponName)
                 put("mainWeaponAssault", t.mainWeaponAssault)
@@ -1220,6 +1296,10 @@ object DefaultCatalog {
                 val lw = if (lwStr.isNotBlank()) runCatching { LegionaryWeaponChoice.valueOf(lwStr) }.getOrNull() else existing.legionaryWeapon
                 val clwStr = obj.optString("chaosLordWeaponChoice")
                 val clw = if (clwStr.isNotBlank()) runCatching { ChaosLordWeaponChoice.valueOf(clwStr) }.getOrNull() else existing.chaosLordWeaponChoice
+                val tswStr = obj.optString("traitorSquadWeapon")
+                val tsw = if (tswStr.isNotBlank()) runCatching { com.example.model.TraitorSquadWeaponChoice.valueOf(tswStr) }.getOrNull() else existing.traitorSquadWeapon
+                val tsgtStr = obj.optString("traitorSergeantWeapon")
+                val tsgt = if (tsgtStr.isNotBlank()) runCatching { com.example.model.TraitorSergeantWeaponChoice.valueOf(tsgtStr) }.getOrNull() else existing.traitorSergeantWeapon
                 val auxMelee = jsonToProfile(obj.optJSONObject("auxMeleeProfile"), existing.auxMeleeProfile)
                 val isLegacyTerminator = id == "terminators" &&
                     !obj.has("terminatorWeapon") &&
@@ -1255,6 +1335,8 @@ object DefaultCatalog {
                     terminatorWeapon = tw,
                     legionaryWeapon = lw,
                     chaosLordWeaponChoice = clw,
+                    traitorSquadWeapon = tsw,
+                    traitorSergeantWeapon = tsgt,
                     chaosLordWeapons = obj.optJSONArray("chaosLordWeapons")?.let { clArr ->
                         (0 until clArr.length()).mapNotNull { idx -> clArr.optString(idx).takeIf { it.isNotBlank() } }
                     } ?: existing.chaosLordWeapons,

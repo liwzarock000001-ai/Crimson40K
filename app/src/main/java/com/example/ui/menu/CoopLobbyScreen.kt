@@ -1485,6 +1485,12 @@ private fun CommanderLoadoutPane(
                     t != null && (t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.id == "captain_titus")
                 }
             }
+            val chaosSpawnCount = remember(assignedUnits, templates) {
+                assignedUnits.count { entry ->
+                    val t = templates[entry.templateId]
+                    t != null && (t.archetype == UnitArchetype.CHAOS_SPAWN || t.id == "chaos_spawn")
+                }
+            }
             var selectedCategory by remember(player.id, player.faction) { mutableStateOf(UnitRoleCategory.ALL) }
             val sortedAvailable = remember(availableTemplates) {
                 availableTemplates.sortedWith(compareBy<UnitTemplate> { it.category.sortOrder }.thenBy { it.points })
@@ -1565,6 +1571,7 @@ private fun CommanderLoadoutPane(
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus")
+                                val isChaosSpawn = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: entry.templateId,
@@ -1581,6 +1588,13 @@ private fun CommanderLoadoutPane(
                                     if (isHero) {
                                         Text(
                                             text = "MAX 1",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ImperialGold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else if (isChaosSpawn) {
+                                        Text(
+                                            text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
@@ -1689,6 +1703,59 @@ private fun CommanderLoadoutPane(
                                             }
                                         }
                                     }
+                                } else if (!isReadOnly && tpl?.archetype == UnitArchetype.TRAITOR_GUARDSMAN) {
+                                     val squadChoice = tpl.traitorSquadWeapon ?: com.example.model.TraitorSquadWeaponChoice.LASGUN
+                                     val sgtChoice = tpl.traitorSergeantWeapon ?: com.example.model.TraitorSergeantWeaponChoice.CHAINSWORD
+                                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                         Text(
+                                             text = "TRAITOR WARGEAR — SQUAD + SERGEANT",
+                                             style = MaterialTheme.typography.labelSmall,
+                                             color = ImperialGold,
+                                             fontWeight = FontWeight.Bold
+                                         )
+                                         Row(
+                                             modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                             verticalAlignment = Alignment.CenterVertically
+                                         ) {
+                                             Text(text = "SQUAD:", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                             com.example.model.TraitorSquadWeaponChoice.entries.forEach { sqOpt ->
+                                                 val isSel = squadChoice == sqOpt
+                                                 val newKey = "${sqOpt.name}|$sgtChoice"
+                                                 Box(
+                                                     modifier = Modifier
+                                                         .clip(CutCornerShape(4.dp))
+                                                         .background(if (isSel) accent.copy(alpha = 0.25f) else InputDark)
+                                                         .border(1.dp, if (isSel) ImperialGold else BorderSteel, CutCornerShape(4.dp))
+                                                         .clickable { onSetUnitWeapon(entry.entryId, newKey) }
+                                                         .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                 ) {
+                                                     Text(text = if (isSel) "✓ ${sqOpt.shortLabel}" else sqOpt.shortLabel, style = MaterialTheme.typography.labelSmall, color = if (isSel) ImperialGold else TextMuted)
+                                                 }
+                                             }
+                                         }
+                                         Row(
+                                             modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                             verticalAlignment = Alignment.CenterVertically
+                                         ) {
+                                             Text(text = "SERGEANT:", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                             com.example.model.TraitorSergeantWeaponChoice.entries.forEach { sgtOpt ->
+                                                 val isSel = sgtChoice == sgtOpt
+                                                 val newKey = "$squadChoice|${sgtOpt.name}"
+                                                 Box(
+                                                     modifier = Modifier
+                                                         .clip(CutCornerShape(4.dp))
+                                                         .background(if (isSel) accent.copy(alpha = 0.25f) else InputDark)
+                                                         .border(1.dp, if (isSel) ImperialGold else BorderSteel, CutCornerShape(4.dp))
+                                                         .clickable { onSetUnitWeapon(entry.entryId, newKey) }
+                                                         .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                 ) {
+                                                     Text(text = if (isSel) "✓ ${sgtOpt.shortLabel}" else sgtOpt.shortLabel, style = MaterialTheme.typography.labelSmall, color = if (isSel) ImperialGold else TextMuted)
+                                                 }
+                                             }
+                                         }
+                                     }
                                 } else if (!isReadOnly && weaponOptions.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1800,9 +1867,11 @@ private fun CommanderLoadoutPane(
 
                         items(catTemplates, key = { it.id }) { tpl ->
                             val isHero = tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus"
+                            val isChaosSpawn = tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn"
                             val canAfford = totalPts + tpl.points <= pointLimit
                             val heroLocked = isHero && hasHero
-                            val canAdd = canAfford && !heroLocked
+                            val spawnLocked = isChaosSpawn && chaosSpawnCount >= 2
+                            val canAdd = canAfford && !heroLocked && !spawnLocked
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1810,7 +1879,7 @@ private fun CommanderLoadoutPane(
                                     .background(RowSlate)
                                     .border(
                                         1.dp,
-                                        if (isHero) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                        if (isHero || isChaosSpawn) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                         CutCornerShape(5.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1832,6 +1901,13 @@ private fun CommanderLoadoutPane(
                                         if (isHero) {
                                             Text(
                                                 text = "MAX 1",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ImperialGold,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        } else if (isChaosSpawn) {
+                                            Text(
+                                                text = "MAX 2",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = ImperialGold,
                                                 fontWeight = FontWeight.Bold
@@ -1889,6 +1965,8 @@ private fun CommanderLoadoutPane(
                                     Text("ADD", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else if (heroLocked) {
                                     Text("1 HERO", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                } else if (spawnLocked) {
+                                    Text("MAX 2", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else {
                                     Text("LIMIT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }

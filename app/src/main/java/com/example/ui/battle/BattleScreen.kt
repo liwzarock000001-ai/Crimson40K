@@ -493,8 +493,7 @@ fun BattleScreen(
                 state.targetPreview?.let { preview ->
                     TargetPreviewBanner(
                         preview = preview,
-                        canChooseDarkPact = selectedUnit?.template?.archetype == UnitArchetype.LEGIONARY ||
-                            selectedUnit?.template?.archetype == UnitArchetype.CHAOS_LORD,
+                        canChooseDarkPact = selectedUnit?.let { TacticalRules.hasDarkPactPassive(it) } == true,
                         leadershipNeeded = selectedUnit?.template?.leadership ?: 6,
                         selectedDarkPact = state.selectedDarkPact,
                         onSelectDarkPact = onSelectDarkPact,
@@ -1291,7 +1290,9 @@ private fun UnitStatusCard(
                     color = pal.trimBorder
                 )
                 Spacer(Modifier.height(3.dp))
-                val svLabel = "${unit.template.save}+" + (unit.template.invulnSave?.let { "/${it}++" } ?: "")
+                val hasProximitySaveBonus = unit.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN && TacticalRules.isEnemyWithin12Cm(unit, allUnits)
+                val effectiveSv = if (hasProximitySaveBonus) unit.template.save - 1 else unit.template.save
+                val svLabel = "${effectiveSv}+" + (if (hasProximitySaveBonus) " (<12cm)" else "") + (unit.template.invulnSave?.let { "/${it}++" } ?: "")
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1299,7 +1300,7 @@ private fun UnitStatusCard(
                 ) {
                     StatPill("M", "${"%.1f".format(unit.moveCmLeft)}cm", TacticalCyan)
                     StatPill("T", "${unit.template.toughness}", TextPrimary)
-                    StatPill("SV", svLabel, if (unit.template.invulnSave != null) TacticalCyan else TextPrimary)
+                    StatPill("SV", svLabel, if (hasProximitySaveBonus) EmeraldBuff else if (unit.template.invulnSave != null) TacticalCyan else TextPrimary)
                     StatPill("W", "${unit.template.woundsPerModel}", TextPrimary)
                     StatPill("LD", "${unit.template.leadership}+", TextPrimary)
                     StatPill("OC", "${unit.template.objectiveControl}", TextPrimary)
@@ -1400,6 +1401,21 @@ private fun UnitStatusCard(
                             "STACK",
                             "${unit.brutalisAttackStacks}/4 (+${unit.brutalisAttackStacks}A)",
                             if (unit.brutalisAttackStacks > 0) EmeraldBuff else TextPrimary
+                        )
+                    }
+                    if (unit.template.archetype == UnitArchetype.CHAOS_SPAWN) {
+                        StatPill(
+                            "MUTATION",
+                            "${unit.chaosSpawnBuffStacks}/2 (+${unit.chaosSpawnBuffStacks}S -${unit.chaosSpawnBuffStacks}AP)",
+                            if (unit.chaosSpawnBuffStacks > 0) WarmAmber else TextPrimary
+                        )
+                    }
+                    if (unit.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN) {
+                        val isNear = TacticalRules.isEnemyWithin12Cm(unit, allUnits)
+                        StatPill(
+                            "PROXIMITY SV",
+                            if (isNear) "+1 SV (<12cm)" else "NO ENEMY (<12cm)",
+                            if (isNear) EmeraldBuff else TextMuted
                         )
                     }
                 }
@@ -1576,7 +1592,10 @@ private fun UnitStatusCard(
                     unit.effectiveMainArmorPen
                 }
                 val apLabel = if (effectiveAp == 0) "0" else "-$effectiveAp"
-                val meleeChargeGlow = (unit.meleeChargeBuffActive || unit.brutalisChargeBuffActive || unit.chaosLordGloryBuffActive) && !unit.template.isRangedMain
+                val meleeChargeGlow = (unit.meleeChargeBuffActive ||
+                    unit.brutalisChargeBuffActive ||
+                    unit.chaosLordGloryBuffActive ||
+                    (unit.template.archetype == UnitArchetype.CHAOS_SPAWN && unit.chaosSpawnBuffStacks > 0)) && !unit.template.isRangedMain
                 val atkStackGlow = (unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT && unit.brutalisAttackStacks > 0) ||
                     (unit.isChaosLord && unit.chaosLordGloryBuffActive)
                 FlowRow(
@@ -2250,6 +2269,69 @@ private fun ActionDock(
                                         softWrap = false
                                     )
                                 }
+                            } else if (selected.template.archetype == UnitArchetype.CHAOS_SPAWN) {
+                                val stackShape = remember { CutCornerShape(4.dp) }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(stackShape)
+                                        .background(if (selected.chaosSpawnBuffStacks > 0) Color(0xFF3A1424) else InputDark)
+                                        .border(
+                                            1.dp,
+                                            if (selected.chaosSpawnBuffStacks > 0) WarmAmber else ImperialGold,
+                                            stackShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("chaos_spawn_stack_badge")
+                                ) {
+                                    Text(
+                                        text = "MUTATION ${selected.chaosSpawnBuffStacks}/2",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected.chaosSpawnBuffStacks > 0) WarmAmber else TextMuted,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = "+${selected.chaosSpawnBuffStacks}S • AP-${selected.template.armorPen + selected.chaosSpawnBuffStacks}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected.chaosSpawnBuffStacks > 0) CrimsonSoft else TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            } else if (selected.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN) {
+                                val isNear = TacticalRules.isEnemyWithin12Cm(selected, allUnits)
+                                val badgeShape = remember { CutCornerShape(4.dp) }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(badgeShape)
+                                        .background(if (isNear) Color(0xFF14301E) else InputDark)
+                                        .border(
+                                            1.dp,
+                                            if (isNear) EmeraldBuff else BorderSteel,
+                                            badgeShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("traitor_guardsmen_badge")
+                                ) {
+                                    Text(
+                                        text = "FANATICAL ZEAL (AUTO)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNear) EmeraldBuff else TextMuted,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = if (isNear) "+1 SAVE ACTIVE (<12cm)" else "STANDBY: ENEMY > 12cm",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNear) EmeraldBuff else TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -2419,12 +2501,18 @@ private fun ActionDock(
             selected?.template?.auxRangedProfile?.takeIf { selected.template.hasAuxRanged }?.let { aux ->
                 val auxReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.AUX_RANGED, allUnits)
                 val isAuxOn = weaponMode == WeaponMode.AUX_RANGED
-                val auxTitle = if (aux.name.contains("Icarus", ignoreCase = true)) "Icarus" else "Gun 2"
+                val auxTitle = when {
+                    aux.name.contains("Icarus", ignoreCase = true) -> "Icarus"
+                    aux.name.contains("Melta", ignoreCase = true) -> "Meltagun"
+                    aux.name.contains("Plasma", ignoreCase = true) -> "Plasmagun"
+                    else -> "Gun 2"
+                }
                 val auxSubtitle = when {
                     isEngaged && !aux.pistol -> "IN MELEE"
                     selected.hasAdvanced && !aux.assault -> "NO ADV"
                     selected.hasCharged -> "MELEE"
                     selected.hasShot -> "SHOT"
+                    aux.melta > 0 -> "MELTA ${aux.melta}"
                     aux.antiFly in 2..6 -> "ANTI-FLY ${aux.antiFly}+"
                     aux.rapidFire > 0 -> "RF ${aux.rapidFire}"
                     else -> "SHOOT"
@@ -2551,6 +2639,8 @@ private fun ActionDock(
 
             if (selected != null &&
                 selected.template.archetype != UnitArchetype.BRUTALIS_DREADNOUGHT &&
+                selected.template.archetype != UnitArchetype.CHAOS_SPAWN &&
+                selected.template.archetype != UnitArchetype.TRAITOR_GUARDSMAN &&
                 selected.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
                 selected.template.archetype != UnitArchetype.BLADEGUARD &&
                 selected.template.archetype != UnitArchetype.MALUM_CAEDO
@@ -2676,6 +2766,7 @@ private fun ActionDock(
                         testTag = "leader_skill_button"
                     )
                 } else if (attachedPartner.template.archetype != UnitArchetype.BRUTALIS_DREADNOUGHT &&
+                    attachedPartner.template.archetype != UnitArchetype.CHAOS_SPAWN &&
                     attachedPartner.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
                     attachedPartner.template.archetype != UnitArchetype.BLADEGUARD
                 ) {

@@ -671,15 +671,23 @@ private fun SkirmishLoadoutPane(
     val accent = pal.primaryAccent
     val teamPoints = if (commander.teamIndex == 0) state.team1Points else state.team2Points
     val commanderPoints = commander.roster.sumOf { state.templates[it.templateId]?.points ?: 0 }
-    val teamHasHero = remember(state.p1Roster, state.p2Roster, state.p3Roster, state.p4Roster, state.p2Enabled, state.p4Enabled, commander.teamIndex, state.templates) {
-        val teamRosters = if (commander.teamIndex == 0) {
+    val teamRosters = remember(state.p1Roster, state.p2Roster, state.p3Roster, state.p4Roster, state.p2Enabled, state.p4Enabled, commander.teamIndex) {
+        if (commander.teamIndex == 0) {
             state.rosterForPlayer("p1") + (if (state.p2Enabled) state.rosterForPlayer("p2") else emptyList())
         } else {
             state.rosterForPlayer("p3") + (if (state.p4Enabled) state.rosterForPlayer("p4") else emptyList())
         }
+    }
+    val teamHasHero = remember(teamRosters, state.templates) {
         teamRosters.any { slot ->
             val t = state.templates[slot.templateId]
             t != null && (t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.id == "captain_titus")
+        }
+    }
+    val teamChaosSpawnCount = remember(teamRosters, state.templates) {
+        teamRosters.count { slot ->
+            val t = state.templates[slot.templateId]
+            t != null && (t.archetype == UnitArchetype.CHAOS_SPAWN || t.id == "chaos_spawn")
         }
     }
 
@@ -834,6 +842,7 @@ private fun SkirmishLoadoutPane(
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus")
+                                val isChaosSpawn = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: slot.templateId,
@@ -850,6 +859,13 @@ private fun SkirmishLoadoutPane(
                                     if (isHero) {
                                         Text(
                                             text = "MAX 1",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ImperialGold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else if (isChaosSpawn) {
+                                        Text(
+                                            text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
@@ -960,6 +976,59 @@ private fun SkirmishLoadoutPane(
                                             }
                                         }
                                     }
+                                } else if (tpl?.archetype == UnitArchetype.TRAITOR_GUARDSMAN) {
+                                     val squadChoice = tpl.traitorSquadWeapon ?: com.example.model.TraitorSquadWeaponChoice.LASGUN
+                                     val sgtChoice = tpl.traitorSergeantWeapon ?: com.example.model.TraitorSergeantWeaponChoice.CHAINSWORD
+                                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                         Text(
+                                             text = "TRAITOR WARGEAR — SQUAD + SERGEANT",
+                                             style = MaterialTheme.typography.labelSmall,
+                                             color = ImperialGold,
+                                             fontWeight = FontWeight.Bold
+                                         )
+                                         Row(
+                                             modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                             verticalAlignment = Alignment.CenterVertically
+                                         ) {
+                                             Text(text = "SQUAD:", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                             com.example.model.TraitorSquadWeaponChoice.entries.forEach { sqOpt ->
+                                                 val isSel = squadChoice == sqOpt
+                                                 val newKey = "${sqOpt.name}|$sgtChoice"
+                                                 Box(
+                                                     modifier = Modifier
+                                                         .clip(CutCornerShape(4.dp))
+                                                         .background(if (isSel) accent.copy(alpha = 0.25f) else InputDark)
+                                                         .border(1.dp, if (isSel) ImperialGold else BorderSteel, CutCornerShape(4.dp))
+                                                         .clickable { onSetSlotWeapon(slot.slotId, newKey) }
+                                                         .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                 ) {
+                                                     Text(text = if (isSel) "✓ ${sqOpt.shortLabel}" else sqOpt.shortLabel, style = MaterialTheme.typography.labelSmall, color = if (isSel) ImperialGold else TextMuted)
+                                                 }
+                                             }
+                                         }
+                                         Row(
+                                             modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                             verticalAlignment = Alignment.CenterVertically
+                                         ) {
+                                             Text(text = "SERGEANT:", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                             com.example.model.TraitorSergeantWeaponChoice.entries.forEach { sgtOpt ->
+                                                 val isSel = sgtChoice == sgtOpt
+                                                 val newKey = "$squadChoice|${sgtOpt.name}"
+                                                 Box(
+                                                     modifier = Modifier
+                                                         .clip(CutCornerShape(4.dp))
+                                                         .background(if (isSel) accent.copy(alpha = 0.25f) else InputDark)
+                                                         .border(1.dp, if (isSel) ImperialGold else BorderSteel, CutCornerShape(4.dp))
+                                                         .clickable { onSetSlotWeapon(slot.slotId, newKey) }
+                                                         .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                 ) {
+                                                     Text(text = if (isSel) "✓ ${sgtOpt.shortLabel}" else sgtOpt.shortLabel, style = MaterialTheme.typography.labelSmall, color = if (isSel) ImperialGold else TextMuted)
+                                                 }
+                                             }
+                                         }
+                                     }
                                 } else if (weaponOptions.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1070,9 +1139,12 @@ private fun SkirmishLoadoutPane(
 
                     items(catTemplates, key = { it.id }) { tpl ->
                         val isHero = tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus"
+                        val isChaosSpawn = tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn"
                         val canAfford = teamPoints + tpl.points <= state.pointLimit
                         val heroLocked = isHero && teamHasHero
-                        val canAdd = canAfford && !heroLocked
+                        val spawnLocked = isChaosSpawn && teamChaosSpawnCount >= 2
+                        val limitLocked = heroLocked || spawnLocked
+                        val canAdd = canAfford && !limitLocked
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1080,7 +1152,7 @@ private fun SkirmishLoadoutPane(
                                 .background(RowSlate)
                                 .border(
                                     1.dp,
-                                    if (isHero) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                    if (isHero || isChaosSpawn) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                     CutCornerShape(5.dp)
                                 )
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -1102,6 +1174,13 @@ private fun SkirmishLoadoutPane(
                                     if (isHero) {
                                         Text(
                                             text = "MAX 1",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ImperialGold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else if (isChaosSpawn) {
+                                        Text(
+                                            text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
@@ -1160,7 +1239,7 @@ private fun SkirmishLoadoutPane(
                                 Icon(Icons.Default.Add, contentDescription = "Add ${tpl.name}", modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(2.dp))
                                 Text(
-                                    text = if (heroLocked) "MAX" else "ADD",
+                                    text = if (limitLocked) "MAX" else "ADD",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold
                                 )

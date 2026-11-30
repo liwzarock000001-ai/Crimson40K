@@ -145,6 +145,18 @@ class TacticalEngineTest {
     }
 
     @Test
+    fun traitorGuardsmenProximitySaveBonusWorks() {
+        val traitorTpl = DefaultCatalog.defaultTemplates.first { it.id == "traitor_guardsmen" }
+        val enemyTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+        val traitor = BattleUnit("tg", traitorTpl, Faction.BLACK_LEGION, 2, 2, Facing.EAST, traitorTpl.maxTotalWounds, traitorTpl.maxTotalWounds, 15f)
+        val enemyNear = BattleUnit("en", enemyTpl, Faction.MARINES, 3, 2, Facing.WEST, enemyTpl.maxTotalWounds, enemyTpl.maxTotalWounds, 15f)
+        val enemyFar = BattleUnit("ef", enemyTpl, Faction.MARINES, 10, 10, Facing.WEST, enemyTpl.maxTotalWounds, enemyTpl.maxTotalWounds, 15f)
+
+        assertEquals(4 to false, TacticalRules.computeEffectiveSave(traitor, 0, CoverTag.OPEN, listOf(traitor, enemyNear)))
+        assertEquals(5 to false, TacticalRules.computeEffectiveSave(traitor, 0, CoverTag.OPEN, listOf(traitor, enemyFar)))
+    }
+
+    @Test
     fun tabletopTargetPreviewDistinguishesBsAndWs() {
         val map = MapGenerator.generateSectorMap(1L)
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
@@ -1225,7 +1237,7 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(22, byId.size)
+        assertEquals(24, byId.size)
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -3813,6 +3825,245 @@ class TacticalEngineTest {
         assertTrue(candidates.contains("https://gen-lang-client-0593646563-default-rtdb.europe-west1.firebasedatabase.app"))
     }
 
+    @Test
+    fun chaosSpawnCatalogRosterMeshAndSerialization() {
+        val spawnTpl = DefaultCatalog.defaultTemplates.first { it.id == "chaos_spawn" }
+        assertEquals(Faction.BLACK_LEGION, spawnTpl.faction)
+        assertEquals(UnitArchetype.CHAOS_SPAWN, spawnTpl.archetype)
+        assertEquals(50, spawnTpl.baseDiameterMm)
+        assertEquals(5, spawnTpl.feelNoPainTarget)
+        assertEquals(0, spawnTpl.skillCooldown)
+        assertEquals(5, spawnTpl.strength)
+        assertEquals(1, spawnTpl.armorPen)
+        assertTrue(DefaultCatalog.defaultBlackLegionRoster().any { it.templateId == "chaos_spawn" })
+
+        val mesh = UnitMeshSculptor3D.build(UnitArchetype.CHAOS_SPAWN)
+        assertTrue("Expected sculpted Chaos Spawn mesh vertices", mesh.vertexCount > 500)
+        assertEquals(0, mesh.data.size % 10)
+        assertTrue(mesh.data.all { it.isFinite() })
+
+        val spawnUnit = BattleUnit(
+            uid = "cs_ser",
+            template = spawnTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 4,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = spawnTpl.maxTotalWounds,
+            maxTotalWounds = spawnTpl.maxTotalWounds,
+            moveCmLeft = spawnTpl.moveCm.toFloat(),
+            chaosSpawnBuffStacks = 2,
+            chaosSpawnStackEarnedThisTurn = true
+        )
+        assertTrue(TacticalRules.hasDarkPactPassive(spawnUnit))
+
+        val templatesById = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val hostState = com.example.viewmodel.BattleUiState(
+            active = true,
+            round = 2,
+            activeFaction = Faction.BLACK_LEGION,
+            playerFaction = Faction.BLACK_LEGION,
+            enemyFaction = Faction.MARINES,
+            map = com.example.model.SectorMap(42L, MapGenerator.generateSectorMap(42L)),
+            units = listOf(spawnUnit)
+        )
+        val nativeMap = com.example.data.RtdbBattleCodec.serializeBattleToNativeMap(hostState, templatesById, includeTemplates = true)
+        val restoredState = com.example.data.RtdbBattleCodec.applyBattleMapToState(
+            battleMap = nativeMap,
+            current = com.example.viewmodel.BattleUiState(),
+            fallbackTemplates = templatesById
+        )!!
+        val restored = restoredState.units.first { it.uid == spawnUnit.uid }
+        assertEquals(2, restored.chaosSpawnBuffStacks)
+        assertTrue(restored.chaosSpawnStackEarnedThisTurn)
+        assertEquals(7, restored.effectiveMainStrength)
+        assertEquals(3, restored.effectiveMainArmorPen)
+    }
+
+    @Test
+    fun chaosSpawnDarkPactAndAutoMutationStackOnBeingAttacked() {
+        val spawnTpl = DefaultCatalog.defaultTemplates.first { it.id == "chaos_spawn" }
+        val marineTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+        val map = Array(14) { Array(16) { TerrainType.OPEN } }
+
+        val spawn = BattleUnit(
+            uid = "cs1",
+            template = spawnTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = spawnTpl.maxTotalWounds,
+            maxTotalWounds = spawnTpl.maxTotalWounds,
+            moveCmLeft = spawnTpl.moveCm.toFloat()
+        )
+        val enemy = BattleUnit(
+            uid = "m1",
+            template = marineTpl,
+            faction = Faction.MARINES,
+            x = 6,
+            y = 6,
+            facing = Facing.WEST,
+            totalWounds = 10,
+            maxTotalWounds = 10,
+            moveCmLeft = 15f
+        )
+
+        // Auto skill only — manual SKILL button mode is disabled
+        assertFalse(TacticalRules.canUseMode(spawn, WeaponMode.SKILL, listOf(spawn, enemy)))
+        assertEquals(5, spawn.effectiveMainStrength)
+        assertEquals(1, spawn.effectiveMainArmorPen)
+
+        // Dark Pacts (Lethal Hits / Sustained Hits 1) work on Chaos Spawn
+        val lethalPreview = TacticalRules.canTarget(
+            attacker = spawn,
+            defender = enemy,
+            mode = WeaponMode.MAIN,
+            map = map,
+            allUnits = listOf(spawn, enemy),
+            darkPactChoice = com.example.model.DarkPactChoice.LETHAL_HITS
+        )!!
+        assertEquals(com.example.model.DarkPactChoice.LETHAL_HITS, lethalPreview.darkPactChoice)
+
+        val sustainedOutcome = TacticalRules.resolveAttack(
+            attacker = spawn,
+            primaryTarget = enemy,
+            allUnits = listOf(spawn, enemy),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = Random(42),
+            darkPactChoice = com.example.model.DarkPactChoice.SUSTAINED_HITS_1
+        )
+        assertTrue(sustainedOutcome.logEntries.any { entry ->
+            entry.steps.any { it.phaseName == "DARK PACT" }
+        })
+
+        // Low-roll RNG so attacking Intercessors does not kill Chaos Spawn (wounds/saves mostly fail or survive)
+        val alwaysOneRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = 1
+        }
+
+        // 1. Enemy attacks Chaos Spawn -> Chaos Spawn survives and automatically gains Stack 1/2 (+1S, AP-1)
+        val firstAttackOutcome = TacticalRules.resolveAttack(
+            attacker = enemy,
+            primaryTarget = spawn,
+            allUnits = listOf(enemy, spawn),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = alwaysOneRng
+        )
+        val spawnAfterFirstHit = firstAttackOutcome.updatedTargets.first { it.uid == spawn.uid }
+        assertTrue(spawnAfterFirstHit.isAlive)
+        assertEquals(1, spawnAfterFirstHit.chaosSpawnBuffStacks)
+        assertTrue(spawnAfterFirstHit.chaosSpawnStackEarnedThisTurn)
+        assertEquals(6, spawnAfterFirstHit.effectiveMainStrength)
+        assertEquals(2, spawnAfterFirstHit.effectiveMainArmorPen)
+        val boostedPreview = TacticalRules.canTarget(
+            spawnAfterFirstHit,
+            enemy,
+            WeaponMode.MAIN,
+            map,
+            listOf(spawnAfterFirstHit, enemy)
+        )!!
+        assertEquals(6, boostedPreview.weaponStrength)
+        assertEquals(2, boostedPreview.weaponAp)
+
+        // 2. Second attack against Chaos Spawn in the SAME turn must NOT grant another stack
+        val secondAttackSameTurn = TacticalRules.resolveAttack(
+            attacker = enemy.copy(hasShot = false, hasFought = false),
+            primaryTarget = spawnAfterFirstHit,
+            allUnits = listOf(enemy, spawnAfterFirstHit),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = alwaysOneRng
+        )
+        val spawnSameTurn = secondAttackSameTurn.updatedTargets.first { it.uid == spawn.uid }
+        assertEquals(1, spawnSameTurn.chaosSpawnBuffStacks)
+
+        // 3. Next turn reset allows melee counter-attack to trigger Stack 2/2 (S7, AP-3)
+        val spawnNextTurn = spawnSameTurn.copy(chaosSpawnStackEarnedThisTurn = false)
+        val counterOutcome = TacticalRules.resolveMeleeCounterAttack(
+            counterAttacker = enemy,
+            target = spawnNextTurn,
+            map = map,
+            rng = alwaysOneRng,
+            allUnits = listOf(enemy, spawnNextTurn)
+        )!!
+        val spawnAfterSecondTurn = counterOutcome.updatedAttacker
+        assertEquals(2, spawnAfterSecondTurn.chaosSpawnBuffStacks)
+        assertTrue(spawnAfterSecondTurn.chaosSpawnStackEarnedThisTurn)
+        assertEquals(7, spawnAfterSecondTurn.effectiveMainStrength)
+        assertEquals(3, spawnAfterSecondTurn.effectiveMainArmorPen)
+
+        // 4. Third turn attack caps stacks at 2
+        val spawnTurn3 = spawnAfterSecondTurn.copy(chaosSpawnStackEarnedThisTurn = false)
+        val thirdTurnOutcome = TacticalRules.resolveAttack(
+            attacker = enemy.copy(hasShot = false, hasFought = false),
+            primaryTarget = spawnTurn3,
+            allUnits = listOf(enemy, spawnTurn3),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = alwaysOneRng
+        )
+        val spawnCapped = thirdTurnOutcome.updatedTargets.first { it.uid == spawn.uid }
+        assertEquals(2, spawnCapped.chaosSpawnBuffStacks)
+        assertEquals(7, spawnCapped.effectiveMainStrength)
+        assertEquals(3, spawnCapped.effectiveMainArmorPen)
+    }
+
+    @Test
+    fun chaosSpawnMaxTwoUnitsLimitValidation() {
+        val validTwo = com.example.viewmodel.SetupUiState(
+            playerFaction = Faction.BLACK_LEGION,
+            enemyFaction = Faction.MARINES,
+            p1Roster = listOf(
+                RosterSlot("s1", "chaos_spawn"),
+                RosterSlot("s2", "chaos_spawn")
+            ),
+            p3Roster = listOf(RosterSlot("m1", "intercessors")),
+            pointLimit = 1000
+        )
+        assertNull(validTwo.validationWarning)
+        assertTrue(validTwo.canDeploy)
+
+        val invalidThreeTeam1 = validTwo.copy(
+            p1Roster = listOf(
+                RosterSlot("s1", "chaos_spawn"),
+                RosterSlot("s2", "chaos_spawn"),
+                RosterSlot("s3", "chaos_spawn")
+            )
+        )
+        assertEquals("Team 1 can have at most 2 Chaos Spawn units.", invalidThreeTeam1.validationWarning)
+        assertFalse(invalidThreeTeam1.canDeploy)
+
+        val invalidThreeSplitP1P2 = validTwo.copy(
+            p2Enabled = true,
+            p1Roster = listOf(
+                RosterSlot("s1", "chaos_spawn"),
+                RosterSlot("s2", "chaos_spawn")
+            ),
+            p2Roster = listOf(RosterSlot("s3", "chaos_spawn"))
+        )
+        assertEquals("Team 1 can have at most 2 Chaos Spawn units.", invalidThreeSplitP1P2.validationWarning)
+        assertFalse(invalidThreeSplitP1P2.canDeploy)
+
+        val invalidThreeTeam2 = com.example.viewmodel.SetupUiState(
+            playerFaction = Faction.MARINES,
+            enemyFaction = Faction.BLACK_LEGION,
+            p1Roster = listOf(RosterSlot("m1", "intercessors")),
+            p3Roster = listOf(
+                RosterSlot("s1", "chaos_spawn"),
+                RosterSlot("s2", "chaos_spawn"),
+                RosterSlot("s3", "chaos_spawn")
+            ),
+            pointLimit = 1000
+        )
+        assertEquals("Team 2 can have at most 2 Chaos Spawn units.", invalidThreeTeam2.validationWarning)
+        assertFalse(invalidThreeTeam2.canDeploy)
+    }
+
 }
+
 
 

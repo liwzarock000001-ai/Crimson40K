@@ -66,6 +66,8 @@ object BattleStateSerializer {
                 put("brutalisChargeBuffActive", u.brutalisChargeBuffActive)
                 put("brutalisAttackStacks", u.brutalisAttackStacks)
                 put("brutalisStackEarnedThisTurn", u.brutalisStackEarnedThisTurn)
+                put("chaosSpawnBuffStacks", u.chaosSpawnBuffStacks)
+                put("chaosSpawnStackEarnedThisTurn", u.chaosSpawnStackEarnedThisTurn)
                 put("attachedLeaderUid", u.attachedLeaderUid ?: "")
                 put("bodyguardUid", u.bodyguardUid ?: "")
                 put("isHero", u.isHero)
@@ -137,6 +139,8 @@ object BattleStateSerializer {
                         brutalisChargeBuffActive = o.optBoolean("brutalisChargeBuffActive", false),
                         brutalisAttackStacks = o.optInt("brutalisAttackStacks", 0).coerceIn(0, 4),
                         brutalisStackEarnedThisTurn = o.optBoolean("brutalisStackEarnedThisTurn", false),
+                        chaosSpawnBuffStacks = o.optInt("chaosSpawnBuffStacks", 0).coerceIn(0, 2),
+                        chaosSpawnStackEarnedThisTurn = o.optBoolean("chaosSpawnStackEarnedThisTurn", false),
                         attachedLeaderUid = o.optString("attachedLeaderUid").ifBlank { null },
                         bodyguardUid = o.optString("bodyguardUid").ifBlank { null },
                         isHero = o.optBoolean("isHero", tpl.isHero),

@@ -73,6 +73,7 @@ object AiController {
                     UnitArchetype.BLADEGUARD -> false // Always-active Auto Passive
                     UnitArchetype.LEGIONARY -> false // Auto-activates when starting shooting/fighting
                     UnitArchetype.BRUTALIS_DREADNOUGHT -> false // Auto passive on charge/kill
+                    UnitArchetype.CHAOS_SPAWN -> false // Auto passive when attacked
                     UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> false // Always-active passive
                     else -> distToNearest > 2
                 }
@@ -200,7 +201,7 @@ object AiController {
     }
 
     private fun chooseAiDarkPact(unit: BattleUnit, enemy: BattleUnit, mode: WeaponMode, isMelee: Boolean): DarkPactChoice {
-        if (unit.template.archetype != UnitArchetype.LEGIONARY && unit.template.archetype != UnitArchetype.CHAOS_LORD) return DarkPactChoice.NONE
+        if (!TacticalRules.hasDarkPactPassive(unit)) return DarkPactChoice.NONE
         if (unit.totalWounds <= 3) return DarkPactChoice.NONE
         val strength = TacticalRules.weaponStrength(unit, mode, isMeleeOverride = isMelee)
         return if (enemy.template.toughness >= strength) DarkPactChoice.LETHAL_HITS else DarkPactChoice.SUSTAINED_HITS_1

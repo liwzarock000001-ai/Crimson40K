@@ -468,7 +468,7 @@ class GlesBattleRenderer(
             }
             drawVbo(arrowVbo, arrowR, arrowG, arrowB, 0.92f, unlit = true)
 
-            val count = unit.aliveModels.coerceIn(1, 5)
+            val count = unit.aliveModels.coerceIn(1, 20)
             val isDread = unit.template.archetype == UnitArchetype.DREADNOUGHT ||
                 unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT
             val shadowScale = if (isDread) 1.85f else if (count == 1) 1.08f else 0.58f
@@ -484,16 +484,19 @@ class GlesBattleRenderer(
                         !unit.template.isRangedMain &&
                         unit.template.mainWeaponName.contains("chainsword", ignoreCase = true))
                 )
-            val meshVariant = when {
-                useClaws -> "CLAWS"
-                useLegionaryChainsword -> "CHAINSWORD"
-                unit.template.archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
-                else -> ""
-            }
-            val unitVbo = getOrUploadVbo(MeshCatalog3D.getUnitMesh(unit.template.archetype, meshVariant))
 
             val hasAttachedLeader = unit.attachedLeaderUid != null
             for (mIdx in 0 until count) {
+                val isTraitorGuards = unit.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN
+                val subVariant = when {
+                    useClaws -> "CLAWS"
+                    useLegionaryChainsword -> "CHAINSWORD"
+                    isTraitorGuards && mIdx == 0 -> "SERGEANT"
+                    isTraitorGuards -> "TROOPER"
+                    unit.template.archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
+                    else -> ""
+                }
+                val unitVbo = getOrUploadVbo(MeshCatalog3D.getUnitMesh(unit.template.archetype, subVariant))
                 val ox: Float
                 val oz: Float
                 if (hasAttachedLeader) {
@@ -626,31 +629,41 @@ class GlesBattleRenderer(
         return if (unit.attachedLeaderUid != null) maxOf(baseMult, 1.48f) else baseMult
     }
 
-    private fun subOffsetX(count: Int, idx: Int): Float = when (count) {
-        1 -> 0f
-        2 -> if (idx == 0) -0.34f else 0.34f
-        3 -> if (idx == 0) 0.34f else -0.36f
-        4 -> if (idx == 0 || idx == 2) -0.36f else 0.36f
-        else -> when (idx) {
+    private fun subOffsetX(count: Int, idx: Int): Float = when {
+        count <= 1 -> 0f
+        count == 2 -> if (idx == 0) -0.34f else 0.34f
+        count == 3 -> if (idx == 0) 0.34f else -0.36f
+        count == 4 -> if (idx == 0 || idx == 2) -0.36f else 0.36f
+        count <= 6 -> when (idx % 3) {
             0 -> 0f
-            1, 3 -> -0.44f
-            else -> 0.44f
+            1 -> -0.42f
+            else -> 0.42f
+        }
+        else -> {
+            when {
+                idx < 3 -> -0.55f + idx * 0.55f
+                idx < 7 -> -0.75f + (idx - 3) * 0.5f
+                else -> -0.55f + (idx - 7) * 0.55f
+            }
         }
     }
 
-    private fun subOffsetZ(count: Int, idx: Int): Float = when (count) {
-        1 -> 0f
-        2 -> if (idx == 0) -0.28f else 0.28f
-        3 -> when (idx) {
+    private fun subOffsetZ(count: Int, idx: Int): Float = when {
+        count <= 1 -> 0f
+        count == 2 -> if (idx == 0) -0.28f else 0.28f
+        count == 3 -> when (idx) {
             0 -> 0f
             1 -> -0.38f
             else -> 0.38f
         }
-        4 -> if (idx < 2) -0.36f else 0.36f
-        else -> when (idx) {
-            0 -> 0f
-            1, 2 -> -0.44f
-            else -> 0.44f
+        count == 4 -> if (idx < 2) -0.36f else 0.36f
+        count <= 6 -> if (idx < 3) -0.38f else 0.38f
+        else -> {
+            when {
+                idx < 3 -> -0.5f
+                idx < 7 -> 0f
+                else -> 0.5f
+            }
         }
     }
 

@@ -46,6 +46,8 @@ object UnitMeshSculptor3D {
             UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> buildDeathCompanyAssaultIntercessor(m)
             UnitArchetype.LEGIONARY -> buildBlackLegionLegionary(m, useChainsword = variant == "CHAINSWORD")
             UnitArchetype.CHAOS_LORD -> buildChaosLord(m, variant)
+            UnitArchetype.CHAOS_SPAWN -> buildChaosSpawn(m)
+            UnitArchetype.TRAITOR_GUARDSMAN -> buildTraitorGuardsman(m, isSergeant = variant == "SERGEANT")
 
             UnitArchetype.TERMAGANT -> buildTermagant(m)
             UnitArchetype.HORMAGAUNT -> buildHormagaunt(m)
@@ -2668,6 +2670,374 @@ object UnitMeshSculptor3D {
         shieldSphere(0.028f * s, 0.008f * s, -0.052f * s, 0.014f * s, 0.020f * s, 0.020f * s, WAX_R, WAX_G, WAX_B)
         shieldBox(0.026f * s, -0.056f * s, -0.058f * s, 0.008f * s, 0.095f * s, 0.020f * s, PARCH_R, PARCH_G, PARCH_B)
         shieldBox(0.024f * s, -0.050f * s, -0.038f * s, 0.008f * s, 0.082f * s, 0.018f * s, PARCH_R * 0.92f, PARCH_G * 0.92f, PARCH_B * 0.92f)
+    }
+
+    private fun buildChaosSpawn(m: MeshAccumulator) {
+        val s = 1.15f
+        // Palette matched closely to the Chaos Spawn miniature photo
+        val darkR = 0.12f; val darkG = 0.14f; val darkB = 0.16f
+        val midDarkR = 0.22f; val midDarkG = 0.24f; val midDarkB = 0.27f
+        val paleR = 0.66f; val paleG = 0.63f; val paleB = 0.58f
+        val paleShadeR = 0.46f; val paleShadeG = 0.44f; val paleShadeB = 0.42f
+        val hornR = 0.78f; val hornG = 0.11f; val hornB = 0.10f
+        val hornHiR = 0.90f; val hornHiG = 0.19f; val hornHiB = 0.15f
+        val hornDkR = 0.46f; val hornDkG = 0.06f; val hornDkB = 0.06f
+        val fleshPinkR = 0.78f; val fleshPinkG = 0.42f; val fleshPinkB = 0.40f
+        val fleshTipR = 0.89f; val fleshTipG = 0.64f; val fleshTipB = 0.59f
+        val fleshDkR = 0.56f; val fleshDkG = 0.23f; val fleshDkB = 0.24f
+
+        fun addTubeChain(
+            pts: Array<FloatArray>,
+            radii: FloatArray,
+            segs: Int,
+            r0: Float, g0: Float, b0: Float,
+            r1: Float, g1: Float, b1: Float
+        ) {
+            val n = pts.size - 1
+            for (i in 0 until n) {
+                val t = (i + 0.5f) / n
+                val rr = r0 + (r1 - r0) * t
+                val gg = g0 + (g1 - g0) * t
+                val bb = b0 + (b1 - b0) * t
+                m.addOrientedCylinder(
+                    pts[i][0], pts[i][1], pts[i][2],
+                    pts[i + 1][0], pts[i + 1][1], pts[i + 1][2],
+                    radii[i], radii[i + 1],
+                    segments = segs,
+                    r = rr, g = gg, b = bb
+                )
+            }
+        }
+
+        // 1. Round Dark Textured Base + Gravel + Pale Dry Grass Tuft (50mm tabletop plinth)
+        m.addCylinder(0f, 0.002f, 0f, 0.215f * s, 0.200f * s, 0.026f, 16, 0.15f, 0.15f, 0.16f)
+        m.addCylinder(0f, 0.026f, 0f, 0.198f * s, 0.194f * s, 0.006f, 16, 0.23f, 0.23f, 0.23f)
+        // Small rocks & grit
+        m.addOrientedEllipsoid(0.08f * s, 0.032f, 0.06f * s, 0.028f * s, 0.011f, 0.024f * s, latSegs = 3, lonSegs = 6, r = 0.30f, g = 0.30f, b = 0.30f)
+        m.addOrientedEllipsoid(-0.07f * s, 0.032f, -0.08f * s, 0.030f * s, 0.012f, 0.026f * s, latSegs = 3, lonSegs = 6, r = 0.26f, g = 0.26f, b = 0.26f)
+        // Pale dry grass tuft in front-right (-Z) just inside left foot (as in photo)
+        for (blade in -2..2) {
+            val ang = blade * 0.25f
+            m.addOrientedCylinder(
+                0.085f * s, 0.030f, -0.055f * s,
+                (0.085f + blade * 0.008f) * s, 0.076f, (-0.055f + ang * 0.045f) * s,
+                0.008f * s, 0.002f * s, 5,
+                r = 0.74f, g = 0.70f, b = 0.46f
+            )
+        }
+        val by = 0.032f
+
+        // 2. Wide Braced Muscular Legs + Crimson Spikes + Crimson-Clawed Feet
+        // Right leg (+Z, viewer's left in front view)
+        val rFootX = 0.030f * s; val rFootZ = 0.155f * s
+        val rKneeX = -0.025f * s; val rKneeY = by + 0.145f * s; val rKneeZ = 0.125f * s
+        val rHipX = -0.015f * s; val rHipY = by + 0.215f * s; val rHipZ = 0.068f * s
+        m.addOrientedCylinder(rFootX, by + 0.025f * s, rFootZ, rKneeX, rKneeY, rKneeZ, 0.036f * s, 0.044f * s, 9, r = darkR, g = darkG, b = darkB)
+        m.addOrientedCylinder(rKneeX, rKneeY, rKneeZ, rHipX, rHipY, rHipZ, 0.048f * s, 0.058f * s, 9, r = midDarkR, g = midDarkG, b = midDarkB)
+        // Right splayed foot + 3 crimson claws
+        m.addOrientedEllipsoid(rFootX + 0.01f * s, by + 0.018f * s, rFootZ, 0.052f * s, 0.022f * s, 0.045f * s, phiEndDeg = 90f, latSegs = 3, lonSegs = 6, r = darkR, g = darkG, b = darkB)
+        val rToes = arrayOf(
+            floatArrayOf(0.055f, 0.020f, 0.095f, 0.030f),
+            floatArrayOf(0.045f, -0.015f, 0.088f, -0.025f),
+            floatArrayOf(0.025f, 0.042f, 0.062f, 0.072f)
+        )
+        for (toe in rToes) {
+            m.addOrientedCylinder(
+                rFootX + toe[0] * 0.45f * s, by + 0.016f * s, rFootZ + toe[1] * 0.45f * s,
+                rFootX + toe[0] * s, by + 0.012f * s, rFootZ + toe[1] * s,
+                0.012f * s, 0.008f * s, 6, r = darkR, g = darkG, b = darkB
+            )
+            m.addOrientedCylinder(
+                rFootX + toe[0] * s, by + 0.012f * s, rFootZ + toe[1] * s,
+                rFootX + toe[2] * s, by + 0.006f * s, rFootZ + toe[3] * s,
+                0.008f * s, 0.0015f * s, 5, r = hornR, g = hornG, b = hornB
+            )
+        }
+
+        // Left leg (-Z, viewer's right in front view — spiked thigh & wide clawed foot)
+        val lFootX = 0.010f * s; val lFootZ = -0.175f * s
+        val lKneeX = -0.015f * s; val lKneeY = by + 0.145f * s; val lKneeZ = -0.130f * s
+        val lHipX = -0.015f * s; val lHipY = by + 0.215f * s; val lHipZ = -0.068f * s
+        m.addOrientedCylinder(lFootX, by + 0.025f * s, lFootZ, lKneeX, lKneeY, lKneeZ, 0.038f * s, 0.046f * s, 9, r = darkR, g = darkG, b = darkB)
+        m.addOrientedCylinder(lKneeX, lKneeY, lKneeZ, lHipX, lHipY, lHipZ, 0.050f * s, 0.060f * s, 9, r = midDarkR, g = midDarkG, b = midDarkB)
+        // Row of crimson dorsal spikes along left thigh/calf (clearly visible in photo!)
+        for (spIdx in 0..3) {
+            val t = spIdx / 3f
+            val sx = lKneeX + (lHipX - lKneeX) * t + 0.032f * s
+            val sy = lKneeY + (lHipY - lKneeY) * t + 0.012f * s
+            val sz = lKneeZ + (lHipZ - lKneeZ) * t - 0.018f * s
+            m.addOrientedCylinder(
+                sx, sy, sz,
+                sx + 0.026f * s, sy + 0.022f * s, sz - 0.028f * s,
+                0.012f * s, 0.002f * s, 6, r = hornHiR, g = hornHiG, b = hornHiB
+            )
+        }
+        // Left splayed foot + 4 crimson claws
+        m.addOrientedEllipsoid(lFootX + 0.008f * s, by + 0.018f * s, lFootZ, 0.056f * s, 0.024f * s, 0.050f * s, phiEndDeg = 90f, latSegs = 3, lonSegs = 6, r = darkR, g = darkG, b = darkB)
+        val lToes = arrayOf(
+            floatArrayOf(0.058f, 0.018f, 0.105f, 0.032f),
+            floatArrayOf(0.050f, -0.016f, 0.095f, -0.030f),
+            floatArrayOf(0.020f, -0.045f, 0.055f, -0.085f),
+            floatArrayOf(0.025f, 0.040f, 0.062f, 0.065f)
+        )
+        for (toe in lToes) {
+            m.addOrientedCylinder(
+                lFootX + toe[0] * 0.45f * s, by + 0.016f * s, lFootZ + toe[1] * 0.45f * s,
+                lFootX + toe[0] * s, by + 0.012f * s, lFootZ + toe[1] * s,
+                0.013f * s, 0.008f * s, 6, r = darkR, g = darkG, b = darkB
+            )
+            m.addOrientedCylinder(
+                lFootX + toe[0] * s, by + 0.012f * s, lFootZ + toe[1] * s,
+                lFootX + toe[2] * s, by + 0.006f * s, lFootZ + toe[3] * s,
+                0.008f * s, 0.0015f * s, 5, r = hornHiR, g = hornHiG, b = hornHiB
+            )
+        }
+
+        // 3. Hunched Muscular Beast Torso (Dark Back + Pale Grey-Flesh Chest & Rib Ridges)
+        // Pelvis & Lower Abdomen
+        m.addOrientedEllipsoid(-0.020f * s, by + 0.215f * s, 0f, 0.082f * s, 0.068f * s, 0.088f * s, latSegs = 4, lonSegs = 8, r = darkR, g = darkG, b = darkB)
+        // Broad Hunched Upper Back & Shoulder Hump (dark charcoal)
+        m.addOrientedEllipsoid(-0.025f * s, by + 0.315f * s, 0f, 0.128f * s, 0.118f * s, 0.132f * s, rotZDeg = -22f, latSegs = 5, lonSegs = 10, r = midDarkR, g = midDarkG, b = midDarkB)
+        m.addOrientedEllipsoid(-0.065f * s, by + 0.355f * s, 0f, 0.095f * s, 0.085f * s, 0.105f * s, latSegs = 4, lonSegs = 8, r = darkR, g = darkG, b = darkB)
+        // Pale Ash-Grey Chest, Collar Muscle Folds, and Ribcage Ridges
+        m.addOrientedEllipsoid(0.052f * s, by + 0.285f * s, 0f, 0.088f * s, 0.092f * s, 0.102f * s, rotZDeg = -15f, latSegs = 5, lonSegs = 10, r = paleR, g = paleG, b = paleB)
+        m.addOrientedEllipsoid(0.040f * s, by + 0.365f * s, 0f, 0.072f * s, 0.048f * s, 0.086f * s, rotZDeg = 12f, latSegs = 4, lonSegs = 8, r = paleR, g = paleG, b = paleB)
+        for (rib in -1..2) {
+            val ry = by + (0.245f + rib * 0.026f) * s
+            m.addOrientedCylinder(
+                0.040f * s, ry, -0.072f * s,
+                0.102f * s, ry + 0.012f * s, 0f,
+                0.014f * s, 0.016f * s, 6, r = paleShadeR, g = paleShadeG, b = paleShadeB
+            )
+            m.addOrientedCylinder(
+                0.040f * s, ry, 0.072f * s,
+                0.102f * s, ry + 0.012f * s, 0f,
+                0.014f * s, 0.016f * s, 6, r = paleShadeR, g = paleShadeG, b = paleShadeB
+            )
+        }
+
+        // 4. Low Forward-Hunched Skull Head & Giant Curved Segmented Crimson Horns
+        val hx = 0.125f * s
+        val hy = by + 0.248f * s
+        val hz = 0.025f * s
+        // Thick muscular neck hunched forward
+        m.addOrientedCylinder(0.045f * s, by + 0.305f * s, 0.010f * s, hx - 0.015f * s, hy + 0.015f * s, hz, 0.056f * s, 0.046f * s, 8, r = paleShadeR, g = paleShadeG, b = paleShadeB)
+        // Pale Skull Cranium & Cheekbones
+        m.addOrientedEllipsoid(hx, hy + 0.010f * s, hz, 0.056f * s, 0.054f * s, 0.048f * s, rotYDeg = -14f, rotZDeg = -18f, latSegs = 5, lonSegs = 8, r = paleR, g = paleG, b = paleB)
+        // Dark Sunken Eye Sockets
+        m.addOrientedEllipsoid(hx + 0.042f * s, hy + 0.018f * s, hz - 0.020f * s, 0.014f * s, 0.013f * s, 0.013f * s, latSegs = 3, lonSegs = 6, r = darkR, g = darkG, b = darkB)
+        m.addOrientedEllipsoid(hx + 0.042f * s, hy + 0.018f * s, hz + 0.020f * s, 0.014f * s, 0.013f * s, 0.013f * s, latSegs = 3, lonSegs = 6, r = darkR, g = darkG, b = darkB)
+        // Snarling Jaw & Teeth
+        m.addOrientedBox(hx + 0.036f * s, hy - 0.026f * s, hz, 0.038f * s, 0.026f * s, 0.036f * s, rotYDeg = -14f, rotZDeg = -22f, r = paleShadeR, g = paleShadeG, b = paleShadeB)
+        for (toothZ in floatArrayOf(-0.012f, 0f, 0.012f)) {
+            m.addOrientedBox(hx + 0.054f * s, hy - 0.022f * s, hz + toothZ * s, 0.008f * s, 0.016f * s, 0.007f * s, r = 0.88f, g = 0.85f, b = 0.78f)
+        }
+
+        // Giant Sweeping Twin Crimson Horns (arching UP from temples, WIDE outward, then FORWARD & DOWN curving inward under the jaw!)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val hornPts = arrayOf(
+                floatArrayOf(hx + 0.005f * s, hy + 0.042f * s, hz + side * 0.028f * s),
+                floatArrayOf(hx + 0.015f * s, hy + 0.095f * s, hz + side * 0.068f * s),
+                floatArrayOf(hx + 0.038f * s, hy + 0.118f * s, hz + side * 0.118f * s),
+                floatArrayOf(hx + 0.065f * s, hy + 0.095f * s, hz + side * 0.155f * s),
+                floatArrayOf(hx + 0.078f * s, hy + 0.040f * s, hz + side * 0.165f * s),
+                floatArrayOf(hx + 0.074f * s, hy - 0.022f * s, hz + side * 0.145f * s),
+                floatArrayOf(hx + 0.062f * s, hy - 0.070f * s, hz + side * 0.105f * s),
+                floatArrayOf(hx + 0.048f * s, hy - 0.095f * s, hz + side * 0.052f * s),
+                floatArrayOf(hx + 0.035f * s, hy - 0.092f * s, hz + side * 0.012f * s)
+            )
+            val hornRadii = floatArrayOf(
+                0.028f * s, 0.026f * s, 0.024f * s, 0.022f * s, 0.019f * s, 0.016f * s, 0.012f * s, 0.007f * s, 0.002f * s
+            )
+            addTubeChain(hornPts, hornRadii, 8, hornDkR, hornDkG, hornDkB, hornHiR, hornHiG, hornHiB)
+            // Segmented dark ridge rings near horn base (visible on upper brow in photo)
+            for (rIdx in 1..3) {
+                val p = hornPts[rIdx]
+                m.addOrientedEllipsoid(p[0], p[1], p[2], 0.028f * s, 0.028f * s, 0.028f * s, latSegs = 3, lonSegs = 6, r = hornDkR, g = hornDkG, b = hornDkB)
+            }
+        }
+        // Lower Curved Crimson Fang-Horns below jaw (prominent left fang curving down-inward + smaller right fang)
+        addTubeChain(
+            arrayOf(
+                floatArrayOf(hx + 0.022f * s, hy - 0.028f * s, hz + 0.032f * s),
+                floatArrayOf(hx + 0.042f * s, hy - 0.068f * s, hz + 0.055f * s),
+                floatArrayOf(hx + 0.048f * s, hy - 0.108f * s, hz + 0.048f * s),
+                floatArrayOf(hx + 0.040f * s, hy - 0.132f * s, hz + 0.025f * s)
+            ),
+            floatArrayOf(0.016f * s, 0.013f * s, 0.008f * s, 0.002f * s),
+            7, hornDkR, hornDkG, hornDkB, hornHiR, hornHiG, hornHiB
+        )
+        addTubeChain(
+            arrayOf(
+                floatArrayOf(hx + 0.020f * s, hy - 0.026f * s, hz - 0.028f * s),
+                floatArrayOf(hx + 0.038f * s, hy - 0.062f * s, hz - 0.045f * s),
+                floatArrayOf(hx + 0.042f * s, hy - 0.092f * s, hz - 0.034f * s)
+            ),
+            floatArrayOf(0.013f * s, 0.009f * s, 0.002f * s),
+            6, hornDkR, hornDkG, hornDkB, hornHiR, hornHiG, hornHiB
+        )
+
+        // 5. Asymmetrical Long Clawed Arms
+        // Left Arm (-Z, viewer's right — massive arched upper arm + long outstretched forearm + 4 splayed crimson claws)
+        val lShX = 0.005f * s; val lShY = by + 0.345f * s; val lShZ = -0.105f * s
+        val lElX = -0.025f * s; val lElY = by + 0.375f * s; val lElZ = -0.225f * s
+        val lHdX = 0.035f * s; val lHdY = by + 0.195f * s; val lHdZ = -0.335f * s
+        m.addOrientedEllipsoid(lShX, lShY, lShZ - 0.015f * s, 0.060f * s, 0.056f * s, 0.056f * s, latSegs = 4, lonSegs = 8, r = paleShadeR, g = paleShadeG, b = paleShadeB)
+        m.addOrientedCylinder(lShX, lShY, lShZ, lElX, lElY, lElZ, 0.044f * s, 0.034f * s, 8, r = midDarkR, g = midDarkG, b = midDarkB)
+        m.addOrientedCylinder(lElX, lElY, lElZ, lHdX, lHdY, lHdZ, 0.032f * s, 0.026f * s, 8, r = darkR, g = darkG, b = darkB)
+        // Left monstrous palm + 4 splayed clawed fingers
+        m.addOrientedEllipsoid(lHdX + 0.01f * s, lHdY - 0.008f * s, lHdZ - 0.01f * s, 0.028f * s, 0.022f * s, 0.030f * s, latSegs = 3, lonSegs = 6, r = darkR, g = darkG, b = darkB)
+        val lClaws = arrayOf(
+            floatArrayOf(0.032f, 0.015f, -0.012f, 0.062f, 0.022f, -0.030f),
+            floatArrayOf(0.025f, -0.005f, -0.038f, 0.052f, -0.014f, -0.085f),
+            floatArrayOf(0.005f, -0.024f, -0.040f, 0.022f, -0.048f, -0.086f),
+            floatArrayOf(-0.014f, -0.036f, -0.022f, -0.012f, -0.068f, -0.055f)
+        )
+        for (cl in lClaws) {
+            m.addOrientedCylinder(
+                lHdX, lHdY, lHdZ,
+                lHdX + cl[0] * s, lHdY + cl[1] * s, lHdZ + cl[2] * s,
+                0.011f * s, 0.007f * s, 5, r = midDarkR, g = midDarkG, b = midDarkB
+            )
+            m.addOrientedCylinder(
+                lHdX + cl[0] * s, lHdY + cl[1] * s, lHdZ + cl[2] * s,
+                lHdX + cl[3] * s, lHdY + cl[4] * s, lHdZ + cl[5] * s,
+                0.007f * s, 0.0015f * s, 5, r = hornHiR, g = hornHiG, b = hornHiB
+            )
+        }
+
+        // Right Arm (+Z, viewer's left — hunched forward reaching down with splayed crimson claws)
+        val rShX = 0.010f * s; val rShY = by + 0.320f * s; val rShZ = 0.105f * s
+        val rElX = -0.030f * s; val rElY = by + 0.255f * s; val rElZ = 0.195f * s
+        val rHdX = 0.095f * s; val rHdY = by + 0.115f * s; val rHdZ = 0.235f * s
+        m.addOrientedEllipsoid(rShX, rShY, rShZ + 0.010f * s, 0.056f * s, 0.052f * s, 0.052f * s, latSegs = 4, lonSegs = 8, r = midDarkR, g = midDarkG, b = midDarkB)
+        m.addOrientedCylinder(rShX, rShY, rShZ, rElX, rElY, rElZ, 0.042f * s, 0.032f * s, 8, r = darkR, g = darkG, b = darkB)
+        m.addOrientedCylinder(rElX, rElY, rElZ, rHdX, rHdY, rHdZ, 0.030f * s, 0.024f * s, 8, r = darkR, g = darkG, b = darkB)
+        m.addOrientedEllipsoid(rHdX + 0.01f * s, rHdY - 0.008f * s, rHdZ, 0.025f * s, 0.020f * s, 0.026f * s, latSegs = 3, lonSegs = 6, r = darkR, g = darkG, b = darkB)
+        val rClaws = arrayOf(
+            floatArrayOf(0.032f, -0.012f, -0.015f, 0.060f, -0.034f, -0.024f),
+            floatArrayOf(0.028f, -0.022f, 0.008f, 0.052f, -0.052f, 0.016f),
+            floatArrayOf(0.012f, -0.026f, 0.026f, 0.025f, -0.056f, 0.048f),
+            floatArrayOf(-0.008f, -0.016f, 0.030f, -0.016f, -0.042f, 0.055f)
+        )
+        for (cl in rClaws) {
+            m.addOrientedCylinder(
+                rHdX, rHdY, rHdZ,
+                rHdX + cl[0] * s, rHdY + cl[1] * s, rHdZ + cl[2] * s,
+                0.010f * s, 0.007f * s, 5, r = midDarkR, g = midDarkG, b = midDarkB
+            )
+            m.addOrientedCylinder(
+                rHdX + cl[0] * s, rHdY + cl[1] * s, rHdZ + cl[2] * s,
+                rHdX + cl[3] * s, rHdY + cl[4] * s, rHdZ + cl[5] * s,
+                0.007f * s, 0.0015f * s, 5, r = hornHiR, g = hornHiG, b = hornHiB
+            )
+        }
+
+        // 6. Mutated Fleshy Salmon-Pink Tentacles with Spikes (Dorsal Back Crown + Curling Chest/Belly Tentacle)
+        // Dorsal Tentacle 1 (tallest left-upward writhing feeler, viewer's left-center)
+        val t1 = arrayOf(
+            floatArrayOf(-0.020f * s, by + 0.365f * s, 0.035f * s),
+            floatArrayOf(-0.045f * s, by + 0.435f * s, 0.095f * s),
+            floatArrayOf(-0.015f * s, by + 0.495f * s, 0.115f * s),
+            floatArrayOf(0.015f * s, by + 0.555f * s, 0.065f * s),
+            floatArrayOf(0.035f * s, by + 0.605f * s, 0.075f * s)
+        )
+        addTubeChain(t1, floatArrayOf(0.024f * s, 0.019f * s, 0.015f * s, 0.012f * s, 0.008f * s), 7, fleshDkR, fleshDkG, fleshDkB, fleshTipR, fleshTipG, fleshTipB)
+        // Tiny spikes on dorsal tentacle 1 tip
+        m.addOrientedCylinder(0.035f * s, by + 0.600f * s, 0.075f * s, 0.045f * s, by + 0.625f * s, 0.095f * s, 0.006f * s, 0.001f * s, 5, r = fleshTipR, g = fleshTipG, b = fleshTipB)
+
+        // Dorsal Tentacle 2 (central tall spiky spire)
+        val t2 = arrayOf(
+            floatArrayOf(-0.040f * s, by + 0.365f * s, -0.010f * s),
+            floatArrayOf(-0.065f * s, by + 0.445f * s, -0.035f * s),
+            floatArrayOf(-0.045f * s, by + 0.525f * s, -0.015f * s),
+            floatArrayOf(-0.025f * s, by + 0.595f * s, -0.040f * s)
+        )
+        addTubeChain(t2, floatArrayOf(0.022f * s, 0.018f * s, 0.014f * s, 0.009f * s), 7, fleshDkR, fleshDkG, fleshDkB, fleshTipR, fleshTipG, fleshTipB)
+        m.addOrientedCylinder(-0.025f * s, by + 0.590f * s, -0.040f * s, -0.015f * s, by + 0.620f * s, -0.060f * s, 0.006f * s, 0.001f * s, 5, r = fleshTipR, g = fleshTipG, b = fleshTipB)
+
+        // Dorsal Tentacle 3 (arching outward-right toward -Z shoulder)
+        val t3 = arrayOf(
+            floatArrayOf(-0.035f * s, by + 0.345f * s, -0.045f * s),
+            floatArrayOf(-0.065f * s, by + 0.415f * s, -0.105f * s),
+            floatArrayOf(-0.045f * s, by + 0.485f * s, -0.145f * s),
+            floatArrayOf(-0.015f * s, by + 0.525f * s, -0.125f * s)
+        )
+        addTubeChain(t3, floatArrayOf(0.022f * s, 0.018f * s, 0.015f * s, 0.010f * s), 7, fleshPinkR, fleshPinkG, fleshPinkB, fleshTipR, fleshTipG, fleshTipB)
+        m.addOrientedCylinder(-0.015f * s, by + 0.520f * s, -0.125f * s, 0.005f * s, by + 0.545f * s, -0.142f * s, 0.007f * s, 0.0015f * s, 5, r = fleshTipR, g = fleshTipG, b = fleshTipB)
+
+        // Secondary dark-flesh coiled tendril curling around -Z upper arm/back (seen behind chest in photo)
+        val tBack = arrayOf(
+            floatArrayOf(-0.045f * s, by + 0.295f * s, -0.060f * s),
+            floatArrayOf(-0.010f * s, by + 0.285f * s, -0.145f * s),
+            floatArrayOf(0.035f * s, by + 0.315f * s, -0.125f * s),
+            floatArrayOf(0.025f * s, by + 0.365f * s, -0.085f * s)
+        )
+        addTubeChain(tBack, floatArrayOf(0.024f * s, 0.020f * s, 0.016f * s, 0.012f * s), 7, darkR, darkG, darkB, fleshDkR, fleshDkG, fleshDkB)
+
+        // Prominent Thick Curling Belly/Chest Tentacle with Spikes (sweeping low in front & curling right toward -Z!)
+        val bellyTentacle = arrayOf(
+            floatArrayOf(0.045f * s, by + 0.215f * s, 0.030f * s),
+            floatArrayOf(0.075f * s, by + 0.145f * s, 0.070f * s),
+            floatArrayOf(0.095f * s, by + 0.098f * s, 0.030f * s),
+            floatArrayOf(0.105f * s, by + 0.108f * s, -0.035f * s),
+            floatArrayOf(0.098f * s, by + 0.155f * s, -0.095f * s),
+            floatArrayOf(0.072f * s, by + 0.195f * s, -0.115f * s)
+        )
+        addTubeChain(
+            bellyTentacle,
+            floatArrayOf(0.028f * s, 0.025f * s, 0.023f * s, 0.024f * s, 0.026f * s, 0.016f * s),
+            8,
+            fleshPinkR, fleshPinkG, fleshPinkB,
+            fleshTipR, fleshTipG, fleshTipB
+        )
+        // Spikes bursting from the bulbous curling end of the chest tentacle (exact match to photo!)
+        val spikeOrigins = arrayOf(
+            floatArrayOf(0.098f * s, by + 0.165f * s, -0.098f * s, 0.130f * s, by + 0.195f * s, -0.135f * s),
+            floatArrayOf(0.088f * s, by + 0.185f * s, -0.105f * s, 0.095f * s, by + 0.232f * s, -0.118f * s),
+            floatArrayOf(0.075f * s, by + 0.192f * s, -0.112f * s, 0.062f * s, by + 0.212f * s, -0.160f * s),
+            floatArrayOf(0.105f * s, by + 0.125f * s, -0.055f * s, 0.142f * s, by + 0.110f * s, -0.075f * s)
+        )
+        for (sp in spikeOrigins) {
+            m.addOrientedCylinder(sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], 0.011f * s, 0.002f * s, 6, r = fleshTipR, g = fleshTipG, b = fleshTipB)
+        }
+    }
+
+    private fun buildTraitorGuardsman(m: MeshAccumulator, isSergeant: Boolean) {
+        val s = 1.0f
+        val coatR = 0.72f; val coatG = 0.66f; val coatB = 0.52f
+        val pantR = 0.44f; val pantG = 0.46f; val pantB = 0.48f
+        val armorR = 0.32f; val armorG = 0.36f; val armorB = 0.30f
+        val helmR = 0.35f; val helmG = 0.40f; val helmB = 0.32f
+        val leatherR = 0.42f; val leatherG = 0.26f; val leatherB = 0.16f
+        val boneR = 0.88f; val boneG = 0.84f; val boneB = 0.72f
+
+        m.addCylinder(0f, 0.002f, 0f, 0.160f, 0.152f, 0.024f, 16, 0.44f, 0.38f, 0.26f)
+        m.addCylinder(0f, 0.024f, 0f, 0.152f, 0.148f, 0.005f, 16, 0.30f, 0.26f, 0.18f)
+        val by = 0.029f
+
+        for (side in floatArrayOf(-1f, 1f)) {
+            val footX = if (side < 0f) 0.015f * s else 0.025f * s
+            val footZ = side * 0.075f * s
+            m.addOrientedBox(footX + 0.012f * s, by + 0.012f * s, footZ, 0.090f * s, 0.024f * s, 0.055f * s, r = 0.18f, g = 0.18f, b = 0.20f)
+            m.addOrientedCylinder(footX, by + 0.030f * s, footZ, footX, by + 0.160f * s, footZ, 0.038f * s, 0.032f * s, 8, r = pantR, g = pantG, b = pantB)
+        }
+
+        m.addOrientedBox(0f, by + 0.280f * s, 0f, 0.080f * s, 0.120f * s, 0.095f * s, r = coatR, g = coatG, b = coatB)
+        m.addOrientedBox(0.005f * s, by + 0.290f * s, 0f, 0.086f * s, 0.090f * s, 0.102f * s, r = armorR, g = armorG, b = armorB)
+
+        val helmY = by + 0.460f * s
+        m.addOrientedEllipsoid(0.010f * s, helmY, 0f, 0.055f * s, 0.058f * s, 0.050f * s, latSegs = 5, lonSegs = 8, r = helmR, g = helmG, b = helmB)
+
+        if (isSergeant) {
+            m.addOrientedEllipsoid(0.015f * s, helmY + 0.065f * s, -0.025f * s, 0.018f * s, 0.022f * s, 0.016f * s, latSegs = 4, lonSegs = 8, r = boneR, g = boneG, b = boneB)
+            m.addOrientedCylinder(0.015f * s, helmY + 0.058f * s, -0.025f * s, 0.015f * s, helmY + 0.105f * s, -0.025f * s, 0.005f * s, 0.002f * s, 6, r = 0.7f, g = 0.7f, b = 0.7f)
+            m.addOrientedEllipsoid(0.015f * s, helmY + 0.075f * s, 0.025f * s, 0.016f * s, 0.020f * s, 0.015f * s, latSegs = 4, lonSegs = 8, r = boneR, g = boneG, b = boneB)
+            m.addOrientedBox(0.040f * s, by + 0.280f * s, 0.110f * s, 0.022f * s, 0.220f * s, 0.018f * s, rotZDeg = -15f, r = 0.75f, g = 0.78f, b = 0.82f)
+            m.addOrientedBox(0.042f * s, by + 0.170f * s, 0.100f * s, 0.014f * s, 0.180f * s, 0.008f * s, rotZDeg = -15f, r = 0.85f, g = 0.12f, b = 0.12f)
+        } else {
+            m.addOrientedBox(0.035f * s, by + 0.300f * s, 0.065f * s, 0.028f * s, 0.160f * s, 0.025f * s, rotXDeg = 45f, r = leatherR, g = leatherG, b = leatherB)
+        }
     }
 
     private fun baseYOr(v: Float): Float = v
