@@ -49,12 +49,20 @@ import com.google.firebase.database.database
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.random.Random
@@ -990,42 +998,217 @@ object RtdbBattleCodec {
     }
 }
 
-class OnlineCoopRepository(
-    private val rtdb: FirebaseDatabase,
+object RtdbEndpointResolver {
+    enum class ProbeStatus { ALIVE, NOT_FOUND, NETWORK_ERROR }
+
+    fun normalizeRtdbUrl(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        return if (trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+    }
+
+    fun isCompleteRtdbUrl(raw: String): Boolean {
+        val normalized = normalizeRtdbUrl(raw)
+        if (!normalized.startsWith("https://", ignoreCase = true)) return false
+        val host = normalized.removePrefix("https://")
+            .substringBefore('/')
+            .substringBefore(':')
+            .lowercase()
+        if (host.isBlank()) return false
+        val labels = host.split('.').filter { it.isNotBlank() }
+        return when {
+            host == "firebasedatabase.app" || host == "firebaseio.com" -> false
+            host.endsWith(".firebasedatabase.app") -> labels.size >= 4
+            host.endsWith(".firebaseio.com") -> labels.size >= 3
+            else -> labels.size >= 3
+        }
+    }
+
+    fun defaultRegionCandidates(projectId: String): List<String> {
+        val cleanId = projectId.trim()
+        if (cleanId.isBlank()) return emptyList()
+        return listOf(
+            "https://$cleanId-default-rtdb.asia-southeast1.firebasedatabase.app",
+            "https://$cleanId-default-rtdb.firebaseio.com",
+            "https://$cleanId-default-rtdb.europe-west1.firebasedatabase.app",
+            "https://$cleanId.firebaseio.com"
+        )
+    }
+
+    suspend fun probeEndpoint(baseUrl: String): ProbeStatus = withContext(Dispatchers.IO) {
+        val clean = normalizeRtdbUrl(baseUrl)
+        if (!isCompleteRtdbUrl(clean)) return@withContext ProbeStatus.NOT_FOUND
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("$clean/.json?shallow=true").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4000
+                readTimeout = 4000
+                instanceFollowRedirects = false
+            }
+            when (conn.responseCode) {
+                200, 401, 403 -> ProbeStatus.ALIVE
+                404, 410, 423 -> ProbeStatus.NOT_FOUND
+                else -> ProbeStatus.NETWORK_ERROR
+            }
+        } catch (_: Exception) {
+            ProbeStatus.NETWORK_ERROR
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+}
+
+class OnlineCoopRepository private constructor(
+    private val appContext: Context?,
+    injectedRtdb: FirebaseDatabase?,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    constructor(context: Context) : this(resolveRealtimeDatabase(context))
+    constructor(context: Context) : this(context.applicationContext, null, Firebase.auth)
+    constructor(rtdb: FirebaseDatabase, auth: FirebaseAuth = Firebase.auth) : this(null, rtdb, auth)
 
     companion object {
         private const val TAG = "OnlineCoopRepo"
         private const val ROOT_ROOMS = "rooms"
         private const val ROOT_USER_ROOMS = "userRooms"
+        private const val PREFS_RTDB_DISCOVERY = "rtdb_discovery_cache"
 
         fun resolveRealtimeDatabase(context: Context): FirebaseDatabase {
             val appCtx = context.applicationContext
             val configuredUrl = runCatching {
                 appCtx.getString(R.string.firebase_rtdb_url).trim()
             }.getOrDefault("")
-            if (configuredUrl.isNotBlank()) {
-                return FirebaseDatabase.getInstance(configuredUrl)
+            if (RtdbEndpointResolver.isCompleteRtdbUrl(configuredUrl)) {
+                return FirebaseDatabase.getInstance(RtdbEndpointResolver.normalizeRtdbUrl(configuredUrl))
             }
             val options = runCatching { FirebaseApp.getInstance().options }.getOrNull()
             val optionUrl = options?.databaseUrl?.trim().orEmpty()
-            if (optionUrl.isNotBlank()) {
-                return FirebaseDatabase.getInstance(optionUrl)
+            if (RtdbEndpointResolver.isCompleteRtdbUrl(optionUrl)) {
+                return FirebaseDatabase.getInstance(RtdbEndpointResolver.normalizeRtdbUrl(optionUrl))
             }
             val projectId = options?.projectId?.trim().orEmpty()
             if (projectId.isNotBlank()) {
-                return FirebaseDatabase.getInstance("https://$projectId-default-rtdb.firebaseio.com")
+                val cachedUrl = appCtx.getSharedPreferences(PREFS_RTDB_DISCOVERY, Context.MODE_PRIVATE)
+                    .getString("url_$projectId", null)
+                    .orEmpty()
+                if (RtdbEndpointResolver.isCompleteRtdbUrl(cachedUrl)) {
+                    return FirebaseDatabase.getInstance(cachedUrl)
+                }
+                return FirebaseDatabase.getInstance("https://$projectId-default-rtdb.asia-southeast1.firebasedatabase.app")
             }
             return Firebase.database
         }
     }
 
-    private val roomsRoot: DatabaseReference get() = rtdb.getReference(ROOT_ROOMS)
-    private val userRoomsRoot: DatabaseReference get() = rtdb.getReference(ROOT_USER_ROOMS)
-    private fun roomRef(roomCode: String): DatabaseReference = roomsRoot.child(roomCode)
-    private fun userRoomRef(uid: String, roomCode: String): DatabaseReference = userRoomsRoot.child(uid).child(roomCode)
+    private val resolveMutex = Mutex()
+    @Volatile
+    private var resolvedDb: FirebaseDatabase? = injectedRtdb
+
+    private suspend fun ensureDatabase(): FirebaseDatabase {
+        resolvedDb?.let { return it }
+        return resolveMutex.withLock {
+            resolvedDb?.let { return@withLock it }
+            val ctx = appContext ?: return@withLock Firebase.database.also { resolvedDb = it }
+            val configuredRaw = runCatching { ctx.getString(R.string.firebase_rtdb_url).trim() }.getOrDefault("")
+            val options = runCatching { FirebaseApp.getInstance().options }.getOrNull()
+            val optionRaw = options?.databaseUrl?.trim().orEmpty()
+            val projectId = options?.projectId?.trim().orEmpty()
+            val prefs = ctx.getSharedPreferences(PREFS_RTDB_DISCOVERY, Context.MODE_PRIVATE)
+
+            val explicitUrl = when {
+                RtdbEndpointResolver.isCompleteRtdbUrl(configuredRaw) -> RtdbEndpointResolver.normalizeRtdbUrl(configuredRaw)
+                RtdbEndpointResolver.isCompleteRtdbUrl(optionRaw) -> RtdbEndpointResolver.normalizeRtdbUrl(optionRaw)
+                else -> ""
+            }
+            if (explicitUrl.isNotBlank()) {
+                when (RtdbEndpointResolver.probeEndpoint(explicitUrl)) {
+                    RtdbEndpointResolver.ProbeStatus.ALIVE,
+                    RtdbEndpointResolver.ProbeStatus.NETWORK_ERROR -> {
+                        val db = FirebaseDatabase.getInstance(explicitUrl)
+                        resolvedDb = db
+                        return@withLock db
+                    }
+                    RtdbEndpointResolver.ProbeStatus.NOT_FOUND -> {
+                        throw IllegalStateException(
+                            "ไม่พบ Firebase Realtime Database ที่ $explicitUrl (404) กรุณาตรวจสอบ URL เต็มใน Firebase Console"
+                        )
+                    }
+                }
+            }
+
+            // Check cached discovered URL first
+            if (projectId.isNotBlank()) {
+                val cachedUrl = prefs.getString("url_$projectId", null).orEmpty()
+                if (RtdbEndpointResolver.isCompleteRtdbUrl(cachedUrl)) {
+                    when (RtdbEndpointResolver.probeEndpoint(cachedUrl)) {
+                        RtdbEndpointResolver.ProbeStatus.ALIVE,
+                        RtdbEndpointResolver.ProbeStatus.NETWORK_ERROR -> {
+                            val db = FirebaseDatabase.getInstance(cachedUrl)
+                            resolvedDb = db
+                            return@withLock db
+                        }
+                        RtdbEndpointResolver.ProbeStatus.NOT_FOUND -> {
+                            prefs.edit().remove("url_$projectId").apply()
+                        }
+                    }
+                }
+            }
+
+            val candidates = RtdbEndpointResolver.defaultRegionCandidates(projectId)
+            if (candidates.isEmpty()) {
+                val db = Firebase.database
+                resolvedDb = db
+                return@withLock db
+            }
+
+            val probes = coroutineScope {
+                candidates.map { url ->
+                    async(Dispatchers.IO) { url to RtdbEndpointResolver.probeEndpoint(url) }
+                }.awaitAll()
+            }
+            val liveUrl = probes.firstOrNull { it.second == RtdbEndpointResolver.ProbeStatus.ALIVE }?.first
+            if (liveUrl != null) {
+                prefs.edit().putString("url_$projectId", liveUrl).apply()
+                Log.i(TAG, "Auto-discovered live RTDB endpoint: $liveUrl")
+                val db = FirebaseDatabase.getInstance(liveUrl)
+                resolvedDb = db
+                return@withLock db
+            }
+
+            val anyNetworkError = probes.any { it.second == RtdbEndpointResolver.ProbeStatus.NETWORK_ERROR }
+            if (anyNetworkError) {
+                throw IllegalStateException(
+                    "ไม่สามารถเชื่อมต่อ Firebase Realtime Database ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง"
+                )
+            }
+
+            val bareHint = if (configuredRaw.isNotBlank() && !RtdbEndpointResolver.isCompleteRtdbUrl(configuredRaw)) {
+                "ค่า firebase_rtdb_url ($configuredRaw) ไม่มีชื่อฐานข้อมูลและโซนนำหน้า "
+            } else {
+                ""
+            }
+            throw IllegalStateException(
+                "${bareHint}ไม่พบ Realtime Database ในโปรเจกต์ $projectId (404) กรุณาสร้าง Realtime Database ใน Firebase Console และใส่ URL เต็ม (เช่น https://$projectId-default-rtdb.asia-southeast1.firebasedatabase.app)"
+            )
+        }
+    }
+
+    private val rtdb: FirebaseDatabase
+        get() = resolvedDb ?: error("RTDB not yet initialized")
+
+    private fun roomsRoot(db: FirebaseDatabase): DatabaseReference = db.getReference(ROOT_ROOMS)
+    private fun userRoomsRoot(db: FirebaseDatabase): DatabaseReference = db.getReference(ROOT_USER_ROOMS)
+    private fun roomRef(db: FirebaseDatabase, roomCode: String): DatabaseReference = roomsRoot(db).child(roomCode)
+    private fun userRoomRef(db: FirebaseDatabase, uid: String, roomCode: String): DatabaseReference = userRoomsRoot(db).child(uid).child(roomCode)
+
+    private fun roomRef(roomCode: String): DatabaseReference = roomsRoot(rtdb).child(roomCode)
+    private fun userRoomRef(uid: String, roomCode: String): DatabaseReference = userRoomsRoot(rtdb).child(uid).child(roomCode)
 
     private var activeDisconnectCode: String? = null
     private var activeDisconnectUid: String? = null
@@ -1045,6 +1228,7 @@ class OnlineCoopRepository(
         isHost: Boolean,
         isLobby: Boolean
     ) {
+        val db = resolvedDb ?: return
         val uid = auth.currentUser?.uid ?: return
         if (roomCode.isBlank()) return
         val unchanged = activeDisconnectCode == roomCode &&
@@ -1062,12 +1246,13 @@ class OnlineCoopRepository(
         activeDisconnectHost = isHost
         activeDisconnectIsLobby = isLobby
 
-        val connRef = rtdb.getReference(".info/connected")
+        val connRef = db.getReference(".info/connected")
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val connected = snapshot.getValue(Boolean::class.java) ?: false
                 if (!connected || activeDisconnectCode != roomCode) return
                 registerOnDisconnectHandlers(
+                    db = db,
                     roomCode = roomCode,
                     uid = uid,
                     slotId = slotId,
@@ -1085,14 +1270,15 @@ class OnlineCoopRepository(
     }
 
     private fun registerOnDisconnectHandlers(
+        db: FirebaseDatabase,
         roomCode: String,
         uid: String,
         slotId: String,
         isHost: Boolean,
         isLobby: Boolean
     ) {
-        val rRef = roomRef(roomCode)
-        val uRef = userRoomRef(uid, roomCode)
+        val rRef = roomRef(db, roomCode)
+        val uRef = userRoomRef(db, uid, roomCode)
         if (isHost) {
             rRef.onDisconnect().removeValue()
             uRef.onDisconnect().removeValue()
@@ -1128,8 +1314,11 @@ class OnlineCoopRepository(
     }
 
     fun detachDisconnectCleanup(cancelRemote: Boolean = true) {
+        val db = resolvedDb
         connectedListener?.let { listener ->
-            runCatching { rtdb.getReference(".info/connected").removeEventListener(listener) }
+            if (db != null) {
+                runCatching { db.getReference(".info/connected").removeEventListener(listener) }
+            }
         }
         connectedListener = null
 
@@ -1142,9 +1331,9 @@ class OnlineCoopRepository(
         activeDisconnectSlot = null
         activeDisconnectHost = false
 
-        if (cancelRemote && !code.isNullOrBlank() && !uid.isNullOrBlank()) {
-            val rRef = roomRef(code)
-            val uRef = userRoomRef(uid, code)
+        if (cancelRemote && db != null && !code.isNullOrBlank() && !uid.isNullOrBlank()) {
+            val rRef = roomRef(db, code)
+            val uRef = userRoomRef(db, uid, code)
             if (isHost) {
                 runCatching { rRef.onDisconnect().cancel() }
                 runCatching { uRef.onDisconnect().cancel() }
@@ -1162,7 +1351,8 @@ class OnlineCoopRepository(
     }
 
     fun observeMyRooms(userId: String): Flow<List<OnlineRoomSummary>> = callbackFlow {
-        val indexRef = userRoomsRoot.child(userId)
+        var indexRef: DatabaseReference? = null
+        var indexListener: ValueEventListener? = null
         val roomListeners = mutableMapOf<String, ValueEventListener>()
         val summariesByCode = mutableMapOf<String, OnlineRoomSummary>()
 
@@ -1172,72 +1362,91 @@ class OnlineCoopRepository(
             trySend(sorted)
         }
 
-        val indexListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val desiredCodes = snapshot.children.mapNotNull { it.key }.toSet()
+        val initJob = launch {
+            val db = try {
+                ensureDatabase()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                close(e)
+                return@launch
+            }
 
-                // Remove listeners for rooms no longer in userRooms/{uid}
-                val removed = roomListeners.keys.filterNot { it in desiredCodes }
-                for (code in removed) {
-                    roomListeners.remove(code)?.let { listener ->
-                        roomRef(code).removeEventListener(listener)
+            val ref = userRoomsRoot(db).child(userId)
+            indexRef = ref
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val desiredCodes = snapshot.children.mapNotNull { it.key }.toSet()
+
+                    // Remove listeners for rooms no longer in userRooms/{uid}
+                    val removed = roomListeners.keys.filterNot { it in desiredCodes }
+                    for (code in removed) {
+                        roomListeners.remove(code)?.let { roomListener ->
+                            roomRef(db, code).removeEventListener(roomListener)
+                        }
+                        summariesByCode.remove(code)
                     }
-                    summariesByCode.remove(code)
-                }
 
-                // Attach ValueEventListener (onValue) for each roomCode
-                for (code in desiredCodes) {
-                    if (code in roomListeners) continue
-                    val listener = object : ValueEventListener {
-                        override fun onDataChange(roomSnap: DataSnapshot) {
-                            if (!roomSnap.exists()) {
+                    // Attach ValueEventListener (onValue) for each roomCode
+                    for (code in desiredCodes) {
+                        if (code in roomListeners) continue
+                        val roomListener = object : ValueEventListener {
+                            override fun onDataChange(roomSnap: DataSnapshot) {
+                                if (!roomSnap.exists()) {
+                                    summariesByCode.remove(code)
+                                    emitCurrent()
+                                    runCatching { userRoomRef(db, userId, code).removeValue() }
+                                    return
+                                }
+                                val parsed = parseRoomSummary(roomSnap)
+                                if (parsed != null && userId in parsed.memberUids) {
+                                    summariesByCode[code] = parsed
+                                } else {
+                                    summariesByCode.remove(code)
+                                    if (parsed != null && userId !in parsed.memberUids) {
+                                        runCatching { userRoomRef(db, userId, code).removeValue() }
+                                    }
+                                }
+                                emitCurrent()
+                            }
+
+                            override fun onCancelled(error: DatabaseError) {
+                                Log.w(TAG, "Room summary listener cancelled for #$code: ${error.message}")
                                 summariesByCode.remove(code)
                                 emitCurrent()
-                                // Prune dangling index entry asynchronously
-                                runCatching { userRoomRef(userId, code).removeValue() }
-                                return
                             }
-                            val parsed = parseRoomSummary(roomSnap)
-                            if (parsed != null && userId in parsed.memberUids) {
-                                summariesByCode[code] = parsed
-                            } else {
-                                summariesByCode.remove(code)
-                                if (parsed != null && userId !in parsed.memberUids) {
-                                    runCatching { userRoomRef(userId, code).removeValue() }
-                                }
-                            }
-                            emitCurrent()
                         }
-
-                        override fun onCancelled(error: DatabaseError) {
-                            Log.w(TAG, "Room summary listener cancelled for #$code: ${error.message}")
-                            summariesByCode.remove(code)
-                            emitCurrent()
-                        }
+                        roomListeners[code] = roomListener
+                        roomRef(db, code).addValueEventListener(roomListener)
                     }
-                    roomListeners[code] = listener
-                    roomRef(code).addValueEventListener(listener)
+
+                    if (desiredCodes.isEmpty()) {
+                        emitCurrent()
+                    }
                 }
 
-                if (desiredCodes.isEmpty()) {
-                    emitCurrent()
+                override fun onCancelled(error: DatabaseError) {
+                    if (auth.currentUser?.uid == userId) {
+                        close(error.toException())
+                    } else {
+                        trySend(emptyList())
+                    }
                 }
             }
-
-            override fun onCancelled(error: DatabaseError) {
-                if (auth.currentUser?.uid == userId) {
-                    close(error.toException())
-                } else {
-                    trySend(emptyList())
-                }
-            }
+            indexListener = listener
+            ref.addValueEventListener(listener)
         }
 
-        indexRef.addValueEventListener(indexListener)
         awaitClose {
-            indexRef.removeEventListener(indexListener)
-            roomListeners.forEach { (code, listener) ->
-                roomRef(code).removeEventListener(listener)
+            initJob.cancel()
+            val db = resolvedDb
+            indexListener?.let { listener ->
+                indexRef?.removeEventListener(listener)
+            }
+            if (db != null) {
+                roomListeners.forEach { (code, listener) ->
+                    roomRef(db, code).removeEventListener(listener)
+                }
             }
             roomListeners.clear()
             summariesByCode.clear()
@@ -1245,54 +1454,74 @@ class OnlineCoopRepository(
     }
 
     fun observeRoom(roomCode: String): Flow<OnlineRoomSnapshot?> = callbackFlow {
-        val ref = roomRef(roomCode)
-        runCatching { ref.keepSynced(true) }
+        var ref: DatabaseReference? = null
+        var valueListener: ValueEventListener? = null
+        var memberListener: ChildEventListener? = null
 
-        val valueListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (!snapshot.exists()) {
-                    trySend(null)
-                } else {
-                    trySend(parseRoomSnapshot(snapshot))
+        val initJob = launch {
+            val db = try {
+                ensureDatabase()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                close(e)
+                return@launch
+            }
+            val rRef = roomRef(db, roomCode)
+            ref = rRef
+            runCatching { rRef.keepSynced(true) }
+
+            val vListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    if (!snapshot.exists()) {
+                        trySend(null)
+                    } else {
+                        trySend(parseRoomSnapshot(snapshot))
+                    }
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    Log.w(TAG, "observeRoom(#$roomCode) cancelled: ${error.message}")
+                    close(error.toException())
                 }
             }
+            val mListener = object : ChildEventListener {
+                override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                    Log.d(TAG, "Room #$roomCode member joined/online: ${snapshot.key}")
+                }
 
-            override fun onCancelled(error: DatabaseError) {
-                Log.w(TAG, "observeRoom(#$roomCode) cancelled: ${error.message}")
-                close(error.toException())
+                override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {
+                    Log.d(TAG, "Room #$roomCode member updated: ${snapshot.key}")
+                }
+
+                override fun onChildRemoved(snapshot: DataSnapshot) {
+                    Log.d(TAG, "Room #$roomCode member disconnected/removed: ${snapshot.key}")
+                }
+
+                override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
+
+                override fun onCancelled(error: DatabaseError) = Unit
             }
+            valueListener = vListener
+            memberListener = mListener
+            rRef.addValueEventListener(vListener)
+            rRef.child("members").addChildEventListener(mListener)
         }
-
-        val memberListener = object : ChildEventListener {
-            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
-                Log.d(TAG, "Room #$roomCode member joined/online: ${snapshot.key}")
-            }
-
-            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {
-                Log.d(TAG, "Room #$roomCode member updated: ${snapshot.key}")
-            }
-
-            override fun onChildRemoved(snapshot: DataSnapshot) {
-                Log.d(TAG, "Room #$roomCode member disconnected/removed: ${snapshot.key}")
-            }
-
-            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
-
-            override fun onCancelled(error: DatabaseError) = Unit
-        }
-
-        ref.addValueEventListener(valueListener)
-        ref.child("members").addChildEventListener(memberListener)
 
         awaitClose {
-            ref.removeEventListener(valueListener)
-            ref.child("members").removeEventListener(memberListener)
-            runCatching { ref.keepSynced(false) }
+            initJob.cancel()
+            val rRef = ref
+            if (rRef != null) {
+                valueListener?.let { rRef.removeEventListener(it) }
+                memberListener?.let { rRef.child("members").removeEventListener(it) }
+                runCatching { rRef.keepSynced(false) }
+            }
         }
     }
 
     fun observeRoomActions(roomCode: String, hostUid: String): Flow<List<OnlineClientAction>> = callbackFlow {
-        val actionsRef = roomRef(roomCode).child("actions").orderByChild("createdAt")
+        var actionsQuery: com.google.firebase.database.Query? = null
+        var childListener: ChildEventListener? = null
         val actionsMap = linkedMapOf<String, Pair<Long, OnlineClientAction>>()
 
         fun emitSorted() {
@@ -1302,44 +1531,58 @@ class OnlineCoopRepository(
             trySend(sorted)
         }
 
-        val childListener = object : ChildEventListener {
-            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
-                val parsed = parseClientAction(snapshot) ?: return
-                if (parsed.hostUid == hostUid) {
-                    val createdMs = RtdbBattleCodec.parseEpochMillis(snapshot.child("createdAt").value)
-                    actionsMap[parsed.actionId] = createdMs to parsed
-                    emitSorted()
+        val initJob = launch {
+            val db = try {
+                ensureDatabase()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                close(e)
+                return@launch
+            }
+            val query = roomRef(db, roomCode).child("actions").orderByChild("createdAt")
+            actionsQuery = query
+            val cListener = object : ChildEventListener {
+                override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                    val parsed = parseClientAction(snapshot) ?: return
+                    if (parsed.hostUid == hostUid) {
+                        val createdMs = RtdbBattleCodec.parseEpochMillis(snapshot.child("createdAt").value)
+                        actionsMap[parsed.actionId] = createdMs to parsed
+                        emitSorted()
+                    }
+                }
+
+                override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {
+                    val parsed = parseClientAction(snapshot) ?: return
+                    if (parsed.hostUid == hostUid) {
+                        val createdMs = RtdbBattleCodec.parseEpochMillis(snapshot.child("createdAt").value)
+                        actionsMap[parsed.actionId] = createdMs to parsed
+                        emitSorted()
+                    }
+                }
+
+                override fun onChildRemoved(snapshot: DataSnapshot) {
+                    val id = snapshot.key ?: return
+                    if (actionsMap.remove(id) != null) {
+                        emitSorted()
+                    }
+                }
+
+                override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
+
+                override fun onCancelled(error: DatabaseError) {
+                    if (auth.currentUser?.uid == hostUid) {
+                        close(error.toException())
+                    }
                 }
             }
-
-            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {
-                val parsed = parseClientAction(snapshot) ?: return
-                if (parsed.hostUid == hostUid) {
-                    val createdMs = RtdbBattleCodec.parseEpochMillis(snapshot.child("createdAt").value)
-                    actionsMap[parsed.actionId] = createdMs to parsed
-                    emitSorted()
-                }
-            }
-
-            override fun onChildRemoved(snapshot: DataSnapshot) {
-                val id = snapshot.key ?: return
-                if (actionsMap.remove(id) != null) {
-                    emitSorted()
-                }
-            }
-
-            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
-
-            override fun onCancelled(error: DatabaseError) {
-                if (auth.currentUser?.uid == hostUid) {
-                    close(error.toException())
-                }
-            }
+            childListener = cListener
+            query.addChildEventListener(cListener)
         }
 
-        actionsRef.addChildEventListener(childListener)
         awaitClose {
-            actionsRef.removeEventListener(childListener)
+            initJob.cancel()
+            childListener?.let { actionsQuery?.removeEventListener(it) }
             actionsMap.clear()
         }
     }
@@ -1353,9 +1596,10 @@ class OnlineCoopRepository(
         templates: Map<String, UnitTemplate> = emptyMap()
     ): Result<String> {
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             CoroutineScope(Dispatchers.IO).launch {
-                sweepHostedEmptyRooms(uid)
+                sweepHostedEmptyRooms(db, uid)
             }
 
             val cleanHostName = hostName.trim().ifBlank { "Commander 1" }.take(24)
@@ -1408,7 +1652,7 @@ class OnlineCoopRepository(
                 "/$ROOT_ROOMS/$roomCode" to roomPayload,
                 "/$ROOT_USER_ROOMS/$uid/$roomCode" to true
             )
-            rtdb.reference.updateChildren(multiPath).await()
+            db.reference.updateChildren(multiPath).await()
             attachDisconnectCleanup(roomCode = roomCode, slotId = "p1", isHost = true, isLobby = true)
             Result.success(roomCode)
         } catch (e: CancellationException) {
@@ -1419,22 +1663,22 @@ class OnlineCoopRepository(
         }
     }
 
-    private suspend fun sweepHostedEmptyRooms(uid: String) {
+    private suspend fun sweepHostedEmptyRooms(db: FirebaseDatabase, uid: String) {
         try {
             val nowSec = System.currentTimeMillis() / 1000L
-            val userSnap = userRoomsRoot.child(uid).get().await()
+            val userSnap = userRoomsRoot(db).child(uid).get().await()
             for (child in userSnap.children) {
                 val code = child.key ?: continue
-                val roomSnap = roomRef(code).get().await()
+                val roomSnap = roomRef(db, code).get().await()
                 if (!roomSnap.exists()) {
-                    runCatching { userRoomRef(uid, code).removeValue() }
+                    runCatching { userRoomRef(db, uid, code).removeValue() }
                     continue
                 }
                 val summary = parseRoomSummary(roomSnap) ?: continue
                 if (summary.hostUid == uid &&
                     (summary.status == "FINISHED" || summary.otherAliveMembersCount(uid, nowSec) == 0)
                 ) {
-                    deleteOnlineRoomInternal(summary.roomCode, isHostOwned = true, uid = uid)
+                    deleteOnlineRoomInternal(db, summary.roomCode, isHostOwned = true, uid = uid)
                 }
             }
         } catch (e: CancellationException) {
@@ -1451,12 +1695,13 @@ class OnlineCoopRepository(
     ): Result<String> {
         val cleanCode = roomCode.trim()
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             require(cleanCode.length in 4..12 && cleanCode.all { it.isLetterOrDigit() || it == '_' || it == '-' }) {
                 "Invalid room code format. Use 4-12 digits/letters."
             }
             val cleanName = joinerName.trim().ifBlank { "Commander" }.take(24)
-            val rRef = roomRef(cleanCode)
+            val rRef = roomRef(db, cleanCode)
             val roomSnap = rRef.get().await()
             if (!roomSnap.exists()) {
                 throw IllegalStateException("Room #$cleanCode not found. Check the room code.")
@@ -1493,7 +1738,7 @@ class OnlineCoopRepository(
                     }
                     put("/$ROOT_USER_ROOMS/$uid/$cleanCode", true)
                 }
-                rtdb.reference.updateChildren(rejoinUpdates).await()
+                db.reference.updateChildren(rejoinUpdates).await()
                 attachDisconnectCleanup(
                     roomCode = cleanCode,
                     slotId = resolvedSlot,
@@ -1567,7 +1812,7 @@ class OnlineCoopRepository(
                 "/$ROOT_ROOMS/$cleanCode/updatedAt" to ServerValue.TIMESTAMP,
                 "/$ROOT_USER_ROOMS/$uid/$cleanCode" to true
             )
-            rtdb.reference.updateChildren(joinUpdates).await()
+            db.reference.updateChildren(joinUpdates).await()
             attachDisconnectCleanup(
                 roomCode = cleanCode,
                 slotId = finalSlot,
@@ -1626,6 +1871,7 @@ class OnlineCoopRepository(
 
     suspend fun sendRoomHeartbeat(roomCode: String): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             if (roomCode.isBlank()) return Result.success(Unit)
             val updates = mapOf(
@@ -1634,7 +1880,7 @@ class OnlineCoopRepository(
                 "/$ROOT_ROOMS/$roomCode/members/$uid/lastSeen" to ServerValue.TIMESTAMP,
                 "/$ROOT_ROOMS/$roomCode/updatedAt" to ServerValue.TIMESTAMP
             )
-            rtdb.reference.updateChildren(updates).await()
+            db.reference.updateChildren(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1646,9 +1892,10 @@ class OnlineCoopRepository(
 
     suspend fun evictStaleGuestsInLobby(roomCode: String): Result<Boolean> {
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             if (roomCode.isBlank()) return Result.success(false)
-            val rRef = roomRef(roomCode)
+            val rRef = roomRef(db, roomCode)
             val snap = rRef.get().await()
             if (!snap.exists()) return Result.success(false)
             val parsed = parseRoomSnapshot(snap) ?: return Result.success(false)
@@ -1692,12 +1939,13 @@ class OnlineCoopRepository(
 
     suspend fun deleteOnlineRoom(roomCode: String, isHostOwned: Boolean): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             if (roomCode.isBlank()) return Result.success(Unit)
             if (activeDisconnectCode == roomCode) {
                 detachDisconnectCleanup(cancelRemote = true)
             }
-            deleteOnlineRoomInternal(roomCode, isHostOwned = isHostOwned, uid = uid)
+            deleteOnlineRoomInternal(db, roomCode, isHostOwned = isHostOwned, uid = uid)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1706,6 +1954,7 @@ class OnlineCoopRepository(
     }
 
     private suspend fun deleteOnlineRoomInternal(
+        db: FirebaseDatabase,
         roomCode: String,
         isHostOwned: Boolean,
         uid: String
@@ -1715,7 +1964,7 @@ class OnlineCoopRepository(
                 "/$ROOT_ROOMS/$roomCode" to null,
                 "/$ROOT_USER_ROOMS/$uid/$roomCode" to null
             )
-            rtdb.reference.updateChildren(multi).await()
+            db.reference.updateChildren(multi).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1729,15 +1978,16 @@ class OnlineCoopRepository(
 
     suspend fun leaveOnlineRoom(roomCode: String): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             if (roomCode.isBlank()) return Result.success(Unit)
             if (activeDisconnectCode == roomCode) {
                 detachDisconnectCleanup(cancelRemote = true)
             }
-            val rRef = roomRef(roomCode)
+            val rRef = roomRef(db, roomCode)
             val snap = rRef.get().await()
             if (!snap.exists()) {
-                runCatching { userRoomRef(uid, roomCode).removeValue().await() }
+                runCatching { userRoomRef(db, uid, roomCode).removeValue().await() }
                 return Result.success(Unit)
             }
 
@@ -1749,14 +1999,14 @@ class OnlineCoopRepository(
                     memberUid != uid && (parsed.heartbeatsSeconds[memberUid]?.let { (nowSec - it) <= RoomPresencePolicy.MEMBER_ALIVE_WINDOW_SEC } == true)
                 }
                 if (parsed.status == "LOBBY" || parsed.status == "FINISHED" || otherAlive == 0) {
-                    rtdb.reference.updateChildren(
+                    db.reference.updateChildren(
                         mapOf<String, Any?>(
                             "/$ROOT_ROOMS/$roomCode" to null,
                             "/$ROOT_USER_ROOMS/$uid/$roomCode" to null
                         )
                     ).await()
                 } else {
-                    rtdb.reference.updateChildren(
+                    db.reference.updateChildren(
                         mapOf<String, Any?>(
                             "/$ROOT_ROOMS/$roomCode/status" to "FINISHED",
                             "/$ROOT_ROOMS/$roomCode/openForJoin" to false,
@@ -1779,7 +2029,7 @@ class OnlineCoopRepository(
                         updates["/$ROOT_ROOMS/$roomCode/players/$slotId/connectedClient"] = false
                     }
                 }
-                rtdb.reference.updateChildren(updates).await()
+                db.reference.updateChildren(updates).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1797,6 +2047,7 @@ class OnlineCoopRepository(
         templates: Map<String, UnitTemplate> = emptyMap()
     ): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             requireUserId()
             require(roomCode.isNotBlank()) { "Room code missing." }
             val playersMap = playersToRtdbMap(coopState.players.take(4), playerUids)
@@ -1811,7 +2062,7 @@ class OnlineCoopRepository(
                 }
                 put("updatedAt", ServerValue.TIMESTAMP)
             }
-            roomRef(roomCode).updateChildren(updates).await()
+            roomRef(db, roomCode).updateChildren(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1826,9 +2077,11 @@ class OnlineCoopRepository(
         coopState: CoopState
     ): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             require(roomCode.isNotBlank()) { "Room code missing." }
-            val snap = roomRef(roomCode).get().await()
+            val rRef = roomRef(db, roomCode)
+            val snap = rRef.get().await()
             if (!snap.exists()) throw IllegalStateException("Room #$roomCode not found.")
             val parsed = parseRoomSnapshot(snap) ?: throw IllegalStateException("Room #$roomCode is empty.")
 
@@ -1849,7 +2102,7 @@ class OnlineCoopRepository(
             updates["assignedUnits/$resolvedPid"] = localUnitsMap.ifEmpty { null }
             updates["updatedAt"] = ServerValue.TIMESTAMP
 
-            roomRef(roomCode).updateChildren(updates).await()
+            rRef.updateChildren(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1867,6 +2120,7 @@ class OnlineCoopRepository(
         includeTemplates: Boolean = true
     ): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             requireUserId()
             require(roomCode.isNotBlank()) { "Room code missing." }
             val battleMap = RtdbBattleCodec.serializeBattleToNativeMap(
@@ -1883,7 +2137,7 @@ class OnlineCoopRepository(
                 put("battleState", battleMap)
                 put("updatedAt", ServerValue.TIMESTAMP)
             }
-            roomRef(roomCode).updateChildren(updates).await()
+            roomRef(db, roomCode).updateChildren(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1907,9 +2161,10 @@ class OnlineCoopRepository(
         left: Boolean? = null
     ): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             val uid = requireUserId()
             require(roomCode.isNotBlank() && hostUid.isNotBlank()) { "Room metadata missing." }
-            val actionRef = roomRef(roomCode).child("actions").push()
+            val actionRef = roomRef(db, roomCode).child("actions").push()
             val payload = buildMap<String, Any> {
                 put("userId", uid)
                 put("hostUid", hostUid)
@@ -1936,8 +2191,9 @@ class OnlineCoopRepository(
 
     suspend fun consumeAction(roomCode: String, actionId: String): Result<Unit> {
         return try {
+            val db = ensureDatabase()
             requireUserId()
-            roomRef(roomCode).child("actions").child(actionId).removeValue().await()
+            roomRef(db, roomCode).child("actions").child(actionId).removeValue().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

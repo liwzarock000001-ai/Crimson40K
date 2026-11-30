@@ -3789,6 +3789,30 @@ class TacticalEngineTest {
         assertEquals(emptyList<Any?>(), com.example.data.RtdbBattleCodec.asListSafe(null))
     }
 
+    @Test
+    fun rtdbEndpointResolverRejectsBareHostAndGeneratesRegionCandidates() {
+        assertFalse(com.example.data.RtdbEndpointResolver.isCompleteRtdbUrl(""))
+        assertFalse(com.example.data.RtdbEndpointResolver.isCompleteRtdbUrl("https://firebasedatabase.app"))
+        assertFalse(com.example.data.RtdbEndpointResolver.isCompleteRtdbUrl("https://firebaseio.com"))
+        assertFalse(com.example.data.RtdbEndpointResolver.isCompleteRtdbUrl("http://gen-lang-client-0593646563-default-rtdb.firebaseio.com"))
+
+        assertTrue(
+            com.example.data.RtdbEndpointResolver.isCompleteRtdbUrl(
+                "https://gen-lang-client-0593646563-default-rtdb.asia-southeast1.firebasedatabase.app/"
+            )
+        )
+        assertTrue(
+            com.example.data.RtdbEndpointResolver.isCompleteRtdbUrl(
+                "https://gen-lang-client-0593646563-default-rtdb.firebaseio.com"
+            )
+        )
+
+        val candidates = com.example.data.RtdbEndpointResolver.defaultRegionCandidates("gen-lang-client-0593646563")
+        assertTrue(candidates.contains("https://gen-lang-client-0593646563-default-rtdb.asia-southeast1.firebasedatabase.app"))
+        assertTrue(candidates.contains("https://gen-lang-client-0593646563-default-rtdb.firebaseio.com"))
+        assertTrue(candidates.contains("https://gen-lang-client-0593646563-default-rtdb.europe-west1.firebasedatabase.app"))
+    }
+
 }
 
 
