@@ -113,6 +113,14 @@ data class SetupUiState(
                 val t = templates[it.templateId]
                 t != null && (t.archetype == UnitArchetype.CHAOS_SPAWN || t.id == "chaos_spawn")
             }
+            val team1PossessedChamps = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.POSSESSED_CHAMPION || t.id == "possessed_champion")
+            }
+            val team2PossessedChamps = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.POSSESSED_CHAMPION || t.id == "possessed_champion")
+            }
 
             return when {
                 playerFaction == enemyFaction -> "Team 1 and Team 2 must be different factions."
@@ -124,6 +132,8 @@ data class SetupUiState(
                 team2Heroes > 1 -> "Team 2 can have at most 1 Hero (Epic Hero limit)."
                 team1ChaosSpawns > 2 -> "Team 1 can have at most 2 Chaos Spawn units."
                 team2ChaosSpawns > 2 -> "Team 2 can have at most 2 Chaos Spawn units."
+                team1PossessedChamps > 2 -> "Team 1 can have at most 2 Possessed Champion units."
+                team2PossessedChamps > 2 -> "Team 2 can have at most 2 Possessed Champion units."
                 else -> null
             }
         }
@@ -763,6 +773,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.play(SoundType.CLICK)
                 _coopState.update {
                     it.copy(lobbyError = "Maximum 2 Chaos Spawn units allowed per army.")
+                }
+                return
+            }
+        }
+        if (isPossessedChampionTemplate(unitTpl)) {
+            val champCount = current.assignedUnits.count { u ->
+                u.ownerPlayerId == playerId && isPossessedChampionTemplate(templates[u.templateId])
+            }
+            if (champCount >= 2) {
+                sound.play(SoundType.CLICK)
+                _coopState.update {
+                    it.copy(lobbyError = "Maximum 2 Possessed Champion units allowed per army.")
                 }
                 return
             }
@@ -1541,6 +1563,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun isChaosSpawnTemplate(tpl: UnitTemplate?): Boolean =
         tpl != null && (tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn")
 
+    private fun isPossessedChampionTemplate(tpl: UnitTemplate?): Boolean =
+        tpl != null && (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion")
+
     fun toggleP2Enabled() {
         sound.play(SoundType.CLICK)
         _setupState.update { it.copy(p2Enabled = !it.p2Enabled) }
@@ -1575,6 +1600,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (existingSpawns >= 2) {
                     return@update state.copy(
                         statusMessage = "Maximum 2 Chaos Spawn units allowed per team!",
+                        statusIsError = true
+                    )
+                }
+            }
+            if (isPossessedChampionTemplate(tpl)) {
+                val existingChamps = teamRosters.count { isPossessedChampionTemplate(state.templates[it.templateId]) }
+                if (existingChamps >= 2) {
+                    return@update state.copy(
+                        statusMessage = "Maximum 2 Possessed Champion units allowed per team!",
                         statusIsError = true
                     )
                 }
@@ -1642,6 +1676,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val teammatePoints = teammateRoster.sumOf { state.templates[it.templateId]?.points ?: 0 }
             val teammateHasHero = teammateRoster.any { isHeroTemplate(state.templates[it.templateId]) }
             val teammateChaosSpawnCount = teammateRoster.count { isChaosSpawnTemplate(state.templates[it.templateId]) }
+            val teammatePossessedChampCount = teammateRoster.count { isPossessedChampionTemplate(state.templates[it.templateId]) }
             val availableBudget = (state.pointLimit - teammatePoints).coerceAtLeast(0)
 
             val pool = state.templates.values.filter { it.faction == faction }
@@ -1649,6 +1684,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var spent = 0
             var pickedHero = teammateHasHero
             var chaosSpawnCount = teammateChaosSpawnCount
+            var possessedChampCount = teammatePossessedChampCount
             val rng = Random(System.nanoTime())
             var guard = 0
             while (guard < 30) {
@@ -1656,12 +1692,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val affordable = pool.filter { tpl ->
                     spent + tpl.points <= availableBudget &&
                         (!pickedHero || !isHeroTemplate(tpl)) &&
-                        (!isChaosSpawnTemplate(tpl) || chaosSpawnCount < 2)
+                        (!isChaosSpawnTemplate(tpl) || chaosSpawnCount < 2) &&
+                        (!isPossessedChampionTemplate(tpl) || possessedChampCount < 2)
                 }
                 if (affordable.isEmpty()) break
                 val pick = affordable[rng.nextInt(affordable.size)]
                 if (isHeroTemplate(pick)) pickedHero = true
                 if (isChaosSpawnTemplate(pick)) chaosSpawnCount++
+                if (isPossessedChampionTemplate(pick)) possessedChampCount++
                 chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id, pick.activeWeaponOptionKey()))
                 spent += pick.points
                 if (chosen.size >= 4) break
@@ -1669,7 +1707,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (chosen.isEmpty() && pool.isNotEmpty()) {
                 val cheapest = pool.filter {
                     (!teammateHasHero || !isHeroTemplate(it)) &&
-                        (!isChaosSpawnTemplate(it) || chaosSpawnCount < 2)
+                        (!isChaosSpawnTemplate(it) || chaosSpawnCount < 2) &&
+                        (!isPossessedChampionTemplate(it) || possessedChampCount < 2)
                 }.minByOrNull { it.points } ?: pool.minBy { it.points }
                 if (cheapest.points <= availableBudget) {
                     chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id, cheapest.activeWeaponOptionKey()))
@@ -2300,7 +2339,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.play(SoundType.CLICK)
                 val updated = state.copy(
                     selectedUnitUid = effectiveHit.uid,
-                    weaponMode = WeaponMode.MAIN,
+                    weaponMode = defaultWeaponModeFor(effectiveHit, state.units),
                     selectedDarkPact = DarkPactChoice.NONE,
                     moveModeActive = false,
                     movePreview = null,
@@ -2361,16 +2400,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     val hasPistolPrivilege = (state.weaponMode == WeaponMode.PISTOL && sel.template.pistolIsPistol) ||
                         sel.template.mainWeaponPistol ||
                         (state.weaponMode == WeaponMode.AUX_RANGED && sel.template.auxRangedProfile?.pistol == true)
+                    val canShootWhileEngaged = hasPistolPrivilege || sel.isMonsterOrVehicle
                     val reason = when {
                         sel.skillCooldownLeft > 0 && state.weaponMode == WeaponMode.SKILL -> "ON COOLDOWN"
                         sel.pistolCooldownLeft > 0 && state.weaponMode == WeaponMode.PISTOL -> "ON COOLDOWN"
-                        isEngaged && !isMeleeStrike && !hasPistolPrivilege -> "IN MELEE: PISTOL/MELEE ONLY"
+                        isEngaged && !isMeleeStrike && !canShootWhileEngaged -> "IN MELEE: PISTOL/MELEE ONLY"
                         !TacticalRules.canUseMode(sel, state.weaponMode, state.units) -> when {
                             state.weaponMode == WeaponMode.EXTRA_MELEE && sel.hasFought -> "EXTRA LOCKED: MAIN MELEE ALREADY FOUGHT"
                             state.weaponMode == WeaponMode.EXTRA_MELEE && sel.hasUsedExtraMelee -> "EXTRA ATTACK ALREADY USED"
                             state.weaponMode == WeaponMode.EXTRA_MELEE && sel.hasAdvanced -> "NO MELEE AFTER ADVANCE"
                             sel.hasAdvanced && state.weaponMode == WeaponMode.PISTOL -> "NO PISTOL AFTER ADVANCE"
                             sel.hasAdvanced && state.weaponMode == WeaponMode.AUX_RANGED && sel.template.auxRangedProfile?.assault != true -> "NO SHOOT AFTER ADVANCE"
+                            sel.hasAdvanced && state.weaponMode == WeaponMode.AUX_RANGED_2 && sel.template.auxRangedProfile2?.assault != true -> "NO SHOOT AFTER ADVANCE"
                             sel.hasAdvanced && !sel.template.mainWeaponAssault -> "NO SHOOT AFTER ADVANCE"
                             sel.hasCharged -> "MELEE ONLY AFTER CHARGE"
                             TacticalRules.modeUsesMelee(sel, state.weaponMode) -> "ALREADY FOUGHT"
@@ -2681,7 +2722,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(
                 units = updatedUnits,
-                weaponMode = WeaponMode.MAIN,
+                weaponMode = if (unit.isMonsterOrVehicle && unit.template.isRangedMain) WeaponMode.MELEE else WeaponMode.MAIN,
                 moveModeActive = false,
                 movePreview = null,
                 chargeModeActive = false,
@@ -2753,14 +2794,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val withAuras = TacticalRules.applyAuras(alignedUnits)
                 val updatedUnit = withAuras.firstOrNull { it.uid == unitUid }
                 val updatedTarget = target?.let { t -> withAuras.firstOrNull { it.uid == t.uid && it.isAlive } }
+                val postChargeMode = if (updatedUnit != null && updatedUnit.isMonsterOrVehicle && updatedUnit.template.isRangedMain) {
+                    WeaponMode.MELEE
+                } else {
+                    WeaponMode.MAIN
+                }
                 val autoTargetPreview = if (state.isPlayerTurn && updatedUnit != null && updatedTarget != null) {
-                    TacticalRules.canTarget(updatedUnit, updatedTarget, WeaponMode.MAIN, state.map.rows, withAuras)
+                    TacticalRules.canTarget(updatedUnit, updatedTarget, postChargeMode, state.map.rows, withAuras)
                         ?.takeIf { it.inRange }
                 } else null
 
                 recomputeSelectionOverlays(
                     state.copy(
                         units = withAuras,
+                        weaponMode = postChargeMode,
                         isAnimating = false,
                         targetPreview = autoTargetPreview,
                         focusGridPos = if (state.autoFocusCamera) destGrid else state.focusGridPos
@@ -3523,9 +3570,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val attackLogs = outcome.logEntries.map { it.copy(id = nextIdCounter++, round = state.round) }
+        val aliveAfter = postAttackUnits.filter { it.isAlive }
+        val nextSelectedUnit = aliveAfter.firstOrNull { it.uid == state.selectedUnitUid }
         val updated = state.copy(
-            units = postAttackUnits.filter { it.isAlive },
-            weaponMode = WeaponMode.MAIN,
+            units = aliveAfter,
+            weaponMode = defaultWeaponModeFor(nextSelectedUnit, aliveAfter),
             selectedDarkPact = DarkPactChoice.NONE,
             moveModeActive = false,
             movePreview = null,
@@ -3720,6 +3769,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (selected.template.archetype == UnitArchetype.BLADEGUARD) {
                 spawnFloatingText(selected.pos, "SWORDS & SHIELDS: AUTO (REROLL 1s)", 0xFF4CC9F0L)
+                return
+            }
+            if (selected.template.archetype == UnitArchetype.DREADNOUGHT) {
+                spawnFloatingText(selected.pos, "DUTY ETERNAL: AUTO (-1 WOUND IF S > T)", 0xFF4CC9F0L)
                 return
             }
             if (selected.template.archetype == UnitArchetype.SPORE_MINE) {
@@ -4458,6 +4511,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         hasShot = false,
                         hasFought = false,
                         hasUsedExtraMelee = false,
+                        hasFiredMain = false,
+                        hasFiredPistol = false,
+                        hasFiredAux = false,
+                        hasFiredAux2 = false,
                         skillCooldownLeft = (u.skillCooldownLeft - 1).coerceAtLeast(0),
                         pistolCooldownLeft = (u.pistolCooldownLeft - 1).coerceAtLeast(0),
                         buffTurnsLeft = nextBuffTurns,
@@ -4468,6 +4525,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         meleeChargeBuffActive = false,
                         bladeguardRerollBuffActive = false,
                         legionaryWoundRerollBuffActive = false,
+                        unholyBloodshedActive = false,
+                        darkPactApBuffActive = false,
+                        darkPactRerollUsed = false,
                         chaosLordGloryBuffActive = false,
                         brutalisChargeBuffActive = false,
                         brutalisStackEarnedThisTurn = false,
@@ -4480,7 +4540,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun clearTurnScopedMeleeBuffs(units: List<BattleUnit>): List<BattleUnit> =
         units.map { u ->
-            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.chaosLordGloryBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn && !u.chaosSpawnStackEarnedThisTurn) u
+            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.chaosLordGloryBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn && !u.chaosSpawnStackEarnedThisTurn && !u.unholyBloodshedActive && !u.darkPactApBuffActive && !u.darkPactRerollUsed) u
             else u.copy(
                 meleeChargeBuffActive = false,
                 bladeguardRerollBuffActive = false,
@@ -4488,9 +4548,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 brutalisChargeBuffActive = false,
                 brutalisStackEarnedThisTurn = false,
                 chaosSpawnStackEarnedThisTurn = false,
+                unholyBloodshedActive = false,
+                darkPactApBuffActive = false,
+                darkPactRerollUsed = false,
                 activeBuffLabel = if (u.activeBuffLabel == "+1S +1AP MELEE" ||
                     u.activeBuffLabel == "REROLL 1s (HIT & SAVE)" ||
                     u.activeBuffLabel == "CHANCE FOR GLORY (+1 ALL)" ||
+                    u.activeBuffLabel == "UNHOLY BLOODSHED (DEV WOUNDS)" ||
+                    u.activeBuffLabel == "DARK PACT: AP-1 ALL" ||
+                    u.activeBuffLabel == "UNHOLY BLOODSHED + AP-1" ||
                     u.activeBuffLabel?.startsWith("BRUTALIS") == true
                 ) null else u.activeBuffLabel
             )
@@ -4516,6 +4582,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         hasShot = false,
                         hasFought = false,
                         hasUsedExtraMelee = false,
+                        hasFiredMain = false,
+                        hasFiredPistol = false,
+                        hasFiredAux = false,
+                        hasFiredAux2 = false,
                         skillCooldownLeft = (u.skillCooldownLeft - 1).coerceAtLeast(0),
                         pistolCooldownLeft = (u.pistolCooldownLeft - 1).coerceAtLeast(0),
                         buffTurnsLeft = nextBuffTurns,
@@ -4526,6 +4596,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         meleeChargeBuffActive = false,
                         bladeguardRerollBuffActive = false,
                         legionaryWoundRerollBuffActive = false,
+                        unholyBloodshedActive = false,
+                        darkPactApBuffActive = false,
+                        darkPactRerollUsed = false,
                         chaosLordGloryBuffActive = false,
                         brutalisChargeBuffActive = false,
                         brutalisStackEarnedThisTurn = false,
@@ -4534,6 +4607,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private fun defaultWeaponModeFor(unit: BattleUnit?, allUnits: List<BattleUnit>): WeaponMode {
+        if (unit == null) return WeaponMode.MAIN
+        if (!unit.isMonsterOrVehicle || !unit.template.isRangedMain) return WeaponMode.MAIN
+        if (unit.hasCharged) return WeaponMode.MELEE
+        val candidates = listOf(
+            WeaponMode.MAIN,
+            WeaponMode.PISTOL,
+            WeaponMode.AUX_RANGED,
+            WeaponMode.AUX_RANGED_2,
+            WeaponMode.MELEE
+        )
+        return candidates.firstOrNull { TacticalRules.canUseMode(unit, it, allUnits) } ?: WeaponMode.MAIN
     }
 
     private fun recomputeSelectionOverlays(state: BattleUiState): BattleUiState {

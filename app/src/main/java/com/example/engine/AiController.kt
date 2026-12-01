@@ -28,7 +28,15 @@ sealed interface AiDecision {
 }
 
 object AiController {
-    private val MODES = arrayOf(WeaponMode.SKILL, WeaponMode.EXTRA_MELEE, WeaponMode.MAIN, WeaponMode.AUX_RANGED, WeaponMode.PISTOL)
+    private val MODES = arrayOf(
+        WeaponMode.SKILL,
+        WeaponMode.EXTRA_MELEE,
+        WeaponMode.MAIN,
+        WeaponMode.AUX_RANGED,
+        WeaponMode.AUX_RANGED_2,
+        WeaponMode.PISTOL,
+        WeaponMode.MELEE
+    )
 
     fun decideNextAction(
         aiFaction: Faction,
@@ -72,8 +80,10 @@ object AiController {
                     UnitArchetype.CHAOS_LORD -> isEngaged || distToNearest <= 4
                     UnitArchetype.BLADEGUARD -> false // Always-active Auto Passive
                     UnitArchetype.LEGIONARY -> false // Auto-activates when starting shooting/fighting
-                    UnitArchetype.BRUTALIS_DREADNOUGHT -> false // Auto passive on charge/kill
+                    UnitArchetype.BRUTALIS_DREADNOUGHT, UnitArchetype.DREADNOUGHT -> false // Auto passive
                     UnitArchetype.CHAOS_SPAWN -> false // Auto passive when attacked
+                    UnitArchetype.POSSESSED -> false // Auto passive on Dark Pact
+                    UnitArchetype.POSSESSED_CHAMPION -> false // Auto passive on Dark Pact
                     UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> false // Always-active passive
                     else -> distToNearest > 2
                 }
@@ -202,8 +212,14 @@ object AiController {
 
     private fun chooseAiDarkPact(unit: BattleUnit, enemy: BattleUnit, mode: WeaponMode, isMelee: Boolean): DarkPactChoice {
         if (!TacticalRules.hasDarkPactPassive(unit)) return DarkPactChoice.NONE
+        if (unit.template.archetype == UnitArchetype.POSSESSED_CHAMPION) {
+            return if (unit.totalWounds <= 2) DarkPactChoice.NONE else DarkPactChoice.LETHAL_HITS
+        }
         if (unit.totalWounds <= 3) return DarkPactChoice.NONE
         val strength = TacticalRules.weaponStrength(unit, mode, isMeleeOverride = isMelee)
+        if (unit.template.archetype == UnitArchetype.POSSESSED) {
+            return if (enemy.template.toughness >= strength * 2) DarkPactChoice.LETHAL_HITS else DarkPactChoice.SUSTAINED_HITS_1
+        }
         return if (enemy.template.toughness >= strength) DarkPactChoice.LETHAL_HITS else DarkPactChoice.SUSTAINED_HITS_1
     }
 
@@ -224,14 +240,23 @@ object AiController {
             val mode = MODES[mIdx]
             if (!TacticalRules.canUseMode(unit, mode, allUnits)) continue
             if (engagedAtPos) {
-                val isEngagedMelee = mode == WeaponMode.EXTRA_MELEE || (mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol)
+                val isEngagedMelee = mode == WeaponMode.MELEE ||
+                    mode == WeaponMode.EXTRA_MELEE ||
+                    (mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol && !TacticalRules.isMonsterOrVehicle(unit)) ||
+                    (mode == WeaponMode.MAIN && !unit.template.isRangedMain)
                 val isEngagedPistol = (mode == WeaponMode.MAIN && unit.template.mainWeaponPistol) ||
                     (mode == WeaponMode.PISTOL && unit.template.pistolIsPistol) ||
                     (mode == WeaponMode.AUX_RANGED && unit.template.auxRangedProfile?.pistol == true)
-                if (!isEngagedMelee && !isEngagedPistol) continue
+                val isMonsterBigGuns = TacticalRules.isMonsterOrVehicle(unit) &&
+                    mode in setOf(WeaponMode.MAIN, WeaponMode.PISTOL, WeaponMode.AUX_RANGED, WeaponMode.AUX_RANGED_2)
+                if (!isEngagedMelee && !isEngagedPistol && !isMonsterBigGuns) continue
             }
 
-            val range = if (engagedAtPos && (mode == WeaponMode.EXTRA_MELEE || (mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol))) {
+            val range = if (mode == WeaponMode.MELEE ||
+                mode == WeaponMode.EXTRA_MELEE ||
+                (engagedAtPos && mode == WeaponMode.MAIN && !unit.template.mainWeaponPistol && !TacticalRules.isMonsterOrVehicle(unit)) ||
+                (mode == WeaponMode.MAIN && !unit.template.isRangedMain)
+            ) {
                 1
             } else {
                 TacticalRules.weaponRange(unit, mode)

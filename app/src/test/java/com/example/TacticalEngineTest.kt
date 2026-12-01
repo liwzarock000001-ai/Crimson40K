@@ -582,9 +582,53 @@ class TacticalEngineTest {
         val hammerMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(com.example.model.UnitArchetype.TERMINATOR, "")
         val clawsMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(com.example.model.UnitArchetype.TERMINATOR, "CLAWS")
         assertTrue(hammerMesh.vertexCount > 50)
-        assertTrue(clawsMesh.vertexCount > 50)
+        assertTrue(clawsMesh.vertexCount > 100_000)
+        assertNotNull("Expected embedded texture for Lightning Claws GLB", clawsMesh.textureBytes)
+        assertNotNull("Expected UV coordinates for Lightning Claws GLB", clawsMesh.texCoords)
+        assertEquals(0, clawsMesh.data.size % 10)
         assertTrue("Expected distinct geometry between Hammer+Shield and Twin Lightning Claws", hammerMesh.vertexCount != clawsMesh.vertexCount || !hammerMesh.data.contentEquals(clawsMesh.data))
-        for (v in clawsMesh.data) assertTrue(v.isFinite())
+
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var i = 0
+        while (i < clawsMesh.data.size) {
+            val x = clawsMesh.data[i]
+            val y = clawsMesh.data[i + 1]
+            val z = clawsMesh.data[i + 2]
+            assertTrue(x.isFinite() && y.isFinite() && z.isFinite())
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            i += 10
+        }
+        val glbHeight = maxY - minY
+        assertEquals(0f, minY, 0.005f)
+        assertEquals(0.923f, glbHeight, 0.02f)
+
+        var bMinX = Float.POSITIVE_INFINITY
+        var bMaxX = Float.NEGATIVE_INFINITY
+        var bMinZ = Float.POSITIVE_INFINITY
+        var bMaxZ = Float.NEGATIVE_INFINITY
+        i = 0
+        while (i < clawsMesh.data.size) {
+            val y = clawsMesh.data[i + 1]
+            if (y <= glbHeight * 0.045f) {
+                val x = clawsMesh.data[i]
+                val z = clawsMesh.data[i + 2]
+                if (x < bMinX) bMinX = x
+                if (x > bMaxX) bMaxX = x
+                if (z < bMinZ) bMinZ = z
+                if (z > bMaxZ) bMaxZ = z
+            }
+            i += 10
+        }
+        assertEquals(0f, (bMinX + bMaxX) * 0.5f, 0.02f)
+        assertEquals(0f, (bMinZ + bMaxZ) * 0.5f, 0.02f)
+        assertTrue("Lightning Claws must extend along +X", maxX > 0.25f)
+        assertTrue("Terminator backpack/base must extend along -X", minX < -0.20f)
     }
 
     @Test
@@ -1237,7 +1281,7 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(24, byId.size)
+        assertEquals(26, byId.size)
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -1349,15 +1393,15 @@ class TacticalEngineTest {
         assertEquals(6, termis.terminatorClawsProfile?.attacksPerModel)
 
         val dread = byId.getValue("dreadnought")
-        assertEquals(180, dread.points) // 170 + 10 Macro Plasma
+        assertEquals(180, dread.points)
         assertEquals(20, dread.moveCm) // 8"
         assertEquals(10, dread.toughness)
         assertEquals(2, dread.save)
         assertEquals(12, dread.woundsPerModel)
         assertEquals(4, dread.objectiveControl)
-        assertEquals(2, dread.ballisticSkill) // BS 2+
-        assertEquals(4, dread.attacksPerModel) // D6+1 avg
-        assertEquals(5, dread.meleeDamage) // Redemptor Fist D3+3 avg
+        assertEquals(3, dread.ballisticSkill) // BS 3+
+        assertEquals(12, dread.attacksPerModel) // Heavy Onslaught Gatling Cannon
+        assertEquals(5, dread.meleeDamage) // Redemptor Fist D5
         assertEquals(3, dread.meleeArmorPen)
 
         // --- Tyranids (11e) ---
@@ -2091,11 +2135,12 @@ class TacticalEngineTest {
         val meltaFarPreview = TacticalRules.canTarget(brutalis, flyTarget, WeaponMode.PISTOL, map, all)!!
         assertEquals(0, meltaFarPreview.meltaBonus)
 
-        // Engaged in melee: Multi-melta (non-pistol) and Icarus are locked out
+        // Engaged in melee: Big Guns Never Tire allows Monster/Vehicle to shoot ranged weapons in melee (at -1 to Hit)
         val engagedFoe = flyTarget.copy(uid = "eng1", x = 3, y = 6, worldX = 3f, worldY = 6f)
         val engagedList = listOf(brutalis, engagedFoe)
-        assertFalse("Non-pistol Twin multi-melta cannot fire in melee", TacticalRules.canUseMode(brutalis, WeaponMode.PISTOL, engagedList))
-        assertFalse("Twin Icarus cannot fire in melee", TacticalRules.canUseMode(brutalis, WeaponMode.AUX_RANGED, engagedList))
+        assertTrue("Vehicle Twin multi-melta can fire in melee (Big Guns Never Tire)", TacticalRules.canUseMode(brutalis, WeaponMode.PISTOL, engagedList))
+        assertTrue("Vehicle Twin Icarus can fire in melee (Big Guns Never Tire)", TacticalRules.canUseMode(brutalis, WeaponMode.AUX_RANGED, engagedList))
+        assertEquals(4, TacticalRules.computeHitRollNeeded(brutalis, WeaponMode.PISTOL, CoverTag.OPEN, isMelee = false, defender = engagedFoe, allUnits = engagedList)) // BS3+ +1 = 4+
         assertTrue("Brutalis Talons melee works in melee", TacticalRules.canUseMode(brutalis, WeaponMode.MAIN, engagedList))
 
         // Verify Melta +3D and Twin-Linked wound reroll in resolveAttack (per-attack loop):
@@ -3311,6 +3356,65 @@ class TacticalEngineTest {
         assertTrue(boltMesh.vertexCount > 100)
         assertTrue(chainMesh.vertexCount > 100)
         assertNotEquals(boltMesh.vertexCount, chainMesh.vertexCount)
+
+        val catalogBoltMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.LEGIONARY, "")
+        val catalogChainMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(
+            UnitArchetype.LEGIONARY,
+            com.example.model.LegionaryWeaponChoice.CHAINSWORD.name
+        )
+        assertNotEquals(catalogBoltMesh.vertexCount, catalogChainMesh.vertexCount)
+
+        fun assertValidLegionaryGlb(label: String, mesh: com.example.ui.battle.MeshGeometry) {
+            assertTrue("Expected high-detail GLB mesh for $label", mesh.vertexCount > 100_000)
+            assertNotNull("Expected embedded texture for $label", mesh.textureBytes)
+            assertNotNull("Expected UV coordinates for $label", mesh.texCoords)
+            assertEquals(0, mesh.data.size % 10)
+
+            var minX = Float.POSITIVE_INFINITY
+            var maxX = Float.NEGATIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            var i = 0
+            while (i < mesh.data.size) {
+                val x = mesh.data[i]
+                val y = mesh.data[i + 1]
+                val z = mesh.data[i + 2]
+                assertTrue(x.isFinite() && y.isFinite() && z.isFinite())
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+                i += 10
+            }
+            val glbHeight = maxY - minY
+            assertEquals(0f, minY, 0.005f)
+            assertEquals(0.85f, glbHeight, 0.02f)
+
+            var bMinX = Float.POSITIVE_INFINITY
+            var bMaxX = Float.NEGATIVE_INFINITY
+            var bMinZ = Float.POSITIVE_INFINITY
+            var bMaxZ = Float.NEGATIVE_INFINITY
+            i = 0
+            while (i < mesh.data.size) {
+                val y = mesh.data[i + 1]
+                if (y <= glbHeight * 0.045f) {
+                    val x = mesh.data[i]
+                    val z = mesh.data[i + 2]
+                    if (x < bMinX) bMinX = x
+                    if (x > bMaxX) bMaxX = x
+                    if (z < bMinZ) bMinZ = z
+                    if (z > bMaxZ) bMaxZ = z
+                }
+                i += 10
+            }
+            assertEquals(0f, (bMinX + bMaxX) * 0.5f, 0.02f)
+            assertEquals(0f, (bMinZ + bMaxZ) * 0.5f, 0.02f)
+            assertTrue("$label forward weapon must extend along +X", maxX > 0.25f)
+            assertTrue("$label backpack/base must extend along -X", minX < -0.15f)
+        }
+
+        assertValidLegionaryGlb("Legionaries BOLTGUN", catalogBoltMesh)
+        assertValidLegionaryGlb("Legionaries CHAINSWORD", catalogChainMesh)
     }
 
     @Test
@@ -3398,7 +3502,7 @@ class TacticalEngineTest {
         assertEquals(2, chaosLordBase.skillCooldown)
         assertEquals("Dark Pacts", chaosLordBase.passiveName)
         assertEquals("Chance for Glory", chaosLordBase.skillName)
-        assertEquals(listOf("legionaries"), chaosLordBase.leadableIds)
+        assertEquals(listOf("legionaries", "traitor_guardsmen"), chaosLordBase.leadableIds)
 
         // Strictly 6 combinations: 3 Slot-1 options x 2 Slot-2 options = 2 weapons per loadout
         val choices = com.example.model.ChaosLordWeaponChoice.entries
@@ -3429,6 +3533,28 @@ class TacticalEngineTest {
                 assertTrue("Non-finite vertex in Chaos Lord ${choice.name}", v.isFinite())
             }
         }
+
+        // Verify ACCURSED_FIST loads the high-detail textured GLB while other loadouts keep procedural meshes
+        val accursedFistGlbMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(
+            UnitArchetype.CHAOS_LORD,
+            com.example.model.ChaosLordWeaponChoice.ACCURSED_FIST.name
+        )
+        assertTrue("Expected high-detail GLB mesh for Chaos Lord ACCURSED_FIST", accursedFistGlbMesh.vertexCount > 100000)
+        assertNotNull("Expected embedded 2048x2048 texture for Chaos Lord ACCURSED_FIST", accursedFistGlbMesh.textureBytes)
+        assertNotNull("Expected UV coordinates for Chaos Lord ACCURSED_FIST", accursedFistGlbMesh.texCoords)
+        assertEquals(1f, accursedFistGlbMesh.data[6], 0.001f)
+        assertEquals(1f, accursedFistGlbMesh.data[7], 0.001f)
+        assertEquals(1f, accursedFistGlbMesh.data[8], 0.001f)
+        assertEquals(1f, accursedFistGlbMesh.data[9], 0.001f)
+        for (v in accursedFistGlbMesh.data) {
+            assertTrue("Non-finite vertex in Chaos Lord ACCURSED_FIST GLB", v.isFinite())
+        }
+
+        val hammerPistolMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(
+            UnitArchetype.CHAOS_LORD,
+            com.example.model.ChaosLordWeaponChoice.HAMMER_PISTOL.name
+        )
+        assertNull("Non-ACCURSED_FIST loadout should keep procedural mesh", hammerPistolMesh.textureBytes)
     }
 
     @Test
@@ -4063,7 +4189,563 @@ class TacticalEngineTest {
         assertFalse(invalidThreeTeam2.canDeploy)
     }
 
+    @Test
+    fun redemptorDreadnoughtLoadoutDutyEternalAndBigGunsNeverTire() {
+        val dreadTpl = DefaultCatalog.defaultTemplates.first { it.id == "dreadnought" }
+        val gauntsTpl = DefaultCatalog.defaultTemplates.first { it.id == "hormagaunts" }
+        val map = Array(14) { Array(16) { TerrainType.OPEN } }
+
+        // 1. Verify full Redemptor Dreadnought weapons & tags
+        assertEquals("Heavy Onslaught Gatling Cannon", dreadTpl.mainWeaponName)
+        assertEquals(12, dreadTpl.attacksPerModel)
+        assertEquals(6, dreadTpl.strength)
+        assertEquals(1, dreadTpl.armorPen)
+        assertEquals(1, dreadTpl.damage)
+        assertTrue(dreadTpl.mainDevastatingWounds)
+        assertEquals(2, dreadTpl.mainSustainedHits)
+
+        assertEquals("Onslaught Gatling Cannon", dreadTpl.pistolWeaponName)
+        assertEquals(8, dreadTpl.pistolAttacks)
+        assertEquals(5, dreadTpl.pistolStrength)
+        assertEquals(1, dreadTpl.pistolArmorPen)
+        assertEquals(1, dreadTpl.pistolDamage)
+        assertTrue(dreadTpl.pistolDevastatingWounds)
+
+        assertEquals("Icarus Rocket Pod", dreadTpl.auxRangedProfile?.name)
+        assertEquals(3, dreadTpl.auxRangedProfile?.attacksPerModel)
+        assertEquals(4, dreadTpl.auxRangedProfile?.antiFly)
+
+        assertEquals("Fragstorm Grenade Launchers", dreadTpl.auxRangedProfile2?.name)
+        assertEquals(4, dreadTpl.auxRangedProfile2?.attacksPerModel)
+        assertEquals(4, dreadTpl.auxRangedProfile2?.strength)
+
+        assertEquals("Redemptor Fist", dreadTpl.meleeWeaponName)
+        assertEquals(5, dreadTpl.meleeAttacks)
+        assertEquals(12, dreadTpl.meleeStrength)
+        assertEquals(3, dreadTpl.meleeArmorPen)
+        assertEquals(5, dreadTpl.meleeDamage)
+
+        val redemptorMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.DREADNOUGHT)
+        assertTrue("Redemptor GLB mesh should load > 50000 vertices", redemptorMesh.vertexCount > 50000)
+        assertNotNull("Redemptor GLB texture should be present", redemptorMesh.textureBytes)
+        assertNotNull("Redemptor GLB UV coords should be present", redemptorMesh.texCoords)
+        assertEquals(1f, redemptorMesh.data[6], 0.001f)
+        assertEquals(1f, redemptorMesh.data[7], 0.001f)
+        assertEquals(1f, redemptorMesh.data[8], 0.001f)
+        assertEquals(1f, redemptorMesh.data[9], 0.001f)
+        for (v in redemptorMesh.data) {
+            assertFalse(v.isNaN())
+            assertFalse(v.isInfinite())
+        }
+
+        val dread = BattleUnit(
+            uid = "d1",
+            template = dreadTpl,
+            faction = Faction.MARINES,
+            x = 2,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = dreadTpl.maxTotalWounds,
+            maxTotalWounds = dreadTpl.maxTotalWounds,
+            moveCmLeft = dreadTpl.moveCm.toFloat()
+        )
+        assertFalse("Duty Eternal is auto passive, not manual SKILL", TacticalRules.canUseMode(dread, WeaponMode.SKILL))
+
+        // 2. Verify Duty Eternal: incoming S > T10 suffers -1 to Wound (needed + 1); S <= 10 unchanged; old -1 damage removed
+        val highStrengthAttacker = BattleUnit(
+            uid = "atk_s12",
+            template = gauntsTpl.copy(squadSize = 1, strength = 12, damage = 5, armorPen = 6, attacksPerModel = 1, ballisticSkill = 2, range = 8),
+            faction = Faction.XENOS,
+            x = 6,
+            y = 6,
+            facing = Facing.WEST,
+            totalWounds = 10,
+            maxTotalWounds = 10,
+            moveCmLeft = 15f
+        )
+        val equalStrengthAttacker = highStrengthAttacker.copy(
+            uid = "atk_s10",
+            template = highStrengthAttacker.template.copy(strength = 10)
+        )
+        assertEquals(4, TacticalRules.computeWoundRollNeeded(highStrengthAttacker, dread, WeaponMode.MAIN, CoverTag.OPEN)) // S12 > T10 normally 3+, Duty Eternal -> 4+
+        assertEquals(4, TacticalRules.computeWoundRollNeeded(equalStrengthAttacker, dread, WeaponMode.MAIN, CoverTag.OPEN)) // S10 == T10 -> still 4+
+
+        // Hit 4, Wound 4 (needs 4+ with Duty Eternal), Save 7+ auto-fail -> deals full 5 damage (no -1 damage reduction!)
+        val detRng = object : Random() {
+            private val seq = intArrayOf(4, 4)
+            private var i = 0
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = seq[i++ % seq.size]
+        }
+        val dutyOut = TacticalRules.resolveAttack(highStrengthAttacker, dread, listOf(highStrengthAttacker, dread), WeaponMode.MAIN, map, rng = detRng)
+        assertEquals(5, dutyOut.totalDamageDealt)
+        assertEquals(7, dutyOut.updatedTargets.first().totalWounds)
+        assertTrue(dutyOut.logEntries.first().steps.any { it.phaseName == "WOUND" && it.note.contains("DUTY ETERNAL") })
+
+        // 3. Verify Big Guns Never Tire & firing ALL ranged weapons + Melee in one turn even while engaged
+        val engagedEnemy = BattleUnit(
+            uid = "e_adj",
+            template = gauntsTpl.copy(woundsPerModel = 20, squadSize = 1, toughness = 5, save = 4),
+            faction = Faction.XENOS,
+            x = 3,
+            y = 6,
+            facing = Facing.WEST,
+            totalWounds = 20,
+            maxTotalWounds = 20,
+            moveCmLeft = 15f
+        )
+        val allEngaged = listOf(dread, engagedEnemy)
+        assertTrue(TacticalRules.canUseMode(dread, WeaponMode.MAIN, allEngaged))
+        assertTrue(TacticalRules.canUseMode(dread, WeaponMode.PISTOL, allEngaged))
+        assertTrue(TacticalRules.canUseMode(dread, WeaponMode.AUX_RANGED, allEngaged))
+        assertTrue(TacticalRules.canUseMode(dread, WeaponMode.AUX_RANGED_2, allEngaged))
+        assertTrue(TacticalRules.canUseMode(dread, WeaponMode.MELEE, allEngaged))
+
+        // Big Guns Never Tire applies -1 to Hit (BS 3+ -> 4+) when engaged in melee
+        val engagedMainPreview = TacticalRules.canTarget(dread, engagedEnemy, WeaponMode.MAIN, map, allEngaged)!!
+        assertFalse(engagedMainPreview.isMelee)
+        assertEquals(4, engagedMainPreview.hitRollNeeded)
+
+        val step1 = TacticalRules.resolveAttack(dread, engagedEnemy, allEngaged, WeaponMode.MAIN, map, Random(1)).updatedAttacker
+        assertTrue(step1.hasFiredMain)
+        assertFalse(step1.hasShot) // Still has Onslaught, Icarus, Fragstorm unfired!
+        assertTrue(step1.canShoot)
+        assertFalse(TacticalRules.canUseMode(step1, WeaponMode.MAIN, allEngaged))
+        assertTrue(TacticalRules.canUseMode(step1, WeaponMode.PISTOL, allEngaged))
+
+        val step2 = TacticalRules.resolveAttack(step1, engagedEnemy, listOf(step1, engagedEnemy), WeaponMode.PISTOL, map, Random(2)).updatedAttacker
+        assertTrue(step2.hasFiredPistol)
+        assertFalse(step2.hasShot)
+        assertTrue(TacticalRules.canUseMode(step2, WeaponMode.AUX_RANGED, listOf(step2, engagedEnemy)))
+
+        val step3 = TacticalRules.resolveAttack(step2, engagedEnemy, listOf(step2, engagedEnemy), WeaponMode.AUX_RANGED, map, Random(3)).updatedAttacker
+        assertTrue(step3.hasFiredAux)
+        assertFalse(step3.hasShot)
+        assertTrue(TacticalRules.canUseMode(step3, WeaponMode.AUX_RANGED_2, listOf(step3, engagedEnemy)))
+
+        val step4 = TacticalRules.resolveAttack(step3, engagedEnemy, listOf(step3, engagedEnemy), WeaponMode.AUX_RANGED_2, map, Random(4)).updatedAttacker
+        assertTrue(step4.hasFiredAux2)
+        assertTrue(step4.hasShot) // All 4 guns fired!
+        assertFalse(step4.canShoot)
+        assertTrue("Can still fight with Redemptor Fist after firing all guns", TacticalRules.canUseMode(step4, WeaponMode.MELEE, listOf(step4, engagedEnemy)))
+
+        val step5 = TacticalRules.resolveAttack(step4, engagedEnemy, listOf(step4, engagedEnemy), WeaponMode.MELEE, map, Random(5)).updatedAttacker
+        assertTrue(step5.hasFought)
+        assertFalse(TacticalRules.canUseMode(step5, WeaponMode.MELEE, listOf(step5, engagedEnemy)))
+    }
+
+    @Test
+    fun possessedCatalogMeshDarkPactUnholyBloodshedAndSerialization() {
+        val possessedTpl = DefaultCatalog.defaultTemplates.first { it.id == "possessed" }
+        assertEquals(Faction.BLACK_LEGION, possessedTpl.faction)
+        assertEquals(UnitArchetype.POSSESSED, possessedTpl.archetype)
+        assertEquals(40, possessedTpl.baseDiameterMm)
+        assertEquals(5, possessedTpl.squadSize)
+        assertEquals(3, possessedTpl.woundsPerModel)
+        assertEquals(6, possessedTpl.toughness)
+        assertEquals(3, possessedTpl.save)
+        assertEquals(5, possessedTpl.invulnSave)
+        assertEquals(23, possessedTpl.moveCm)
+        assertEquals(5, possessedTpl.strength)
+        assertEquals(1, possessedTpl.armorPen)
+        assertEquals(2, possessedTpl.damage)
+        assertEquals(4, possessedTpl.attacksPerModel)
+        assertEquals(0, possessedTpl.skillCooldown)
+        assertTrue(possessedTpl.skillName.contains("Unholy Bloodshed"))
+        assertTrue(DefaultCatalog.defaultBlackLegionRoster().any { it.templateId == "possessed" })
+
+        val mesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.POSSESSED, "")
+        assertTrue("Possessed.glb should load > 100000 vertices (was ${mesh.vertexCount})", mesh.vertexCount > 100_000)
+        assertNotNull("Possessed.glb texture should be present", mesh.textureBytes)
+        assertNotNull("Possessed.glb UV coords should be present", mesh.texCoords)
+        assertTrue(mesh.data.all { it.isFinite() })
+
+        val map = Array(14) { Array(16) { TerrainType.OPEN } }
+        val possessed = BattleUnit(
+            uid = "pos1",
+            template = possessedTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = possessedTpl.maxTotalWounds,
+            maxTotalWounds = possessedTpl.maxTotalWounds,
+            moveCmLeft = possessedTpl.moveCm.toFloat()
+        )
+        val armoredTargetTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }.copy(
+            save = 2,
+            invulnSave = 2,
+            woundsPerModel = 10,
+            squadSize = 1
+        )
+        val armoredTarget = BattleUnit(
+            uid = "arm1",
+            template = armoredTargetTpl,
+            faction = Faction.MARINES,
+            x = 6,
+            y = 6,
+            facing = Facing.WEST,
+            totalWounds = 10,
+            maxTotalWounds = 10,
+            moveCmLeft = 15f
+        )
+
+        assertTrue(TacticalRules.hasDarkPactPassive(possessed))
+        assertFalse("Unholy Bloodshed is auto-passive, no manual SKILL mode", TacticalRules.canUseMode(possessed, WeaponMode.SKILL, listOf(possessed, armoredTarget)))
+
+        // Without Dark Pact -> no Devastating Wounds
+        val noPactPreview = TacticalRules.canTarget(
+            possessed,
+            armoredTarget,
+            WeaponMode.MAIN,
+            map,
+            listOf(possessed, armoredTarget),
+            com.example.model.DarkPactChoice.NONE
+        )!!
+        assertFalse(noPactPreview.devastatingWounds)
+
+        // With Dark Pact selected -> Unholy Bloodshed grants Devastating Wounds preview
+        val pactPreview = TacticalRules.canTarget(
+            possessed,
+            armoredTarget,
+            WeaponMode.MAIN,
+            map,
+            listOf(possessed, armoredTarget),
+            com.example.model.DarkPactChoice.SUSTAINED_HITS_1
+        )!!
+        assertTrue(pactPreview.devastatingWounds)
+
+        // With unholyBloodshedActive already triggered in this phase -> stays active even with DarkPactChoice.NONE
+        val activePhasePreview = TacticalRules.canTarget(
+            possessed.copy(unholyBloodshedActive = true),
+            armoredTarget,
+            WeaponMode.MAIN,
+            map,
+            listOf(possessed, armoredTarget),
+            com.example.model.DarkPactChoice.NONE
+        )!!
+        assertTrue(activePhasePreview.devastatingWounds)
+
+        // Resolve attack taking Dark Pact:
+        // First 2 rolls: Dark Pact 2D6 = 6, 6 (pass Ld 6+). Remaining rolls: Hit 5, Wound 6 (Devastating Wound -> no save even vs 2++!)
+        val devWoundRng = object : Random() {
+            private var call = 0
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                call++
+                return when (call) {
+                    1, 2 -> 6 // Dark Pact 2D6
+                    else -> if ((call - 3) % 2 == 0) 5 else 6 // Hit=5, Wound=6 (crit dev wound!)
+                }
+            }
+        }
+        val singleAtkPossessed = possessed.copy(
+            template = possessedTpl.copy(squadSize = 1, attacksPerModel = 1),
+            totalWounds = 3,
+            maxTotalWounds = 3
+        )
+        val outcome = TacticalRules.resolveAttack(
+            attacker = singleAtkPossessed,
+            primaryTarget = armoredTarget,
+            allUnits = listOf(singleAtkPossessed, armoredTarget),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = devWoundRng,
+            darkPactChoice = com.example.model.DarkPactChoice.SUSTAINED_HITS_1
+        )
+        assertTrue(outcome.updatedAttacker.unholyBloodshedActive)
+        assertEquals(2, outcome.totalDamageDealt) // 6 to wound bypassed 2++ invuln save!
+        assertEquals(8, outcome.updatedTargets.first().totalWounds)
+        assertTrue(outcome.floatingTexts.any { it.second.first.contains("UNHOLY BLOODSHED") })
+        assertTrue(outcome.logEntries.first().steps.any { it.note.contains("DEVASTATING") })
+
+        // Verify RTDB codec preserves unholyBloodshedActive
+        val templatesById = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val battleState = com.example.viewmodel.BattleUiState(
+            active = true,
+            round = 2,
+            activeFaction = Faction.BLACK_LEGION,
+            playerFaction = Faction.BLACK_LEGION,
+            enemyFaction = Faction.MARINES,
+            map = com.example.model.SectorMap(7L, MapGenerator.generateSectorMap(7L)),
+            units = listOf(outcome.updatedAttacker)
+        )
+        val nativeMap = com.example.data.RtdbBattleCodec.serializeBattleToNativeMap(battleState, templatesById, includeTemplates = true)
+        val restoredRtdb = com.example.data.RtdbBattleCodec.applyBattleMapToState(
+            battleMap = nativeMap,
+            current = com.example.viewmodel.BattleUiState(),
+            fallbackTemplates = templatesById
+        )!!
+        assertTrue(restoredRtdb.units.first().unholyBloodshedActive)
+
+        // Verify AI picks Dark Pact automatically for Possessed (preferring Sustained Hits 1 into Devastating Wounds)
+        val aiDecision = AiController.decideNextAction(
+            aiFaction = Faction.BLACK_LEGION,
+            units = listOf(possessed, armoredTarget),
+            map = map
+        )
+        assertTrue(aiDecision is AiDecision.Attack)
+        val aiAttack = aiDecision as AiDecision.Attack
+        assertEquals(com.example.model.DarkPactChoice.SUSTAINED_HITS_1, aiAttack.darkPactChoice)
+    }
+
+    @Test
+    fun possessedChampionCatalogMeshLeaderMaxTwoDarkPactRerollAndApBuff() {
+        val champTpl = DefaultCatalog.defaultTemplates.first { it.id == "possessed_champion" }
+        assertEquals(Faction.BLACK_LEGION, champTpl.faction)
+        assertEquals(UnitArchetype.POSSESSED_CHAMPION, champTpl.archetype)
+        assertEquals(com.example.model.UnitRoleCategory.CHARACTER, champTpl.category)
+        assertFalse(champTpl.isHero)
+        assertEquals(1, champTpl.squadSize)
+        assertEquals(23, champTpl.moveCm) // M 9"
+        assertEquals(6, champTpl.toughness)
+        assertEquals(3, champTpl.save)
+        assertEquals(5, champTpl.woundsPerModel)
+        assertEquals(6, champTpl.leadership)
+        assertEquals(1, champTpl.objectiveControl)
+        assertEquals(5, champTpl.invulnSave)
+        assertEquals(40, champTpl.baseDiameterMm)
+        assertEquals(listOf("possessed"), champTpl.leadableIds)
+
+        // Main weapon: Hideous mutations (A5 WS3+ S6 AP-1 D2 Sustained Hits 1)
+        assertEquals("Hideous mutations", champTpl.mainWeaponName)
+        assertEquals(5, champTpl.attacksPerModel)
+        assertEquals(3, champTpl.weaponSkill)
+        assertEquals(6, champTpl.strength)
+        assertEquals(1, champTpl.armorPen)
+        assertEquals(2, champTpl.damage)
+        assertEquals(1, champTpl.mainSustainedHits)
+
+        // Extra weapon: Astartes chainblade (A7 WS3+ S5 AP-1 D1 Extra Attacks + Sustained Hits 1)
+        val chainblade = champTpl.auxRangedProfile!!
+        assertEquals("Astartes chainblade", chainblade.name)
+        assertEquals(1, chainblade.range)
+        assertEquals(7, chainblade.attacksPerModel)
+        assertEquals(3, chainblade.skill)
+        assertEquals(5, chainblade.strength)
+        assertEquals(1, chainblade.armorPen)
+        assertEquals(1, chainblade.damage)
+        assertEquals(1, chainblade.sustainedHits)
+
+        // Verify Possessed_Champion.glb loads cleanly on JVM
+        val mesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.POSSESSED_CHAMPION, "")
+        assertTrue(
+            "Possessed_Champion.glb should have high-poly mesh (>100000 verts), got ${mesh.vertexCount}",
+            mesh.vertexCount > 100_000
+        )
+        assertNotNull("Possessed_Champion.glb texture should be embedded", mesh.textureBytes)
+        assertNotNull("Possessed_Champion.glb UV coords should be present", mesh.texCoords)
+        assertTrue(mesh.data.all { it.isFinite() })
+
+        val map = Array(14) { Array(16) { TerrainType.OPEN } }
+        val champ = BattleUnit(
+            uid = "pc1",
+            template = champTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = champTpl.maxTotalWounds,
+            maxTotalWounds = champTpl.maxTotalWounds,
+            moveCmLeft = champTpl.moveCm.toFloat()
+        )
+        val possessedTpl = DefaultCatalog.defaultTemplates.first { it.id == "possessed" }
+        val possessed = BattleUnit(
+            uid = "pos1",
+            template = possessedTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = possessedTpl.maxTotalWounds,
+            maxTotalWounds = possessedTpl.maxTotalWounds,
+            moveCmLeft = possessedTpl.moveCm.toFloat()
+        )
+        val legionariesTpl = DefaultCatalog.defaultTemplates.first { it.id == "legionaries" }
+        val legionaries = BattleUnit(
+            uid = "leg1",
+            template = legionariesTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 4,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = legionariesTpl.maxTotalWounds,
+            maxTotalWounds = legionariesTpl.maxTotalWounds,
+            moveCmLeft = legionariesTpl.moveCm.toFloat()
+        )
+        val guardsmenTpl = DefaultCatalog.defaultTemplates.first { it.id == "traitor_guardsmen" }
+        val guardsmen = BattleUnit(
+            uid = "tg1",
+            template = guardsmenTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 4,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = guardsmenTpl.maxTotalWounds,
+            maxTotalWounds = guardsmenTpl.maxTotalWounds,
+            moveCmLeft = guardsmenTpl.moveCm.toFloat()
+        )
+
+        // Leader restriction: ONLY Possessed
+        assertTrue(TacticalRules.canLeadSquad(champ, possessed))
+        assertFalse(TacticalRules.canLeadSquad(champ, legionaries))
+        assertFalse(TacticalRules.canLeadSquad(champ, guardsmen))
+
+        // Max 2 Possessed Champions per team
+        val templatesById = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val twoChampSetup = com.example.viewmodel.SetupUiState(
+            playerFaction = Faction.BLACK_LEGION,
+            enemyFaction = Faction.MARINES,
+            templates = templatesById,
+            p1Roster = listOf(
+                com.example.model.RosterSlot("s1", "possessed_champion"),
+                com.example.model.RosterSlot("s2", "possessed_champion")
+            ),
+            p2Enabled = false,
+            p3Roster = listOf(com.example.model.RosterSlot("e1", "intercessors")),
+            p4Enabled = false
+        )
+        assertNull(twoChampSetup.validationWarning)
+        val threeChampSetup = twoChampSetup.copy(
+            p1Roster = twoChampSetup.p1Roster + com.example.model.RosterSlot("s3", "possessed_champion")
+        )
+        assertNotNull(threeChampSetup.validationWarning)
+        assertTrue(threeChampSetup.validationWarning!!.contains("Possessed Champion"))
+
+        // Auto-skill + Extra Melee availability
+        assertTrue(TacticalRules.hasDarkPactPassive(champ))
+        assertTrue(champ.hasExtraMelee)
+        assertFalse("Possessed Champion skill is auto-passive (no manual SKILL mode)", TacticalRules.canUseMode(champ, WeaponMode.SKILL, listOf(champ, possessed)))
+
+        val targetTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }.copy(
+            woundsPerModel = 20,
+            squadSize = 1,
+            save = 3,
+            invulnSave = null
+        )
+        val target = BattleUnit(
+            uid = "m1",
+            template = targetTpl,
+            faction = Faction.MARINES,
+            x = 6,
+            y = 6,
+            facing = Facing.WEST,
+            totalWounds = 20,
+            maxTotalWounds = 20,
+            moveCmLeft = 15f
+        )
+
+        // Attack 1 (EXTRA_MELEE = Astartes chainblade):
+        // Initial Dark Pact 2D6 = 1+1 = 2 (FAIL Ld 6+) -> auto 1x reroll = 4+4 = 8 (PASS!) -> grants AP-1 on ALL weapons!
+        val rerollPassRng = object : Random() {
+            private var call = 0
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                call++
+                return when (call) {
+                    1, 2 -> 1 // initial Dark Pact 2D6 = 2 (fail)
+                    3, 4 -> 4 // reroll Dark Pact 2D6 = 8 (pass!)
+                    else -> 4 // hits/wounds/saves = 4
+                }
+            }
+        }
+        val singleAttackerChamp = champ.copy(
+            attachedLeaderUid = null,
+            bodyguardUid = possessed.uid
+        )
+        val partnerPossessed = possessed.copy(
+            attachedLeaderUid = champ.uid
+        )
+        val outcome1 = TacticalRules.resolveAttack(
+            attacker = singleAttackerChamp,
+            primaryTarget = target,
+            allUnits = listOf(singleAttackerChamp, partnerPossessed, target),
+            mode = WeaponMode.EXTRA_MELEE,
+            map = map,
+            rng = rerollPassRng,
+            darkPactChoice = com.example.model.DarkPactChoice.LETHAL_HITS
+        )
+        val buffedChamp = outcome1.updatedAttacker
+        assertTrue("Dark Pact fail should consume 1x reroll", buffedChamp.darkPactRerollUsed)
+        assertTrue("Passed Dark Pact should grant AP-1 buff on all weapons", buffedChamp.darkPactApBuffActive)
+        assertTrue("Extra melee alone must not lock main melee", !buffedChamp.hasFought)
+        assertTrue("Extra melee should mark hasUsedExtraMelee", buffedChamp.hasUsedExtraMelee)
+        // Attached Possessed partner also gets the AP-1 buff and Unholy Bloodshed + reroll flag
+        val updatedPossessed = outcome1.updatedTargets.firstOrNull { it.uid == partnerPossessed.uid }
+        assertNotNull(updatedPossessed)
+        assertTrue(updatedPossessed!!.darkPactApBuffActive)
+        assertTrue(updatedPossessed.darkPactRerollUsed)
+        assertTrue(updatedPossessed.unholyBloodshedActive)
+
+        // Verify AP improved from -1 to -2 on BOTH Astartes chainblade and Hideous mutations
+        assertEquals(2, TacticalRules.weaponAp(buffedChamp, WeaponMode.EXTRA_MELEE))
+        assertEquals(2, TacticalRules.weaponAp(buffedChamp, WeaponMode.MAIN))
+        assertEquals(2, buffedChamp.effectiveMainArmorPen)
+
+        // Verify reroll step + floating text logged
+        val pactStep = outcome1.logEntries.flatMap { it.steps }.first { it.phaseName == "DARK PACT" }
+        assertEquals(2, pactStep.rerolls.size)
+        assertTrue(outcome1.floatingTexts.any { it.second.first.contains("PACT REROLL") })
+        assertTrue(outcome1.floatingTexts.any { it.second.first.contains("AP-1 ALL WEAPONS") })
+
+        // Subsequent attack in same turn where Dark Pact fails again -> must NOT reroll a second time
+        val failNoSecondRerollRng = object : Random() {
+            private var call = 0
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                call++
+                return when (call) {
+                    1, 2 -> 1 // Dark Pact 2D6 = 2 (fail)
+                    3 -> 1 // D3 mortal wound = 1
+                    else -> 4
+                }
+            }
+        }
+        val outcome2 = TacticalRules.resolveAttack(
+            attacker = buffedChamp,
+            primaryTarget = target,
+            allUnits = listOf(buffedChamp, updatedPossessed, target),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = failNoSecondRerollRng,
+            darkPactChoice = com.example.model.DarkPactChoice.SUSTAINED_HITS_1
+        )
+        val pactStep2 = outcome2.logEntries.flatMap { it.steps }.first { it.phaseName == "DARK PACT" }
+        assertTrue("Second failed Dark Pact in same turn must not reroll", pactStep2.rerolls.isEmpty())
+        assertEquals(4, outcome2.updatedAttacker.totalWounds) // 5W - 1 MW
+
+        // Verify RTDB codec preserves darkPactApBuffActive & darkPactRerollUsed
+        val battleState = com.example.viewmodel.BattleUiState(
+            active = true,
+            round = 2,
+            activeFaction = Faction.BLACK_LEGION,
+            playerFaction = Faction.BLACK_LEGION,
+            enemyFaction = Faction.MARINES,
+            map = com.example.model.SectorMap(7L, MapGenerator.generateSectorMap(7L)),
+            units = listOf(buffedChamp)
+        )
+        val nativeMap = com.example.data.RtdbBattleCodec.serializeBattleToNativeMap(battleState, templatesById, includeTemplates = true)
+        val restoredRtdb = com.example.data.RtdbBattleCodec.applyBattleMapToState(
+            battleMap = nativeMap,
+            current = com.example.viewmodel.BattleUiState(),
+            fallbackTemplates = templatesById
+        )!!
+        assertTrue(restoredRtdb.units.first().darkPactApBuffActive)
+        assertTrue(restoredRtdb.units.first().darkPactRerollUsed)
+
+        // Verify AI picks EXTRA_MELEE + LETHAL_HITS for Possessed Champion
+        val aiDecision = AiController.decideNextAction(
+            aiFaction = Faction.BLACK_LEGION,
+            units = listOf(champ, target),
+            map = map
+        )
+        assertTrue(aiDecision is AiDecision.Attack)
+        val aiAttack = aiDecision as AiDecision.Attack
+        assertEquals(WeaponMode.EXTRA_MELEE, aiAttack.mode)
+        assertEquals(com.example.model.DarkPactChoice.LETHAL_HITS, aiAttack.darkPactChoice)
+    }
 }
+
 
 
 

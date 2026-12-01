@@ -47,6 +47,8 @@ object UnitMeshSculptor3D {
             UnitArchetype.LEGIONARY -> buildBlackLegionLegionary(m, useChainsword = variant == "CHAINSWORD")
             UnitArchetype.CHAOS_LORD -> buildChaosLord(m, variant)
             UnitArchetype.CHAOS_SPAWN -> buildChaosSpawn(m)
+            UnitArchetype.POSSESSED,
+            UnitArchetype.POSSESSED_CHAMPION -> buildBlackLegionLegionary(m, useChainsword = true)
             UnitArchetype.TRAITOR_GUARDSMAN -> buildTraitorGuardsman(m, isSergeant = variant == "SERGEANT")
 
             UnitArchetype.TERMAGANT -> buildTermagant(m)

@@ -294,7 +294,7 @@ object GlbLoader3D {
                         cg = col[vi * cComp + 1] * baseG
                         cb = col[vi * cComp + 2] * baseB
                         ca = if (cComp >= 4) col[vi * cComp + 3] * baseA else baseA
-                    } else if (kotlin.math.abs(baseR - 0.5f) < 0.01f && kotlin.math.abs(baseG - 0.5f) < 0.01f && kotlin.math.abs(baseB - 0.5f) < 0.01f) {
+                    } else if (p.textureBytes == null && kotlin.math.abs(baseR - 0.5f) < 0.01f && kotlin.math.abs(baseG - 0.5f) < 0.01f && kotlin.math.abs(baseB - 0.5f) < 0.01f) {
                         val painted = colorizeAssaultTerminator(pos[vi * 3], pos[vi * 3 + 1], pos[vi * 3 + 2], nx, ny, nz, baseR, baseG, baseB, baseA)
                         cr = painted[0]; cg = painted[1]; cb = painted[2]; ca = painted[3]
                     } else {
@@ -400,12 +400,15 @@ object GlbLoader3D {
             val matIdx = prim.optInt("material")
             if (matIdx != null && materials != null) {
                 val mat = materials.getOrNull(matIdx) as? Map<*, *>
+                if (mat != null) {
+                    br = 1f; bg = 1f; bb = 1f; ba = 1f
+                }
                 val pbr = mat?.obj("pbrMetallicRoughness")
                 val bcf = pbr?.arr("baseColorFactor")
                 if (bcf != null && bcf.size >= 3) {
-                    br = bcf.dbl(0, 0.5).toFloat().coerceIn(0f, 1f)
-                    bg = bcf.dbl(1, 0.5).toFloat().coerceIn(0f, 1f)
-                    bb = bcf.dbl(2, 0.5).toFloat().coerceIn(0f, 1f)
+                    br = bcf.dbl(0, 1.0).toFloat().coerceIn(0f, 1f)
+                    bg = bcf.dbl(1, 1.0).toFloat().coerceIn(0f, 1f)
+                    bb = bcf.dbl(2, 1.0).toFloat().coerceIn(0f, 1f)
                     ba = if (bcf.size >= 4) bcf.dbl(3, 1.0).toFloat().coerceIn(0f, 1f) else 1f
                 }
                 val baseTexIdx = pbr?.obj("baseColorTexture")?.optInt("index")

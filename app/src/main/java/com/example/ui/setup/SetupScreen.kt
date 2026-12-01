@@ -690,6 +690,12 @@ private fun SkirmishLoadoutPane(
             t != null && (t.archetype == UnitArchetype.CHAOS_SPAWN || t.id == "chaos_spawn")
         }
     }
+    val teamPossessedChampCount = remember(teamRosters, state.templates) {
+        teamRosters.count { slot ->
+            val t = state.templates[slot.templateId]
+            t != null && (t.archetype == UnitArchetype.POSSESSED_CHAMPION || t.id == "possessed_champion")
+        }
+    }
 
     val availableTemplates = remember(state.templates, commander.faction) {
         state.templates.values
@@ -843,6 +849,7 @@ private fun SkirmishLoadoutPane(
                             ) {
                                 val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus")
                                 val isChaosSpawn = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn")
+                                val isPossessedChamp = tpl != null && (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: slot.templateId,
@@ -863,7 +870,7 @@ private fun SkirmishLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isChaosSpawn) {
+                                    } else if (isChaosSpawn || isPossessedChamp) {
                                         Text(
                                             text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,
@@ -876,6 +883,8 @@ private fun SkirmishLoadoutPane(
                                     val weaponSummary = if (tpl.archetype == UnitArchetype.CHAOS_LORD) {
                                         val secondName = tpl.auxMeleeProfile?.name ?: tpl.pistolWeaponName
                                         "${tpl.mainWeaponName} + $secondName"
+                                    } else if (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION && tpl.auxRangedProfile != null) {
+                                        "${tpl.mainWeaponName} + ${tpl.auxRangedProfile.name}"
                                     } else {
                                         tpl.mainWeaponName
                                     }
@@ -1140,10 +1149,12 @@ private fun SkirmishLoadoutPane(
                     items(catTemplates, key = { it.id }) { tpl ->
                         val isHero = tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus"
                         val isChaosSpawn = tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn"
+                        val isPossessedChamp = tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion"
                         val canAfford = teamPoints + tpl.points <= state.pointLimit
                         val heroLocked = isHero && teamHasHero
                         val spawnLocked = isChaosSpawn && teamChaosSpawnCount >= 2
-                        val limitLocked = heroLocked || spawnLocked
+                        val champLocked = isPossessedChamp && teamPossessedChampCount >= 2
+                        val limitLocked = heroLocked || spawnLocked || champLocked
                         val canAdd = canAfford && !limitLocked
                         Row(
                             modifier = Modifier
@@ -1152,7 +1163,7 @@ private fun SkirmishLoadoutPane(
                                 .background(RowSlate)
                                 .border(
                                     1.dp,
-                                    if (isHero || isChaosSpawn) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                    if (isHero || isChaosSpawn || isPossessedChamp) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                     CutCornerShape(5.dp)
                                 )
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -1178,7 +1189,7 @@ private fun SkirmishLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isChaosSpawn) {
+                                    } else if (isChaosSpawn || isPossessedChamp) {
                                         Text(
                                             text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,

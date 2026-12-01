@@ -45,6 +45,10 @@ object BattleStateSerializer {
                 put("hasShot", u.hasShot)
                 put("hasFought", u.hasFought)
                 put("hasUsedExtraMelee", u.hasUsedExtraMelee)
+                put("hasFiredMain", u.hasFiredMain)
+                put("hasFiredPistol", u.hasFiredPistol)
+                put("hasFiredAux", u.hasFiredAux)
+                put("hasFiredAux2", u.hasFiredAux2)
                 put("worldX", u.worldX.toDouble())
                 put("worldY", u.worldY.toDouble())
                 put("facingDeg", u.facingDeg.toDouble())
@@ -63,6 +67,9 @@ object BattleStateSerializer {
                 put("meleeChargeBuffActive", u.meleeChargeBuffActive)
                 put("bladeguardRerollBuffActive", u.bladeguardRerollBuffActive)
                 put("legionaryWoundRerollBuffActive", u.legionaryWoundRerollBuffActive)
+                put("unholyBloodshedActive", u.unholyBloodshedActive)
+                put("darkPactApBuffActive", u.darkPactApBuffActive)
+                put("darkPactRerollUsed", u.darkPactRerollUsed)
                 put("brutalisChargeBuffActive", u.brutalisChargeBuffActive)
                 put("brutalisAttackStacks", u.brutalisAttackStacks)
                 put("brutalisStackEarnedThisTurn", u.brutalisStackEarnedThisTurn)
@@ -118,6 +125,10 @@ object BattleStateSerializer {
                         hasShot = o.optBoolean("hasShot", false),
                         hasFought = o.optBoolean("hasFought", false),
                         hasUsedExtraMelee = o.optBoolean("hasUsedExtraMelee", false),
+                        hasFiredMain = o.optBoolean("hasFiredMain", false),
+                        hasFiredPistol = o.optBoolean("hasFiredPistol", false),
+                        hasFiredAux = o.optBoolean("hasFiredAux", false),
+                        hasFiredAux2 = o.optBoolean("hasFiredAux2", false),
                         worldX = o.optDouble("worldX", x.toDouble()).toFloat(),
                         worldY = o.optDouble("worldY", y.toDouble()).toFloat(),
                         facingDeg = o.optDouble("facingDeg", facing.yawDegrees().toDouble()).toFloat(),
@@ -136,6 +147,9 @@ object BattleStateSerializer {
                         meleeChargeBuffActive = o.optBoolean("meleeChargeBuffActive", false),
                         bladeguardRerollBuffActive = o.optBoolean("bladeguardRerollBuffActive", false),
                         legionaryWoundRerollBuffActive = o.optBoolean("legionaryWoundRerollBuffActive", false),
+                        unholyBloodshedActive = o.optBoolean("unholyBloodshedActive", false),
+                        darkPactApBuffActive = o.optBoolean("darkPactApBuffActive", false),
+                        darkPactRerollUsed = o.optBoolean("darkPactRerollUsed", false),
                         brutalisChargeBuffActive = o.optBoolean("brutalisChargeBuffActive", false),
                         brutalisAttackStacks = o.optInt("brutalisAttackStacks", 0).coerceIn(0, 4),
                         brutalisStackEarnedThisTurn = o.optBoolean("brutalisStackEarnedThisTurn", false),

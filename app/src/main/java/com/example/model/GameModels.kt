@@ -100,6 +100,8 @@ enum class UnitArchetype {
     CHAOS_TERMINATOR,
     CHAOS_LORD,
     CHAOS_SPAWN,
+    POSSESSED,
+    POSSESSED_CHAMPION,
     TRAITOR_GUARDSMAN,
     DREADNOUGHT,
     BRUTALIS_DREADNOUGHT,
@@ -228,6 +230,9 @@ data class UnitTemplate(
     val pistolAntiFly: Int = 0,
     val leadableIds: List<String> = emptyList(),
     val auxRangedProfile: WeaponProfile? = null,
+    val auxRangedProfile2: WeaponProfile? = null,
+    val mainDevastatingWounds: Boolean = false,
+    val pistolDevastatingWounds: Boolean = false,
     val auxMeleeProfile: WeaponProfile? = null,
     val warriorMeleeProfile: WeaponProfile? = null,
     val warriorRangedProfile: WeaponProfile? = null,
@@ -562,7 +567,7 @@ data class UnitTemplate(
             archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR || role.contains("Alliance", ignoreCase = true) || role.contains("Death Company", ignoreCase = true) ->
                 UnitRoleCategory.ALLIANCE_IMPERIUM
 
-            archetype == UnitArchetype.CHAOS_LORD || role.contains("Character", ignoreCase = true) ->
+            archetype == UnitArchetype.CHAOS_LORD || archetype == UnitArchetype.POSSESSED_CHAMPION || role.contains("Character", ignoreCase = true) ->
                 UnitRoleCategory.CHARACTER
 
             isHero || archetype == UnitArchetype.CAPTAIN || archetype == UnitArchetype.CAPTAIN_TITUS || archetype == UnitArchetype.MALUM_CAEDO || archetype == UnitArchetype.HIVE_TYRANT ||
@@ -644,6 +649,10 @@ data class BattleUnit(
     val hasShot: Boolean = false,
     val hasFought: Boolean = false,
     val hasUsedExtraMelee: Boolean = false,
+    val hasFiredMain: Boolean = false,
+    val hasFiredPistol: Boolean = false,
+    val hasFiredAux: Boolean = false,
+    val hasFiredAux2: Boolean = false,
     val worldX: Float = x.toFloat(),
     val worldY: Float = y.toFloat(),
     val facingDeg: Float = facing.yawDegrees(),
@@ -662,6 +671,9 @@ data class BattleUnit(
     val meleeChargeBuffActive: Boolean = false,
     val bladeguardRerollBuffActive: Boolean = false,
     val legionaryWoundRerollBuffActive: Boolean = false,
+    val unholyBloodshedActive: Boolean = false,
+    val darkPactApBuffActive: Boolean = false,
+    val darkPactRerollUsed: Boolean = false,
     val brutalisChargeBuffActive: Boolean = false,
     val brutalisAttackStacks: Int = 0,
     val brutalisStackEarnedThisTurn: Boolean = false,
@@ -687,20 +699,23 @@ data class BattleUnit(
         get() = template.archetype == UnitArchetype.MALUM_CAEDO || template.id == "malum_caedo"
     val isChaosLord: Boolean
         get() = template.archetype == UnitArchetype.CHAOS_LORD || template.id == "chaos_lord"
+    val isPossessedChampion: Boolean
+        get() = template.archetype == UnitArchetype.POSSESSED_CHAMPION || template.id == "possessed_champion"
     val isHeroLeader: Boolean
         get() = isHero || template.isHero || isCaptainTitus || isMalumCaedo
     val hasHonourOfUltramar: Boolean
         get() = isCaptainTitus
     val isCharacterLeader: Boolean
-        get() = isHeroLeader || isChaosLord || template.leadableIds.isNotEmpty()
+        get() = isHeroLeader || isChaosLord || isPossessedChampion || template.leadableIds.isNotEmpty()
     val hasDualMelee: Boolean
         get() = template.hasDualMelee
     val hasExtraMelee: Boolean
-        get() = isMalumCaedo
+        get() = isMalumCaedo || (template.auxRangedProfile?.let { it.range <= 1 && it.damage > 0 } == true)
     val hasMultiProfileExtraMelee: Boolean
         get() = isMalumCaedo
     fun activeExtraMeleeProfile(): WeaponProfile? {
-        if (!isMalumCaedo) return null
+        if (!hasExtraMelee) return null
+        if (!isMalumCaedo) return template.auxRangedProfile?.takeIf { it.range <= 1 && it.damage > 0 }
         return when (powerSwordProfile) {
             PowerSwordProfile.STRIKE -> {
                 val base = template.auxRangedProfile?.takeIf { it.range <= 1 }
@@ -746,18 +761,38 @@ data class BattleUnit(
         }
     fun isEnemyOf(other: BattleUnit): Boolean = effectiveTeam != other.effectiveTeam
     fun isAllyOf(other: BattleUnit): Boolean = effectiveTeam == other.effectiveTeam
+    val isMonsterOrVehicle: Boolean
+        get() = template.archetype == UnitArchetype.DREADNOUGHT ||
+            template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT ||
+            template.archetype == UnitArchetype.CARNIFEX ||
+            template.archetype == UnitArchetype.HIVE_TYRANT
     val hasRangedProfile: Boolean
         get() = template.range > 1 ||
             template.hasPistol ||
             template.hasAuxRanged ||
+            template.auxRangedProfile2 != null ||
             template.archetype == UnitArchetype.CARNIFEX ||
             template.archetype == UnitArchetype.HIVE_TYRANT
-    val hasMeleeProfile: Boolean get() = template.range <= 1 || hasCharged
+    val hasMeleeProfile: Boolean get() = template.range <= 1 || hasCharged || (isMonsterOrVehicle && template.meleeAttacks > 0)
     val canAdvance: Boolean get() = isAlive && !hasAdvanced && !hasShot && !hasCharged && !hasFought
     val canCharge: Boolean get() = isAlive && !hasAdvanced && !hasCharged && !hasFought
     val canShoot: Boolean
-        get() = isAlive && !hasShot && !hasCharged && hasRangedProfile &&
-            (!hasAdvanced || template.mainWeaponAssault)
+        get() {
+            if (!isAlive || hasCharged) return false
+            if (hasAdvanced && !template.mainWeaponAssault) {
+                val hasAssaultAux = (template.hasAuxRanged && template.auxRangedProfile?.assault == true && !hasFiredAux) ||
+                    (template.auxRangedProfile2?.assault == true && !hasFiredAux2)
+                if (!hasAssaultAux) return false
+            }
+            return if (isMonsterOrVehicle) {
+                (!hasFiredMain && template.range > 1) ||
+                    (!hasFiredPistol && template.hasPistol && pistolCooldownLeft == 0) ||
+                    (!hasFiredAux && template.hasAuxRanged) ||
+                    (!hasFiredAux2 && template.auxRangedProfile2 != null)
+            } else {
+                !hasShot && hasRangedProfile
+            }
+        }
     val canFight: Boolean get() = isAlive && !hasFought && hasMeleeProfile
     val aliveModels: Int
         get() {
@@ -800,14 +835,17 @@ data class BattleUnit(
             (if (meleeChargeBuffActive && !template.isRangedMain) 1 else 0) +
             (if (brutalisChargeBuffActive && !template.isRangedMain) 1 else 0) +
             (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0) +
+            (if (darkPactApBuffActive) 1 else 0) +
             (if (template.archetype == UnitArchetype.CHAOS_SPAWN) chaosSpawnBuffStacks.coerceIn(0, 2) else 0)).coerceAtMost(6)
 }
 
 enum class WeaponMode {
     MAIN,
+    MELEE,
     EXTRA_MELEE,
     PISTOL,
     AUX_RANGED,
+    AUX_RANGED_2,
     SKILL
 }
 

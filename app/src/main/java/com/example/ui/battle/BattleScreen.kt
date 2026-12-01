@@ -491,9 +491,21 @@ fun BattleScreen(
             } else {
             AnimatedVisibility(visible = state.targetPreview != null) {
                 state.targetPreview?.let { preview ->
+                    val hasChampSkill = selectedUnit?.let { u ->
+                        u.isPossessedChampion ||
+                            "possessed_champion" in u.inheritedPassiveIds ||
+                            TacticalRules.partnerOf(u, state.units)?.isPossessedChampion == true
+                    } == true
+                    val hasPossessedSkill = selectedUnit?.let { u ->
+                        u.template.archetype == UnitArchetype.POSSESSED ||
+                            "possessed" in u.inheritedPassiveIds ||
+                            TacticalRules.partnerOf(u, state.units)?.template?.archetype == UnitArchetype.POSSESSED
+                    } == true
                     TargetPreviewBanner(
                         preview = preview,
                         canChooseDarkPact = selectedUnit?.let { TacticalRules.hasDarkPactPassive(it) } == true,
+                        isPossessed = hasPossessedSkill,
+                        isPossessedChampion = hasChampSkill,
                         leadershipNeeded = selectedUnit?.template?.leadership ?: 6,
                         selectedDarkPact = state.selectedDarkPact,
                         onSelectDarkPact = onSelectDarkPact,
@@ -936,6 +948,8 @@ private fun HudIconButton(
 private fun TargetPreviewBanner(
     preview: TargetPreview,
     canChooseDarkPact: Boolean,
+    isPossessed: Boolean = false,
+    isPossessedChampion: Boolean = false,
     leadershipNeeded: Int,
     selectedDarkPact: DarkPactChoice,
     onSelectDarkPact: (DarkPactChoice) -> Unit,
@@ -1131,7 +1145,16 @@ private fun TargetPreviewBanner(
                 if (canChooseDarkPact) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "DARK PACT (OPTIONAL) • LD $leadershipNeeded+ (FAIL: D3 MW)",
+                        text = when {
+                            isPossessed && isPossessedChampion ->
+                                "DARK PACT • UNHOLY BLOODSHED (+DEV) & PACT MASTERY (1x RR, PASS: AP-1 ALL) • LD $leadershipNeeded+"
+                            isPossessedChampion ->
+                                "DARK PACT • PACT MASTERY (1x REROLL FAIL • PASS: AP-1 ALL WEAPONS) • LD $leadershipNeeded+"
+                            isPossessed ->
+                                "DARK PACT • UNHOLY BLOODSHED (+DEV WOUNDS) • LD $leadershipNeeded+ (FAIL: D3 MW)"
+                            else ->
+                                "DARK PACT (OPTIONAL) • LD $leadershipNeeded+ (FAIL: D3 MW)"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = ImperialGold
                     )
@@ -1348,6 +1371,12 @@ private fun UnitStatusCard(
                     if (unit.legionaryWoundRerollBuffActive) {
                         StatPill("VETERANS", "REROLL W1 (1T)", WarmAmber)
                     }
+                    if (unit.unholyBloodshedActive) {
+                        StatPill("BLOODSHED", "DEV WOUNDS", Color(0xFFFF5A5FL))
+                    }
+                    if (unit.darkPactApBuffActive) {
+                        StatPill("DARK PACT", "AP-1 ALL", WarmAmber)
+                    }
                     if (unit.template.baseDiameterMm > 32) {
                         StatPill("BASE", "${unit.template.baseDiameterMm}mm", ImperialGold)
                     }
@@ -1362,7 +1391,7 @@ private fun UnitStatusCard(
                     }
                     if (unit.isHeroLeader) {
                         StatPill("TYPE", "HERO", ImperialGold)
-                    } else if (unit.isChaosLord) {
+                    } else if (unit.isCharacterLeader) {
                         StatPill("TYPE", "CHARACTER", ImperialGold)
                     }
                     if (unit.bodyguardUid != null && attachedPartner != null) {
@@ -1657,15 +1686,18 @@ private fun UnitStatusCard(
                         sweepProf?.let { com.example.model.PowerSwordProfile.SWEEP to it }
                     ).forEach { (profKind, prof) ->
                         Spacer(Modifier.height(5.dp))
-                        val isActiveProf = unit.powerSwordProfile == profKind
-                        val profApLabel = if (prof.armorPen == 0) "0" else "-${prof.armorPen}"
+                        val isActiveProf = !unit.hasMultiProfileExtraMelee || unit.powerSwordProfile == profKind
+                        val effProfAp = (prof.armorPen + (if (unit.darkPactApBuffActive) 1 else 0)).coerceAtMost(6)
+                        val profApLabel = if (effProfAp == 0) "0" else "-$effProfAp"
                         val profWs = (prof.skill - unit.effectiveHitBonus).coerceIn(2, 6)
                         val profDmg = prof.damage + if (unit.buffTurnsLeft > 0) 1 else 0
                         val profTags = buildString {
                             append("[EXTRA ATTACKS]")
-                            if (prof.devastatingWounds || profKind == com.example.model.PowerSwordProfile.STRIKE) append(" [DEV WOUNDS]")
+                            if (prof.devastatingWounds || (unit.hasMultiProfileExtraMelee && profKind == com.example.model.PowerSwordProfile.STRIKE) || unit.unholyBloodshedActive) {
+                                append(" [DEV WOUNDS]")
+                            }
                             if (prof.sustainedHits > 0) append(" [SUSTAINED ${prof.sustainedHits}]")
-                            if (isActiveProf) append(" • ACTIVE")
+                            if (unit.hasMultiProfileExtraMelee && isActiveProf) append(" • ACTIVE")
                         }
                         Text(
                             text = "${prof.name.uppercase()} $profTags",
@@ -1684,7 +1716,7 @@ private fun UnitStatusCard(
                             StatPill("A", "${prof.attacksPerModel}", TextPrimary)
                             StatPill("WS", "$profWs+", TextPrimary)
                             StatPill("S", "${prof.strength}", TextPrimary)
-                            StatPill("AP", profApLabel, TextPrimary)
+                            StatPill("AP", profApLabel, if (unit.darkPactApBuffActive) WarmAmber else TextPrimary)
                             StatPill("D", "$profDmg", TextPrimary)
                         }
                     }
@@ -2332,6 +2364,75 @@ private fun ActionDock(
                                         softWrap = false
                                     )
                                 }
+                            } else if (selected.template.archetype == UnitArchetype.POSSESSED) {
+                                val active = selected.unholyBloodshedActive
+                                val badgeShape = remember { CutCornerShape(4.dp) }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(badgeShape)
+                                        .background(if (active) Color(0xFF3A1018) else InputDark)
+                                        .border(
+                                            1.dp,
+                                            if (active) CrimsonBright else ImperialGold,
+                                            badgeShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("possessed_bloodshed_badge")
+                                ) {
+                                    Text(
+                                        text = "UNHOLY BLOODSHED (AUTO)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) CrimsonSoft else ImperialGold,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = if (active) "DEV WOUNDS ACTIVE" else "DARK PACT → DEV WOUNDS",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) WarmAmber else TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            } else if (selected.template.archetype == UnitArchetype.POSSESSED_CHAMPION) {
+                                val active = selected.darkPactApBuffActive
+                                val rerollUsed = selected.darkPactRerollUsed
+                                val badgeShape = remember { CutCornerShape(4.dp) }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(badgeShape)
+                                        .background(if (active) Color(0xFF3A2208) else InputDark)
+                                        .border(
+                                            1.dp,
+                                            if (active) WarmAmber else ImperialGold,
+                                            badgeShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("possessed_champion_skill_badge")
+                                ) {
+                                    Text(
+                                        text = "PACT MASTERY (AUTO)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) WarmAmber else ImperialGold,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = when {
+                                            active -> "AP-1 ALL ACTIVE"
+                                            rerollUsed -> "REROLL USED • PASS AP-1"
+                                            else -> "1x RR FAIL • PASS AP-1"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) EmeraldBuff else TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -2467,20 +2568,52 @@ private fun ActionDock(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selected != null && selected.isMonsterOrVehicle && selected.template.isRangedMain) {
+                val mainReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.MAIN, allUnits)
+                val isMainOn = weaponMode == WeaponMode.MAIN
+                val mainTitle = when {
+                    selected.template.mainWeaponName.contains("Heavy Onslaught", ignoreCase = true) -> "H.Gatling"
+                    selected.template.mainWeaponName.contains("Macro Plasma", ignoreCase = true) -> "Plasma"
+                    else -> selected.template.mainWeaponName.take(9)
+                }
+                val mainSub = when {
+                    selected.hasCharged -> "MELEE"
+                    selected.hasAdvanced && !selected.template.mainWeaponAssault -> "NO ADV"
+                    selected.hasFiredMain -> "SHOT"
+                    else -> "SHOOT"
+                }
+                ActionDockButton(
+                    title = mainTitle,
+                    subtitle = mainSub,
+                    icon = null,
+                    containerTop = if (isMainOn) ColorTokens.CyanSurface else ColorTokens.PistolSurface,
+                    containerBottom = PanelIronBottom,
+                    borderColor = if (isMainOn) TacticalCyan else BorderSteel,
+                    textColor = TextPrimary,
+                    enabled = mainReady,
+                    onClick = { onSelectWeaponMode(WeaponMode.MAIN) },
+                    testTag = "monster_main_gun_button"
+                )
+            }
+
             if (selected != null && selected.template.hasPistol) {
                 val pistolReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.PISTOL, allUnits)
                 val isOn = weaponMode == WeaponMode.PISTOL
                 val pistolTitle = when {
+                    selected.template.pistolWeaponName.contains("Onslaught", ignoreCase = true) -> "Onslaught"
+                    selected.template.pistolWeaponName.contains("Multi-melta", ignoreCase = true) -> "M.Melta"
+                    selected.template.pistolWeaponName.contains("Spine", ignoreCase = true) -> "Spines"
                     selected.template.pistolIsPistol -> "Pistol"
                     selected.template.pistolMelta > 0 -> "Melta"
                     else -> "Gun"
                 }
+                val pistolFired = if (selected.isMonsterOrVehicle) selected.hasFiredPistol else selected.hasShot
                 val pistolSubtitle = when {
-                    !selected.template.pistolIsPistol && isEngaged -> "IN MELEE"
+                    !selected.template.pistolIsPistol && !selected.isMonsterOrVehicle && isEngaged -> "IN MELEE"
                     selected.hasAdvanced -> "NO ADV"
                     selected.hasCharged -> "MELEE"
                     selected.pistolCooldownLeft > 0 -> "CD ${selected.pistolCooldownLeft}"
-                    selected.hasShot -> "SHOT"
+                    pistolFired -> "SHOT"
                     selected.template.pistolMelta > 0 -> "MELTA ${selected.template.pistolMelta}"
                     else -> "SHOOT"
                 }
@@ -2507,11 +2640,12 @@ private fun ActionDock(
                     aux.name.contains("Plasma", ignoreCase = true) -> "Plasmagun"
                     else -> "Gun 2"
                 }
+                val auxFired = if (selected.isMonsterOrVehicle) selected.hasFiredAux else selected.hasShot
                 val auxSubtitle = when {
-                    isEngaged && !aux.pistol -> "IN MELEE"
+                    isEngaged && !aux.pistol && !selected.isMonsterOrVehicle -> "IN MELEE"
                     selected.hasAdvanced && !aux.assault -> "NO ADV"
                     selected.hasCharged -> "MELEE"
-                    selected.hasShot -> "SHOT"
+                    auxFired -> "SHOT"
                     aux.melta > 0 -> "MELTA ${aux.melta}"
                     aux.antiFly in 2..6 -> "ANTI-FLY ${aux.antiFly}+"
                     aux.rapidFire > 0 -> "RF ${aux.rapidFire}"
@@ -2528,6 +2662,61 @@ private fun ActionDock(
                     enabled = auxReady,
                     onClick = { onSelectWeaponMode(WeaponMode.AUX_RANGED) },
                     testTag = "aux_ranged_button"
+                )
+            }
+
+            selected?.template?.auxRangedProfile2?.let { aux2 ->
+                val aux2Ready = enabled && TacticalRules.canUseMode(selected, WeaponMode.AUX_RANGED_2, allUnits)
+                val isAux2On = weaponMode == WeaponMode.AUX_RANGED_2
+                val aux2Title = when {
+                    aux2.name.contains("Fragstorm", ignoreCase = true) -> "Fragstorm"
+                    else -> aux2.name.take(9)
+                }
+                val aux2Fired = if (selected.isMonsterOrVehicle) selected.hasFiredAux2 else selected.hasShot
+                val aux2Sub = when {
+                    isEngaged && !aux2.pistol && !selected.isMonsterOrVehicle -> "IN MELEE"
+                    selected.hasAdvanced && !aux2.assault -> "NO ADV"
+                    selected.hasCharged -> "MELEE"
+                    aux2Fired -> "SHOT"
+                    else -> "SHOOT"
+                }
+                ActionDockButton(
+                    title = aux2Title,
+                    subtitle = aux2Sub,
+                    icon = null,
+                    containerTop = if (isAux2On) ColorTokens.CyanSurface else ColorTokens.PistolSurface,
+                    containerBottom = PanelIronBottom,
+                    borderColor = if (isAux2On) TacticalCyan else BorderSteel,
+                    textColor = TextPrimary,
+                    enabled = aux2Ready,
+                    onClick = { onSelectWeaponMode(WeaponMode.AUX_RANGED_2) },
+                    testTag = "aux_ranged_2_button"
+                )
+            }
+
+            if (selected != null && selected.isMonsterOrVehicle && selected.template.isRangedMain && selected.template.meleeAttacks > 0) {
+                val meleeReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.MELEE, allUnits)
+                val isMeleeOn = weaponMode == WeaponMode.MELEE
+                val meleeTitle = when {
+                    selected.template.meleeWeaponName.contains("Fist", ignoreCase = true) -> "Fist"
+                    else -> "Melee"
+                }
+                val meleeSub = when {
+                    selected.hasFought -> "FOUGHT"
+                    selected.hasAdvanced -> "NO ADV"
+                    else -> "MELEE"
+                }
+                ActionDockButton(
+                    title = meleeTitle,
+                    subtitle = meleeSub,
+                    icon = null,
+                    containerTop = if (isMeleeOn) ColorTokens.CyanSurface else PanelIronTop,
+                    containerBottom = PanelIronBottom,
+                    borderColor = if (isMeleeOn) TacticalCyan else BorderSteel,
+                    textColor = if (isMeleeOn) TacticalCyan else TextPrimary,
+                    enabled = meleeReady,
+                    onClick = { onSelectWeaponMode(WeaponMode.MELEE) },
+                    testTag = "monster_melee_button"
                 )
             }
 
@@ -2572,6 +2761,7 @@ private fun ActionDock(
                     selected.hasUsedExtraMelee -> "USED"
                     selected.hasFought -> "LOCKED"
                     selected.hasAdvanced -> "NO ADV"
+                    !selected.hasMultiProfileExtraMelee -> (selected.activeExtraMeleeProfile()?.name ?: "EXTRA").take(10).uppercase()
                     selected.powerSwordProfile == com.example.model.PowerSwordProfile.STRIKE -> "STRIKE"
                     else -> "SWEEP"
                 }
@@ -2640,6 +2830,8 @@ private fun ActionDock(
             if (selected != null &&
                 selected.template.archetype != UnitArchetype.BRUTALIS_DREADNOUGHT &&
                 selected.template.archetype != UnitArchetype.CHAOS_SPAWN &&
+                selected.template.archetype != UnitArchetype.POSSESSED &&
+                selected.template.archetype != UnitArchetype.POSSESSED_CHAMPION &&
                 selected.template.archetype != UnitArchetype.TRAITOR_GUARDSMAN &&
                 selected.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
                 selected.template.archetype != UnitArchetype.BLADEGUARD &&
@@ -2653,13 +2845,15 @@ private fun ActionDock(
                 val isBladeguard = selected.template.archetype == UnitArchetype.BLADEGUARD
                 val isLegionary = selected.template.archetype == UnitArchetype.LEGIONARY
                 val isChaosLord = selected.template.archetype == UnitArchetype.CHAOS_LORD
+                val isDreadnought = selected.template.archetype == UnitArchetype.DREADNOUGHT
                 val isHonourHero = selected.hasHonourOfUltramar
                 val isMeleeSkill = TacticalRules.modeUsesMelee(selected, WeaponMode.SKILL)
-                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isChaosLord || isHonourHero
+                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isChaosLord || isHonourHero || isDreadnought
                 val skillReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.SKILL, allUnits)
                 val isSkillOn = weaponMode == WeaponMode.SKILL
-                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || selected.chaosLordGloryBuffActive || isHonourHero
+                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || selected.chaosLordGloryBuffActive || isHonourHero || isDreadnought
                 val skillSubtitle = when {
+                    isDreadnought -> "AUTO -1W"
                     isHonourHero -> "AUTO 2+"
                     isChaosLord && selected.chaosLordGloryBuffActive -> "GLORY +1"
                     isBuffActive -> "ACTIVE 1T"
@@ -2687,6 +2881,7 @@ private fun ActionDock(
                 }
                 ActionDockButton(
                     title = when {
+                        isDreadnought -> "Duty"
                         isHonourHero -> "Honour"
                         isChaosLord -> "Glory"
                         isTerminator -> "Teleport"
@@ -2702,7 +2897,7 @@ private fun ActionDock(
                     textColor = if (isHonourHero || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isBuffActive) TacticalCyan else WarmAmber,
                     enabled = true,
                     onClick = {
-                        if (isHonourHero) {
+                        if (isHonourHero || isDreadnought) {
                             onSelectWeaponMode(WeaponMode.SKILL)
                             onInspectSkill(selected.template)
                         } else if (skillReady) {
@@ -2725,6 +2920,20 @@ private fun ActionDock(
                         subtitle = "AUTO 2+",
                         icon = null,
                         containerTop = ColorTokens.SkillSurface,
+                        containerBottom = PanelIronBottom,
+                        borderColor = ImperialGold,
+                        textColor = ImperialGold,
+                        enabled = true,
+                        onClick = { onInspectSkill(attachedPartner.template) },
+                        onLongClick = { onInspectSkill(attachedPartner.template) },
+                        testTag = "leader_skill_button"
+                    )
+                } else if (attachedPartner.isPossessedChampion) {
+                    ActionDockButton(
+                        title = "Pact+",
+                        subtitle = if (attachedPartner.darkPactApBuffActive) "AP-1 ON" else "1x RR -1AP",
+                        icon = null,
+                        containerTop = if (attachedPartner.darkPactApBuffActive) ColorTokens.CyanSurface else ColorTokens.SkillSurface,
                         containerBottom = PanelIronBottom,
                         borderColor = ImperialGold,
                         textColor = ImperialGold,
@@ -2768,7 +2977,8 @@ private fun ActionDock(
                 } else if (attachedPartner.template.archetype != UnitArchetype.BRUTALIS_DREADNOUGHT &&
                     attachedPartner.template.archetype != UnitArchetype.CHAOS_SPAWN &&
                     attachedPartner.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
-                    attachedPartner.template.archetype != UnitArchetype.BLADEGUARD
+                    attachedPartner.template.archetype != UnitArchetype.BLADEGUARD &&
+                    attachedPartner.template.archetype != UnitArchetype.POSSESSED_CHAMPION
                 ) {
                     ActionDockButton(
                         title = attachedPartner.template.skillName.take(8),
