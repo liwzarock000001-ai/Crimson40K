@@ -3968,6 +3968,32 @@ class TacticalEngineTest {
         assertEquals(0, mesh.data.size % 10)
         assertTrue(mesh.data.all { it.isFinite() })
 
+        val glbMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.CHAOS_SPAWN, "")
+        assertTrue("chaos_spawn.glb should load > 100000 vertices (got ${glbMesh.vertexCount})", glbMesh.vertexCount > 100_000)
+        assertNotNull("chaos_spawn.glb texture should be embedded", glbMesh.textureBytes)
+        assertNotNull("chaos_spawn.glb UV coords should be present", glbMesh.texCoords)
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var bodySumX = 0.0
+        var bodyCount = 0
+        var idx = 0
+        while (idx < glbMesh.data.size) {
+            val x = glbMesh.data[idx]
+            val y = glbMesh.data[idx + 1]
+            val z = glbMesh.data[idx + 2]
+            assertTrue(x.isFinite() && y.isFinite() && z.isFinite())
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            if (y in 0.15f..0.60f) {
+                bodySumX += x
+                bodyCount++
+            }
+            idx += 10
+        }
+        assertEquals(0f, minY, 0.005f)
+        assertEquals(0.92f, maxY - minY, 0.02f)
+        assertTrue("chaos_spawn.glb torso/claws should lean forward along +X", bodyCount > 0 && (bodySumX / bodyCount) > 0.04)
+
         val spawnUnit = BattleUnit(
             uid = "cs_ser",
             template = spawnTpl,
@@ -4744,8 +4770,53 @@ class TacticalEngineTest {
         assertEquals(WeaponMode.EXTRA_MELEE, aiAttack.mode)
         assertEquals(com.example.model.DarkPactChoice.LETHAL_HITS, aiAttack.darkPactChoice)
     }
+
+    @Test
+    fun intercessorAndAssaultIntercessorGlbOrientationAndMemoryRelease() {
+        fun assertForwardFacingGlb(label: String, mesh: com.example.ui.battle.MeshGeometry) {
+            assertTrue("$label should load high-poly GLB (>100k verts)", mesh.vertexCount > 100_000)
+            assertTrue("$label should have CPU data initially", mesh.hasCpuData())
+
+            var maxX = Float.NEGATIVE_INFINITY
+            var minX = Float.POSITIVE_INFINITY
+            var maxAbsZ = 0f
+            var forwardArmCount = 0
+            var sideArmCount = 0
+            var i = 0
+            while (i < mesh.data.size) {
+                val x = mesh.data[i]
+                val y = mesh.data[i + 1]
+                val z = mesh.data[i + 2]
+                if (x > maxX) maxX = x
+                if (x < minX) minX = x
+                val az = kotlin.math.abs(z)
+                if (az > maxAbsZ) maxAbsZ = az
+                if (y in 0.25f..0.75f) {
+                    if (x > 0.22f) forwardArmCount++
+                    if (z > 0.22f) sideArmCount++
+                }
+                i += 10
+            }
+            assertTrue("$label weapon/front must extend along +X (maxX=$maxX, minX=$minX)", maxX > 0.25f && minX < -0.10f)
+            assertTrue(
+                "$label upper-body/weapon vertices must extend forward (+X=$forwardArmCount) rather than sideways (+Z=$sideArmCount)",
+                forwardArmCount > sideArmCount
+            )
+        }
+
+        val intercessorMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.INTERCESSOR, "")
+        val assaultMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.ASSAULT_INTERCESSOR, "")
+        assertForwardFacingGlb("Intercessors GLB", intercessorMesh)
+        assertForwardFacingGlb("Assault Intercessors GLB", assaultMesh)
+
+        val dummy = com.example.ui.battle.MeshGeometry(FloatArray(30), FloatArray(6), byteArrayOf(1, 2, 3))
+        assertEquals(3, dummy.vertexCount)
+        assertTrue(dummy.hasCpuData())
+        dummy.releaseCpuMemory()
+        assertFalse(dummy.hasCpuData())
+        assertEquals(3, dummy.vertexCount)
+        assertEquals(0, dummy.data.size)
+        assertNull(dummy.texCoords)
+        assertNull(dummy.textureBytes)
+    }
 }
-
-
-
-

@@ -40,6 +40,7 @@ object UnitMeshSculptor3D {
             UnitArchetype.INTERCESSOR,
             UnitArchetype.HELLBLASTER,
             UnitArchetype.ASSAULT_MARINE,
+            UnitArchetype.ASSAULT_INTERCESSOR,
             UnitArchetype.CAPTAIN,
             UnitArchetype.CAPTAIN_TITUS,
             UnitArchetype.MALUM_CAEDO -> buildPrimarisUltramarine(m, archetype)

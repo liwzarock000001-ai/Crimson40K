@@ -1,5 +1,6 @@
 package com.example.ui.battle
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
@@ -13,6 +14,9 @@ import com.example.model.TerrainType
 import com.example.model.UnitArchetype
 import com.example.model.WeaponMode
 import com.example.viewmodel.BattleUiState
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
@@ -70,6 +74,11 @@ class GlesBattleRenderer(
     private val mvpMat = FloatArray(16)
     private val eyePos = FloatArray(3)
     private val genBuf = IntArray(1)
+    private val uploadChunkFloats = 128 * 1024
+    private val uploadStagingBytes: ByteBuffer = ByteBuffer
+        .allocateDirect(uploadChunkFloats * 4)
+        .order(ByteOrder.nativeOrder())
+    private val uploadStagingFloats: FloatBuffer = uploadStagingBytes.asFloatBuffer()
 
     // Pre-allocated atmospheric embers & ash particles (0 allocations per frame)
     private val emberCount = 48
@@ -137,6 +146,7 @@ class GlesBattleRenderer(
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
+        MeshCatalog3D.clearUnitMeshCache()
         vboCache.clear()
         bakedMapId = Long.MIN_VALUE
         floorBatchVbo = null
@@ -589,12 +599,30 @@ class GlesBattleRenderer(
                         else -> true
                     }
 
-                    val mesh = if (useHighPoly) {
+                    var mesh = if (useHighPoly) {
                         MeshCatalog3D.getUnitMesh(unit.template.archetype, subVariant)
                     } else {
                         MeshCatalog3D.getUnitLodMesh(unit.template.archetype, subVariant)
                     }
-                    item.vbo = getOrUploadVbo(mesh)
+                    if (vboCache[mesh] == null && !mesh.hasCpuData()) {
+                        MeshCatalog3D.evictUnitMesh(unit.template.archetype, subVariant)
+                        mesh = if (useHighPoly) {
+                            MeshCatalog3D.getUnitMesh(unit.template.archetype, subVariant)
+                        } else {
+                            MeshCatalog3D.getUnitLodMesh(unit.template.archetype, subVariant)
+                        }
+                    }
+                    item.vbo = try {
+                        getOrUploadVbo(mesh, releaseCpuAfterUpload = useHighPoly)
+                    } catch (_: OutOfMemoryError) {
+                        mesh.releaseCpuMemory()
+                        if (useHighPoly) {
+                            MeshCatalog3D.evictUnitMesh(unit.template.archetype, subVariant)
+                        }
+                        System.gc()
+                        val lodMesh = MeshCatalog3D.getUnitLodMesh(unit.template.archetype, subVariant)
+                        getOrUploadVbo(lodMesh, releaseCpuAfterUpload = false)
+                    }
                     visibleModelCount++
                 }
             }
@@ -778,8 +806,8 @@ class GlesBattleRenderer(
         terrainBatchVbo?.let { deleteVbo(it) }
 
         val (floorMesh, terrainMesh) = MeshCatalog3D.buildStaticMapBatches(map)
-        floorBatchVbo = uploadVbo(floorMesh)
-        terrainBatchVbo = uploadVbo(terrainMesh)
+        floorBatchVbo = uploadVbo(floorMesh, releaseCpuAfterUpload = true)
+        terrainBatchVbo = uploadVbo(terrainMesh, releaseCpuAfterUpload = true)
 
         objectiveCoords.clear()
         val rows = map.rows
@@ -793,58 +821,118 @@ class GlesBattleRenderer(
         bakedMapId = map.id
     }
 
-    private fun getOrUploadVbo(mesh: MeshGeometry): GpuVbo {
+    private fun getOrUploadVbo(mesh: MeshGeometry, releaseCpuAfterUpload: Boolean = false): GpuVbo {
         vboCache[mesh]?.let { return it }
-        return uploadVbo(mesh).also { vboCache[mesh] = it }
+        return uploadVbo(mesh, releaseCpuAfterUpload).also { vboCache[mesh] = it }
     }
 
-    private fun uploadVbo(mesh: MeshGeometry): GpuVbo {
+    private fun uploadFloatArrayToVbo(floats: FloatArray): Int {
         GLES20.glGenBuffers(1, genBuf, 0)
         val vboId = genBuf[0]
+        if (vboId == 0) return 0
+        while (GLES20.glGetError() != GLES20.GL_NO_ERROR) {
+            // Drain unrelated prior GL errors before checking allocation status
+        }
+        val totalBytes = floats.size * 4
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        mesh.buffer.position(0)
-        GLES20.glBufferData(
-            GLES20.GL_ARRAY_BUFFER,
-            mesh.data.size * 4,
-            mesh.buffer,
-            GLES20.GL_STATIC_DRAW
-        )
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, totalBytes, null, GLES20.GL_STATIC_DRAW)
+        if (GLES20.glGetError() == GLES20.GL_OUT_OF_MEMORY) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            genBuf[0] = vboId
+            GLES20.glDeleteBuffers(1, genBuf, 0)
+            throw OutOfMemoryError("GL_OUT_OF_MEMORY allocating VBO ($totalBytes bytes)")
+        }
+        var offsetFloats = 0
+        while (offsetFloats < floats.size) {
+            val count = minOf(uploadChunkFloats, floats.size - offsetFloats)
+            uploadStagingFloats.clear()
+            uploadStagingFloats.put(floats, offsetFloats, count)
+            uploadStagingBytes.position(0)
+            uploadStagingBytes.limit(count * 4)
+            GLES20.glBufferSubData(
+                GLES20.GL_ARRAY_BUFFER,
+                offsetFloats * 4,
+                count * 4,
+                uploadStagingBytes
+            )
+            offsetFloats += count
+        }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        return vboId
+    }
 
-        var uvVboId = 0
-        var texId = 0
-        val uvBuf = mesh.uvBuffer
-        val uvs = mesh.texCoords
-        val texBytes = mesh.textureBytes
-        if (uvBuf != null && uvs != null && texBytes != null) {
-            val bmp = BitmapFactory.decodeByteArray(texBytes, 0, texBytes.size)
-            if (bmp != null) {
-                GLES20.glGenBuffers(1, genBuf, 0)
-                uvVboId = genBuf[0]
-                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, uvVboId)
-                uvBuf.position(0)
-                GLES20.glBufferData(
-                    GLES20.GL_ARRAY_BUFFER,
-                    uvs.size * 4,
-                    uvBuf,
-                    GLES20.GL_STATIC_DRAW
-                )
-                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-
-                GLES20.glGenTextures(1, genBuf, 0)
-                texId = genBuf[0]
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
-                GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-                bmp.recycle()
+    private fun decodeSampledBitmap(texBytes: ByteArray, maxDim: Int = 1024): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        BitmapFactory.decodeByteArray(texBytes, 0, texBytes.size, boundsOpts)
+        var sampleSize = 1
+        val rawMax = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        while (rawMax > 0 && rawMax / sampleSize > maxDim) {
+            sampleSize *= 2
+        }
+        while (sampleSize <= 16) {
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+            }
+            try {
+                return BitmapFactory.decodeByteArray(texBytes, 0, texBytes.size, decodeOpts)
+            } catch (_: OutOfMemoryError) {
+                System.gc()
+                sampleSize *= 2
             }
         }
-        return GpuVbo(vboId, mesh.vertexCount, uvVboId, texId)
+        return null
+    }
+
+    private fun uploadVbo(mesh: MeshGeometry, releaseCpuAfterUpload: Boolean = false): GpuVbo {
+        var vboId = 0
+        var uvVboId = 0
+        var texId = 0
+        try {
+            vboId = uploadFloatArrayToVbo(mesh.data)
+            val uvs = mesh.texCoords
+            val texBytes = mesh.textureBytes
+            if (uvs != null && texBytes != null) {
+                val bmp = decodeSampledBitmap(texBytes, maxDim = 1024)
+                if (bmp != null) {
+                    try {
+                        uvVboId = uploadFloatArrayToVbo(uvs)
+                        GLES20.glGenTextures(1, genBuf, 0)
+                        texId = genBuf[0]
+                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+                        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }
+            val gpuVbo = GpuVbo(vboId, mesh.vertexCount, uvVboId, texId)
+            if (releaseCpuAfterUpload) {
+                mesh.releaseCpuMemory()
+            }
+            return gpuVbo
+        } catch (t: Throwable) {
+            if (vboId != 0) {
+                genBuf[0] = vboId
+                GLES20.glDeleteBuffers(1, genBuf, 0)
+            }
+            if (uvVboId != 0) {
+                genBuf[0] = uvVboId
+                GLES20.glDeleteBuffers(1, genBuf, 0)
+            }
+            if (texId != 0) {
+                genBuf[0] = texId
+                GLES20.glDeleteTextures(1, genBuf, 0)
+            }
+            throw t
+        }
     }
 
     private fun deleteVbo(vbo: GpuVbo) {

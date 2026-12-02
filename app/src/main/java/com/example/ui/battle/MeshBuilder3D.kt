@@ -21,26 +21,59 @@ import kotlin.math.sqrt
  * Convention: a >= 1.5f marks self-illuminated emissive surfaces (eye lenses, plasma, hammer arcs, magma).
  */
 class MeshGeometry(
-    val data: FloatArray,
-    val texCoords: FloatArray? = null,
-    val textureBytes: ByteArray? = null
+    data: FloatArray,
+    texCoords: FloatArray? = null,
+    textureBytes: ByteArray? = null
 ) {
+    @Volatile
+    private var _data: FloatArray? = data
+
+    @Volatile
+    private var _texCoords: FloatArray? = texCoords
+
+    @Volatile
+    private var _textureBytes: ByteArray? = textureBytes
+
     val vertexCount: Int = data.size / 10
-    val buffer: FloatBuffer = ByteBuffer.allocateDirect(data.size * 4)
-        .order(ByteOrder.nativeOrder())
-        .asFloatBuffer()
-        .apply {
-            put(data)
-            position(0)
-        }
-    val uvBuffer: FloatBuffer? = texCoords?.let { uvs ->
-        ByteBuffer.allocateDirect(uvs.size * 4)
+
+    val data: FloatArray
+        get() = _data ?: FloatArray(0)
+
+    val texCoords: FloatArray?
+        get() = _texCoords
+
+    val textureBytes: ByteArray?
+        get() = _textureBytes
+
+    val buffer: FloatBuffer by lazy {
+        val d = _data ?: FloatArray(0)
+        ByteBuffer.allocateDirect(d.size * 4)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
             .apply {
-                put(uvs)
+                put(d)
                 position(0)
             }
+    }
+
+    val uvBuffer: FloatBuffer? by lazy {
+        _texCoords?.let { uvs ->
+            ByteBuffer.allocateDirect(uvs.size * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer()
+                .apply {
+                    put(uvs)
+                    position(0)
+                }
+        }
+    }
+
+    fun hasCpuData(): Boolean = _data != null
+
+    fun releaseCpuMemory() {
+        _data = null
+        _texCoords = null
+        _textureBytes = null
     }
 }
 
@@ -799,11 +832,34 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.BRUTALIS_DREADNOUGHT to "")
                 archetypeMeshes.remove(UnitArchetype.CAPTAIN_TITUS to "")
                 archetypeMeshes.remove(UnitArchetype.MALUM_CAEDO to "")
+                archetypeMeshes.remove(UnitArchetype.INTERCESSOR to "")
+                archetypeMeshes.remove(UnitArchetype.ASSAULT_MARINE to "")
+                archetypeMeshes.remove(UnitArchetype.ASSAULT_INTERCESSOR to "")
+                archetypeMeshes.remove(UnitArchetype.CHAOS_SPAWN to "")
                 archetypeMeshes.remove(UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR to "")
             }
             synchronized(archetypeLodMeshes) {
                 archetypeLodMeshes.clear()
             }
+        }
+    }
+
+    fun clearUnitMeshCache() {
+        synchronized(archetypeMeshes) {
+            archetypeMeshes.clear()
+        }
+        synchronized(archetypeLodMeshes) {
+            archetypeLodMeshes.clear()
+        }
+    }
+
+    fun evictUnitMesh(archetype: UnitArchetype, variant: String = "") {
+        val key = archetype to variant
+        synchronized(archetypeMeshes) {
+            archetypeMeshes.remove(key)
+        }
+        synchronized(archetypeLodMeshes) {
+            archetypeLodMeshes.remove(key)
         }
     }
 
@@ -824,6 +880,24 @@ object MeshCatalog3D {
         return javaClass.classLoader?.getResourceAsStream(fileName)
     }
 
+    private inline fun loadGlbSafe(
+        vararg fileNames: String,
+        loader: (InputStream) -> MeshGeometry?
+    ): MeshGeometry? {
+        var stream: InputStream? = null
+        for (name in fileNames) {
+            stream = openAssetStream(name)
+            if (stream != null) break
+        }
+        if (stream == null) return null
+        return try {
+            stream.use { loader(it) }
+        } catch (_: OutOfMemoryError) {
+            System.gc()
+            null
+        }
+    }
+
     fun getUnitMesh(archetype: UnitArchetype, variant: String = ""): MeshGeometry =
         synchronized(archetypeMeshes) {
             archetypeMeshes.getOrPut(archetype to variant) {
@@ -831,9 +905,10 @@ object MeshCatalog3D {
                     (variant.equals("CLAWS", ignoreCase = true) ||
                         variant.equals(com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS.name, ignoreCase = true))
                 ) {
-                    val stream = openAssetStream("assault_terminator_lightning_claw.glb")
-                        ?: openAssetStream("Assault_Terminator_Lightning_Claw.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "assault_terminator_lightning_claw.glb",
+                        "Assault_Terminator_Lightning_Claw.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.923f,
@@ -842,19 +917,21 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.TERMINATOR) {
-                    openAssetStream("assault_terminatorH_S.glb")?.use { stream ->
+                    loadGlbSafe("assault_terminatorH_S.glb") { stream ->
                         GlbLoader3D.loadMesh(
                             stream = stream,
                             targetHeight = 0.923f,
-                            rotateYPlus90 = true
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.BLADEGUARD) {
-                    val stream = openAssetStream("blade_guard.glb")
-                        ?: openAssetStream("Bladeguard.glb")
-                        ?: openAssetStream("bladeguard.glb")
-                        ?: openAssetStream("blade-guard.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "blade_guard.glb",
+                        "Bladeguard.glb",
+                        "bladeguard.glb",
+                        "blade-guard.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.015f,
@@ -863,10 +940,11 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.INCURSOR) {
-                    val stream = openAssetStream("incursor_squad.glb")
-                        ?: openAssetStream("incursor.glb")
-                        ?: openAssetStream("Incursor.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "incursor_squad.glb",
+                        "incursor.glb",
+                        "Incursor.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.818f,
@@ -875,9 +953,10 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.DREADNOUGHT) {
-                    val stream = openAssetStream("redemptor_dreadnought.glb")
-                        ?: openAssetStream("Redemptor.Dreadnought.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "redemptor_dreadnought.glb",
+                        "Redemptor.Dreadnought.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.12f,
@@ -886,9 +965,10 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.BRUTALIS_DREADNOUGHT) {
-                    val stream = openAssetStream("brutalis_dreadnought.glb")
-                        ?: openAssetStream("Brutalis_Dreadnought.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "brutalis_dreadnought.glb",
+                        "Brutalis_Dreadnought.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.05f,
@@ -897,10 +977,11 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.MALUM_CAEDO) {
-                    val stream = openAssetStream("malum_caedo_with_powersword-chainsword.glb")
-                        ?: openAssetStream("Malum_Caedo_with_powersword-chainsword.glb")
-                        ?: openAssetStream("malum_caedo.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "malum_caedo_with_powersword-chainsword.glb",
+                        "Malum_Caedo_with_powersword-chainsword.glb",
+                        "malum_caedo.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.02f,
@@ -909,9 +990,10 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(UnitArchetype.CAPTAIN, variant)
                 } else if (archetype == UnitArchetype.CAPTAIN_TITUS) {
-                    val stream = openAssetStream("captain_titus.glb")
-                        ?: openAssetStream("Captain_Titus.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "captain_titus.glb",
+                        "Captain_Titus.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.02f,
@@ -920,9 +1002,10 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.CHAOS_TERMINATOR) {
-                    val stream = openAssetStream("chaos_terminator.glb")
-                        ?: openAssetStream("Chaos_Terminator.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "chaos_terminator.glb",
+                        "Chaos_Terminator.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.98f,
@@ -931,12 +1014,11 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(UnitArchetype.CHAOS_TERMINATOR, variant)
                 } else if (archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR) {
-                    val stream = openAssetStream("assault_intercessors.glb")
-                        ?: openAssetStream("Assault_Intercessors.glb")
-                        ?: openAssetStream("death_companyassault_Intercessor.glb")
-                        ?: openAssetStream("death_company_assault_intercessor.glb")
-                        ?: openAssetStream("Death_Company_Assault_Intercessor.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "death_companyassault_Intercessor.glb",
+                        "death_company_assault_intercessor.glb",
+                        "Death_Company_Assault_Intercessor.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.85f,
@@ -944,12 +1026,26 @@ object MeshCatalog3D {
                             rotationYDeg = 0f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.ASSAULT_MARINE || archetype == UnitArchetype.ASSAULT_INTERCESSOR) {
+                    loadGlbSafe(
+                        "assaultintercessors.glb",
+                        "assault_intercessors.glb",
+                        "Assault_Intercessors.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.CHAOS_LORD &&
                     variant.equals(com.example.model.ChaosLordWeaponChoice.ACCURSED_FIST.name, ignoreCase = true)
                 ) {
-                    val stream = openAssetStream("chaos_lord_accursedweapon_power_fist.glb")
-                        ?: openAssetStream("chaos_lord_accursed_power_fist.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "chaos_lord_accursedweapon_power_fist.glb",
+                        "chaos_lord_accursed_power_fist.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.08f,
@@ -960,11 +1056,12 @@ object MeshCatalog3D {
                 } else if (archetype == UnitArchetype.LEGIONARY &&
                     variant.equals(com.example.model.LegionaryWeaponChoice.CHAINSWORD.name, ignoreCase = true)
                 ) {
-                    val stream = openAssetStream("legionaries_chainsword.glb")
-                        ?: openAssetStream("Legionaries_Chainsword.glb")
-                        ?: openAssetStream("Legionaries_chainsword.glb")
-                        ?: openAssetStream("legionaries_Chainsword.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "legionaries_chainsword.glb",
+                        "Legionaries_Chainsword.glb",
+                        "Legionaries_chainsword.glb",
+                        "legionaries_Chainsword.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.85f,
@@ -973,11 +1070,12 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.LEGIONARY) {
-                    val stream = openAssetStream("legionaries_boltgun.glb")
-                        ?: openAssetStream("Legionaries_Boltgun.glb")
-                        ?: openAssetStream("Legionaries_boltgun.glb")
-                        ?: openAssetStream("legionaries_Boltgun.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "legionaries_boltgun.glb",
+                        "Legionaries_Boltgun.glb",
+                        "Legionaries_boltgun.glb",
+                        "legionaries_Boltgun.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.85f,
@@ -986,20 +1084,22 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.INTERCESSOR) {
-                    val stream = openAssetStream("intercessors.glb")
-                        ?: openAssetStream("Intercessors.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "intercessors.glb",
+                        "Intercessors.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.85f,
-                            rotateYPlus90 = false,
-                            rotationYDeg = 0f
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.CHAOS_SPAWN) {
-                    val stream = openAssetStream("chaos_spawn.glb")
-                        ?: openAssetStream("Chaos_Spawn.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "chaos_spawn.glb",
+                        "Chaos_Spawn.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.92f,
@@ -1008,9 +1108,10 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.POSSESSED) {
-                    val stream = openAssetStream("Possessed.glb")
-                        ?: openAssetStream("possessed.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "Possessed.glb",
+                        "possessed.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.96f,
@@ -1019,9 +1120,10 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.POSSESSED_CHAMPION) {
-                    val stream = openAssetStream("Possessed_Champion.glb")
-                        ?: openAssetStream("possessed_champion.glb")
-                    stream?.use {
+                    loadGlbSafe(
+                        "Possessed_Champion.glb",
+                        "possessed_champion.glb"
+                    ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.00f,

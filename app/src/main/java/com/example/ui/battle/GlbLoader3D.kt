@@ -40,12 +40,7 @@ object GlbLoader3D {
         val nodeMatrix: FloatArray?
     )
 
-    fun loadMesh(
-        stream: InputStream,
-        targetHeight: Float = 0.923f,
-        rotateYPlus90: Boolean = false,
-        rotationYDeg: Float = 0f
-    ): MeshGeometry? {
+    private fun parseGlbPrimitives(stream: InputStream): MutableList<PrimitiveSource?>? {
         val bytes = stream.use { it.readBytes() }
         if (bytes.size < 20) return null
 
@@ -88,29 +83,42 @@ object GlbLoader3D {
         val nodes = json.arr("nodes")
 
         val nodeTransforms = collectMeshNodeTransforms(json, nodes)
-        val primitives = ArrayList<PrimitiveSource>()
-        var totalTriVertices = 0
+        val rawPrimitives = ArrayList<PrimitiveSource>()
 
         if (nodeTransforms.isNotEmpty()) {
             for ((meshIdx, mat4) in nodeTransforms) {
                 val meshObj = meshes.getOrNull(meshIdx) as? Map<*, *> ?: continue
-                extractMeshPrimitives(meshObj, mat4, accessors, bufferViews, materials, textures, images, bin, primitives)
+                extractMeshPrimitives(meshObj, mat4, accessors, bufferViews, materials, textures, images, bin, rawPrimitives)
             }
         } else {
             for (item in meshes) {
                 val meshObj = item as? Map<*, *> ?: continue
-                extractMeshPrimitives(meshObj, null, accessors, bufferViews, materials, textures, images, bin, primitives)
+                extractMeshPrimitives(meshObj, null, accessors, bufferViews, materials, textures, images, bin, rawPrimitives)
             }
         }
 
-        if (primitives.isEmpty()) return null
-        for (p in primitives) totalTriVertices += p.indices.size
+        if (rawPrimitives.isEmpty()) return null
+        return rawPrimitives.mapTo(ArrayList(rawPrimitives.size)) { it }
+    }
+
+    fun loadMesh(
+        stream: InputStream,
+        targetHeight: Float = 0.923f,
+        rotateYPlus90: Boolean = false,
+        rotationYDeg: Float = 0f
+    ): MeshGeometry? {
+        val primitives = parseGlbPrimitives(stream) ?: return null
+        var totalTriVertices = 0
+        for (p in primitives) {
+            if (p != null) totalTriVertices += p.indices.size
+        }
         if (totalTriVertices == 0 || totalTriVertices % 3 != 0) return null
 
         // Pass 1: find overall Y bounds (after optional node transform)
         var minY = Float.POSITIVE_INFINITY
         var maxY = Float.NEGATIVE_INFINITY
         for (p in primitives) {
+            if (p == null) continue
             val pos = p.positions
             val vCount = pos.size / 3
             val nm = p.nodeMatrix
@@ -137,6 +145,7 @@ object GlbLoader3D {
         var baseHits = 0
 
         for (p in primitives) {
+            if (p == null) continue
             val pos = p.positions
             val vCount = pos.size / 3
             val nm = p.nodeMatrix
@@ -174,12 +183,13 @@ object GlbLoader3D {
         // Pass 2: write packed 10-float triangles directly without boxing
         val out = FloatArray(totalTriVertices * 10)
         var outIdx = 0
-        val sharedTextureBytes = primitives.firstNotNullOfOrNull { if (it.texCoords != null) it.textureBytes else null }
-        val hasUvTexture = sharedTextureBytes != null && primitives.any { it.texCoords != null }
+        val sharedTextureBytes = primitives.firstNotNullOfOrNull { if (it != null && it.texCoords != null) it.textureBytes else null }
+        val hasUvTexture = sharedTextureBytes != null && primitives.any { it?.texCoords != null }
         val uvOut = if (hasUvTexture) FloatArray(totalTriVertices * 2) else null
         var uvIdx = 0
 
-        for (p in primitives) {
+        for (pIdx in primitives.indices) {
+            val p = primitives[pIdx] ?: continue
             val pos = p.positions
             val nrm = p.normals
             val uvs = p.texCoords
@@ -326,6 +336,7 @@ object GlbLoader3D {
                 }
                 t += 3
             }
+            primitives[pIdx] = null
         }
 
         return MeshGeometry(out, uvOut, sharedTextureBytes)
