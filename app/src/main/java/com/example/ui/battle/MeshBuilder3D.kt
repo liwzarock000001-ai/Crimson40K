@@ -780,6 +780,7 @@ object MeshCatalog3D {
     private var appAssets: AssetManager? = null
 
     private val archetypeMeshes = mutableMapOf<Pair<UnitArchetype, String>, MeshGeometry>()
+    private val archetypeLodMeshes = mutableMapOf<Pair<UnitArchetype, String>, MeshGeometry>()
 
     fun init(context: Context) {
         val hadAssets = appAssets != null
@@ -799,6 +800,9 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.CAPTAIN_TITUS to "")
                 archetypeMeshes.remove(UnitArchetype.MALUM_CAEDO to "")
                 archetypeMeshes.remove(UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR to "")
+            }
+            synchronized(archetypeLodMeshes) {
+                archetypeLodMeshes.clear()
             }
         }
     }
@@ -927,10 +931,11 @@ object MeshCatalog3D {
                         )
                     } ?: UnitMeshSculptor3D.build(UnitArchetype.CHAOS_TERMINATOR, variant)
                 } else if (archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR) {
-                    val stream = openAssetStream("death_companyassault_Intercessor.glb")
+                    val stream = openAssetStream("assault_intercessors.glb")
+                        ?: openAssetStream("Assault_Intercessors.glb")
+                        ?: openAssetStream("death_companyassault_Intercessor.glb")
                         ?: openAssetStream("death_company_assault_intercessor.glb")
                         ?: openAssetStream("Death_Company_Assault_Intercessor.glb")
-                        ?: openAssetStream("Death_Company_Assault_intercessor.glb")
                     stream?.use {
                         GlbLoader3D.loadMesh(
                             stream = it,
@@ -980,6 +985,28 @@ object MeshCatalog3D {
                             rotationYDeg = 90f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.INTERCESSOR) {
+                    val stream = openAssetStream("intercessors.glb")
+                        ?: openAssetStream("Intercessors.glb")
+                    stream?.use {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
+                            rotateYPlus90 = false,
+                            rotationYDeg = 0f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.CHAOS_SPAWN) {
+                    val stream = openAssetStream("chaos_spawn.glb")
+                        ?: openAssetStream("Chaos_Spawn.glb")
+                    stream?.use {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.92f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.POSSESSED) {
                     val stream = openAssetStream("Possessed.glb")
                         ?: openAssetStream("possessed.glb")
@@ -1005,6 +1032,13 @@ object MeshCatalog3D {
                 } else {
                     UnitMeshSculptor3D.build(archetype, variant)
                 }
+            }
+        }
+
+    fun getUnitLodMesh(archetype: UnitArchetype, variant: String = ""): MeshGeometry =
+        synchronized(archetypeLodMeshes) {
+            archetypeLodMeshes.getOrPut(archetype to variant) {
+                UnitMeshSculptor3D.build(archetype, variant)
             }
         }
 

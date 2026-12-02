@@ -86,6 +86,38 @@ class GlesBattleRenderer(
     private var lastFrameTimeNs = System.nanoTime()
     private val unitVisPos = HashMap<String, FloatArray>(32)
 
+    private class VisibleModelItem {
+        var wx = 0f
+        var wy = 0f
+        var wz = 0f
+        var yawDeg = 0f
+        var scale = 1f
+        var shadowScale = 1f
+        var shadowOffsetX = 0.06f
+        var shadowOffsetZ = 0.05f
+        var isCloaked = false
+        var vbo: GpuVbo? = null
+    }
+
+    private val maxVisibleModels = 256
+    private val visibleModels = Array(maxVisibleModels) { VisibleModelItem() }
+    private var visibleModelCount = 0
+
+    private fun isSphereInFrustum(wx: Float, wy: Float, wz: Float, radius: Float): Boolean {
+        val cx = vpMat[0] * wx + vpMat[4] * wy + vpMat[8] * wz + vpMat[12]
+        val cy = vpMat[1] * wx + vpMat[5] * wy + vpMat[9] * wz + vpMat[13]
+        val cz = vpMat[2] * wx + vpMat[6] * wy + vpMat[10] * wz + vpMat[14]
+        val cw = vpMat[3] * wx + vpMat[7] * wy + vpMat[11] * wz + vpMat[15]
+
+        val margin = maxOf(cw * 0.18f, radius * 1.6f)
+        if (cw < -margin) return false
+        val bound = cw + margin
+        if (cx < -bound || cx > bound) return false
+        if (cy < -bound || cy > bound) return false
+        if (cz < -bound || cz > bound * 2.2f) return false
+        return true
+    }
+
     init {
         for (i in 0 until emberCount) {
             val h1 = ((i * 73 + 17) % 100) / 100f
@@ -197,13 +229,23 @@ class GlesBattleRenderer(
         val isTeleportMode = state.selectedUnit?.template?.archetype in listOf(UnitArchetype.TERMINATOR, UnitArchetype.CHAOS_TERMINATOR) && state.weaponMode == WeaponMode.SKILL
         val isSeedSporeMineMode = state.selectedUnit?.template?.archetype == UnitArchetype.BIOVORE && state.weaponMode == WeaponMode.SKILL
         if (state.isDeploymentPhase) {
+            val rows = state.map.rows
+            val units = state.units
             for (gy in 0 until MapGenerator.GRID_H) {
                 for (gx in 0 until MapGenerator.GRID_W) {
                     val inWestZone = gx < 3
                     val inEastZone = gx >= MapGenerator.GRID_W - 3
                     if (!inWestZone && !inEastZone) continue
-                    if (!MapGenerator.isWalkable(state.map.rows[gy][gx])) continue
-                    if (state.units.any { it.isAlive && it.x == gx && it.y == gy }) continue
+                    if (!MapGenerator.isWalkable(rows[gy][gx])) continue
+                    var occupied = false
+                    for (uIdx in units.indices) {
+                        val u = units[uIdx]
+                        if (u.isAlive && u.x == gx && u.y == gy) {
+                            occupied = true
+                            break
+                        }
+                    }
+                    if (occupied) continue
                     Matrix.setIdentityM(modelMat, 0)
                     Matrix.translateM(modelMat, 0, gx.toFloat(), 0.009f, gy.toFloat())
                     val isActiveSide = (inWestZone && state.deploymentTeamIndex == 0) || (inEastZone && state.deploymentTeamIndex == 1)
@@ -369,6 +411,7 @@ class GlesBattleRenderer(
         val arrowVbo = getOrUploadVbo(MeshCatalog3D.facingArrow)
         val shadowVbo = getOrUploadVbo(MeshCatalog3D.shadowDisc)
 
+        visibleModelCount = 0
         val moveLerp = (dtSec * 12.0f).coerceIn(0.06f, 0.55f)
         for (uIdx in state.units.indices) {
             val unit = state.units[uIdx]
@@ -392,6 +435,16 @@ class GlesBattleRenderer(
             }
             val ux = vis[0]
             val uz = vis[1]
+
+            val count = unit.aliveModels.coerceIn(1, 20)
+            val isDread = unit.template.archetype == UnitArchetype.DREADNOUGHT ||
+                unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT
+            val squadRadius = if (isDread) 2.2f else (0.8f + count * 0.12f).coerceIn(1.2f, 2.6f)
+            val squadInFrustum = isSphereInFrustum(ux, 0.5f, uz, squadRadius)
+            if (!squadInFrustum) {
+                // Squad is completely off-screen; skip UI rings, arrows, and model transforms
+                continue
+            }
 
             val isSelected = unit.uid == state.selectedUnitUid
             val isAttackable = unit.uid in state.attackableUids
@@ -468,9 +521,6 @@ class GlesBattleRenderer(
             }
             drawVbo(arrowVbo, arrowR, arrowG, arrowB, 0.92f, unlit = true)
 
-            val count = unit.aliveModels.coerceIn(1, 20)
-            val isDread = unit.template.archetype == UnitArchetype.DREADNOUGHT ||
-                unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT
             val shadowScale = if (isDread) 1.85f else if (count == 1) 1.08f else 0.58f
             val useClaws = unit.template.archetype == UnitArchetype.TERMINATOR && (
                 unit.template.terminatorWeapon == com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS ||
@@ -496,7 +546,6 @@ class GlesBattleRenderer(
                     unit.template.archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
                     else -> ""
                 }
-                val unitVbo = getOrUploadVbo(MeshCatalog3D.getUnitMesh(unit.template.archetype, subVariant))
                 val ox: Float
                 val oz: Float
                 if (hasAttachedLeader) {
@@ -511,24 +560,81 @@ class GlesBattleRenderer(
                 val wx = ux + ox
                 val wz = uz + oz
 
-                // Offset directional cast shadow + grounded contact umbra
-                Matrix.setIdentityM(modelMat, 0)
-                Matrix.translateM(modelMat, 0, wx - (if (isDread) 0.12f else 0.06f), 0f, wz - (if (isDread) 0.10f else 0.05f))
-                Matrix.scaleM(modelMat, 0, shadowScale, 1f, shadowScale)
-                drawVbo(shadowVbo, 1f, 1f, 1f, 1f, unlit = true)
+                // Fine-grained model frustum culling
+                if (!isSphereInFrustum(wx, 0.5f, wz, if (isDread) 1.5f else 0.8f)) {
+                    continue
+                }
 
-                val bob = if (isSelected) sin(elapsedSec * 2.25f + mIdx) * 0.02f else 0f
-                Matrix.setIdentityM(modelMat, 0)
-                Matrix.translateM(modelMat, 0, wx, bob, wz)
-                Matrix.rotateM(modelMat, 0, yawDeg, 0f, 1f, 0f)
-                if (isDread) {
-                    Matrix.scaleM(modelMat, 0, 1.72f, 1.72f, 1.72f)
+                if (visibleModelCount < maxVisibleModels) {
+                    val item = visibleModels[visibleModelCount]
+                    item.wx = wx
+                    item.wy = if (isSelected) sin(elapsedSec * 2.25f + mIdx) * 0.02f else 0f
+                    item.wz = wz
+                    item.yawDeg = yawDeg
+                    item.scale = if (isDread) 1.72f else 1f
+                    item.shadowScale = shadowScale
+                    item.shadowOffsetX = if (isDread) 0.12f else 0.06f
+                    item.shadowOffsetZ = if (isDread) 0.10f else 0.05f
+                    item.isCloaked = unit.isCloaked
+
+                    val camDx = wx - eyePos[0]
+                    val camDy = 0.5f - eyePos[1]
+                    val camDz = wz - eyePos[2]
+                    val camDist = sqrt(camDx * camDx + camDy * camDy + camDz * camDz)
+                    val isHeroOrChampion = count == 1 || mIdx == 0 || unit.isCharacterLeader
+                    val useHighPoly = when (state.graphicsLevel) {
+                        1 -> isSelected || (isHeroOrChampion && camDist < 6.0f)
+                        2 -> isSelected || (isHeroOrChampion && camDist < 10.0f)
+                        3 -> isSelected || (isHeroOrChampion && camDist < 16.0f) || count <= 5
+                        else -> true
+                    }
+
+                    val mesh = if (useHighPoly) {
+                        MeshCatalog3D.getUnitMesh(unit.template.archetype, subVariant)
+                    } else {
+                        MeshCatalog3D.getUnitLodMesh(unit.template.archetype, subVariant)
+                    }
+                    item.vbo = getOrUploadVbo(mesh)
+                    visibleModelCount++
                 }
-                if (unit.isCloaked) {
-                    drawVbo(unitVbo, 0.55f, 0.85f, 0.96f, 0.35f, unlit = false, isUnit = true)
-                } else {
-                    drawVbo(unitVbo, 1f, 1f, 1f, 1f, unlit = false, isUnit = true)
-                }
+            }
+        }
+
+        // Pass 1: Batched contact shadows (shadowVbo bound once for all visible models)
+        for (i in 0 until visibleModelCount) {
+            val item = visibleModels[i]
+            Matrix.setIdentityM(modelMat, 0)
+            Matrix.translateM(modelMat, 0, item.wx - item.shadowOffsetX, 0f, item.wz - item.shadowOffsetZ)
+            Matrix.scaleM(modelMat, 0, item.shadowScale, 1f, item.shadowScale)
+            drawVbo(shadowVbo, 1f, 1f, 1f, 1f, unlit = true)
+        }
+
+        // In-place sort visible models by VBO ID to group identical meshes and eliminate buffer switching
+        for (i in 1 until visibleModelCount) {
+            val key = visibleModels[i]
+            val keyId = key.vbo?.id ?: 0
+            var j = i - 1
+            while (j >= 0 && (visibleModels[j].vbo?.id ?: 0) > keyId) {
+                visibleModels[j + 1] = visibleModels[j]
+                j--
+            }
+            visibleModels[j + 1] = key
+        }
+
+        // Pass 2: Batched unit models (grouped contiguously by mesh VBO)
+        for (i in 0 until visibleModelCount) {
+            val item = visibleModels[i]
+            val unitVbo = item.vbo ?: continue
+            Matrix.setIdentityM(modelMat, 0)
+            Matrix.translateM(modelMat, 0, item.wx, item.wy, item.wz)
+            Matrix.rotateM(modelMat, 0, item.yawDeg, 0f, 1f, 0f)
+            if (item.scale != 1f) {
+                Matrix.scaleM(modelMat, 0, item.scale, item.scale, item.scale)
+            }
+            if (item.isCloaked) {
+                drawVbo(unitVbo, 0.55f, 0.85f, 0.96f, 0.35f, unlit = false, isUnit = true)
+            } else {
+                drawVbo(unitVbo, 1f, 1f, 1f, 1f, unlit = false, isUnit = true)
             }
         }
 

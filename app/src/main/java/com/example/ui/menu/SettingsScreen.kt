@@ -236,10 +236,10 @@ fun SettingsScreen(
                         }
 
                         val levelDesc = when (state.graphicsLevel) {
-                            1 -> "Level 1 (Low): Clean flat terrain shading, no embers (Max FPS)"
-                            2 -> "Level 2 (Medium): Standard directional lighting & 16 ambient embers"
-                            3 -> "Level 3 (High): Rich metallic specular shaders, fog & 32 embers"
-                            else -> "Level 4 (Ultra): Enhanced atmospheric bloom, rim lighting & 48 embers"
+                            1 -> "Level 1 (Low): High performance LOD for squads, GLB heroes up close"
+                            2 -> "Level 2 (Medium): Balanced performance, GLB models at medium range"
+                            3 -> "Level 3 (High): High fidelity GLB models for squads & heroes"
+                            else -> "Level 4 (Ultra): Full GLB miniatures across all models & max distance"
                         }
                         Text(levelDesc, style = MaterialTheme.typography.labelSmall, color = EmeraldBuff)
                     }

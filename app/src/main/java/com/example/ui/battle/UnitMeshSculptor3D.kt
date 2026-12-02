@@ -48,7 +48,7 @@ object UnitMeshSculptor3D {
             UnitArchetype.CHAOS_LORD -> buildChaosLord(m, variant)
             UnitArchetype.CHAOS_SPAWN -> buildChaosSpawn(m)
             UnitArchetype.POSSESSED,
-            UnitArchetype.POSSESSED_CHAMPION -> buildBlackLegionLegionary(m, useChainsword = true)
+            UnitArchetype.POSSESSED_CHAMPION -> buildPossessedDaemonkin(m, isChampion = archetype == UnitArchetype.POSSESSED_CHAMPION)
             UnitArchetype.TRAITOR_GUARDSMAN -> buildTraitorGuardsman(m, isSergeant = variant == "SERGEANT")
 
             UnitArchetype.TERMAGANT -> buildTermagant(m)
@@ -347,6 +347,119 @@ object UnitMeshSculptor3D {
             m.addOrientedCylinder(mStartX, bgY + 0.006f * s, mStartZ, mEndX, bgY + 0.006f * s, mEndZ, 0.022f * s, 0.020f * s, 8, r = STEEL_R, g = STEEL_G, b = STEEL_B)
             // Drilled dark barrel muzzle bore
             m.addOrientedCylinder(mEndX - dirX * 0.006f * s, bgY + 0.006f * s, mEndZ - dirZ * 0.006f * s, mEndX + dirX * 0.004f * s, bgY + 0.006f * s, mEndZ + dirZ * 0.004f * s, 0.011f * s, 0.011f * s, 6, r = 0.03f, g = 0.03f, b = 0.04f)
+        }
+    }
+
+    private fun buildPossessedDaemonkin(m: MeshAccumulator, isChampion: Boolean = false) {
+        val s = if (isChampion) 1.05f else 0.96f
+        val blBlackR = 0.08f; val blBlackG = 0.09f; val blBlackB = 0.11f
+        val blBlackHiR = 0.14f; val blBlackHiG = 0.16f; val blBlackHiB = 0.19f
+        val blGoldR = 0.86f; val blGoldG = 0.66f; val blGoldB = 0.25f
+        val fleshR = 0.72f; val fleshG = 0.18f; val fleshB = 0.24f
+        val fleshHiR = 0.85f; val fleshHiG = 0.28f; val fleshHiB = 0.36f
+        val warpVioletR = 0.62f; val warpVioletG = 0.16f; val warpVioletB = 0.78f
+        val boneR = 0.86f; val boneG = 0.82f; val boneB = 0.68f
+
+        val by = 0.032f
+        // Miniature Base
+        m.addCylinder(0f, 0.002f, 0f, 0.185f, 0.178f, 0.026f, 16, 0.47f, 0.39f, 0.27f)
+        m.addCylinder(0f, 0.026f, 0f, 0.178f, 0.172f, 0.006f, 16, 0.33f, 0.28f, 0.20f)
+
+        // Mutated Digigrade Legs with Taloned Sabatons
+        for (side in floatArrayOf(-1f, 1f)) {
+            val footX = 0.025f * s
+            val footZ = side * 0.092f * s
+            val yawDeg = if (side < 0) -14f else 16f
+            m.addOrientedBox(footX, by + 0.015f * s, footZ, 0.125f * s, 0.028f * s, 0.075f * s, rotYDeg = yawDeg, r = blBlackR, g = blBlackG, b = blBlackB)
+            m.addOrientedCylinder(footX + 0.06f * s, by + 0.012f * s, footZ - 0.02f * s, footX + 0.095f * s, by + 0.006f * s, footZ - 0.02f * s, 0.009f * s, 0.002f * s, 6, r = boneR, g = boneG, b = boneB)
+            m.addOrientedCylinder(footX + 0.06f * s, by + 0.012f * s, footZ + 0.02f * s, footX + 0.095f * s, by + 0.006f * s, footZ + 0.02f * s, 0.009f * s, 0.002f * s, 6, r = boneR, g = boneG, b = boneB)
+
+            val kneeX = footX + 0.015f * s
+            val kneeY = by + 0.205f * s
+            val kneeZ = side * 0.090f * s
+            m.addOrientedCylinder(footX, by + 0.035f * s, footZ, kneeX, kneeY, kneeZ, 0.054f * s, 0.046f * s, 10, r = blBlackR, g = blBlackG, b = blBlackB)
+            m.addOrientedEllipsoid(kneeX + 0.025f * s, by + 0.12f * s, kneeZ, 0.025f * s, 0.045f * s, 0.025f * s, r = fleshR, g = fleshG, b = fleshB)
+            m.addOrientedCylinder(kneeX + 0.04f * s, kneeY, kneeZ, kneeX + 0.075f * s, kneeY + 0.025f * s, kneeZ + side * 0.015f * s, 0.012f * s, 0.003f * s, 6, r = boneR, g = boneG, b = boneB)
+
+            val hipY = by + 0.325f * s
+            val hipZ = side * 0.068f * s
+            m.addOrientedCylinder(kneeX, kneeY, kneeZ, 0f, hipY, hipZ, 0.046f * s, 0.054f * s, 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        }
+
+        // Warped Chaos Torso with pulsating daemonflesh & gold trim
+        m.addOrientedEllipsoid(0.015f * s, by + 0.465f * s, 0f, 0.115f * s, 0.118f * s, 0.138f * s, latSegs = 6, lonSegs = 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addOrientedEllipsoid(0.095f * s, by + 0.465f * s, 0f, 0.035f * s, 0.085f * s, 0.075f * s, latSegs = 4, lonSegs = 8, r = fleshHiR, g = fleshHiG, b = fleshHiB)
+        m.addOrientedBox(0.092f * s, by + 0.465f * s, 0f, 0.015f * s, 0.075f * s, 0.012f * s, r = warpVioletR, g = warpVioletG, b = warpVioletB, a = E)
+        m.addArcTube(0.018f * s, by + 0.545f * s, 0f, 0.086f * s, 0.095f * s, 0.020f * s, startDeg = -85f, endDeg = 85f, arcSegs = 10, tubeSegs = 5, r = blGoldR, g = blGoldG, b = blGoldB)
+
+        // Mutated Chaotic Power Backpack with curved bone exhaust horns
+        m.addOrientedBox(-0.110f * s, by + 0.495f * s, 0f, 0.098f * s, 0.168f * s, 0.145f * s, r = blBlackR, g = blBlackG, b = blBlackB)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val armZ = side * 0.185f * s
+            val armY = by + 0.635f * s
+            m.addOrientedCylinder(-0.115f * s, by + 0.535f * s, side * 0.065f * s, -0.135f * s, armY, armZ, 0.028f * s, 0.022f * s, 8, r = blBlackR, g = blBlackG, b = blBlackB)
+            m.addOrientedCylinder(-0.135f * s, armY, armZ, -0.125f * s, armY + 0.145f * s, armZ + side * 0.045f * s, 0.020f * s, 0.003f * s, 6, r = boneR, g = boneG, b = boneB)
+        }
+
+        // Demonic Horned Helmet / Daemon Head
+        val helmY = by + 0.615f * s
+        val helmX = 0.020f * s
+        m.addOrientedEllipsoid(helmX, helmY, 0f, 0.080f * s, 0.082f * s, 0.072f * s, latSegs = 6, lonSegs = 10, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addOrientedBox(helmX + 0.068f * s, helmY - 0.025f * s, 0f, 0.038f * s, 0.035f * s, 0.048f * s, rotZDeg = -14f, r = fleshR, g = fleshG, b = fleshB)
+        m.addOrientedBox(helmX + 0.085f * s, helmY - 0.015f * s, 0f, 0.012f * s, 0.015f * s, 0.035f * s, r = boneR, g = boneG, b = boneB)
+        m.addOrientedBox(helmX + 0.072f * s, helmY + 0.012f * s, -0.024f * s, 0.018f * s, 0.012f * s, 0.022f * s, rotXDeg = -14f, rotYDeg = 18f, r = 0.98f, g = 0.22f, b = 0.88f, a = E)
+        m.addOrientedBox(helmX + 0.072f * s, helmY + 0.012f * s, 0.024f * s, 0.018f * s, 0.012f * s, 0.022f * s, rotXDeg = 14f, rotYDeg = -18f, r = 0.98f, g = 0.22f, b = 0.88f, a = E)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val hStartZ = side * 0.045f * s
+            val hTipZ = side * (if (isChampion) 0.165f else 0.125f) * s
+            val hTipY = helmY + (if (isChampion) 0.245f else 0.185f) * s
+            m.addOrientedCylinder(helmX, helmY + 0.045f * s, hStartZ, helmX + 0.045f * s, hTipY, hTipZ, 0.022f * s, 0.003f * s, 8, r = boneR, g = boneG, b = boneB)
+            if (isChampion) {
+                m.addOrientedCylinder(helmX + 0.055f * s, helmY + 0.035f * s, side * 0.025f * s, helmX + 0.085f * s, helmY + 0.095f * s, side * 0.055f * s, 0.014f * s, 0.002f * s, 6, r = boneR, g = boneG, b = boneB)
+            }
+        }
+
+        // Pauldrons
+        for (side in floatArrayOf(-1f, 1f)) {
+            val pz = side * 0.162f * s
+            val py = by + 0.510f * s
+            val pauldronColR = if (side < 0) fleshR else blBlackR
+            val pauldronColG = if (side < 0) fleshG else blBlackG
+            val pauldronColB = if (side < 0) fleshB else blBlackB
+            m.addOrientedEllipsoid(0f, py, pz, 0.108f * s, 0.098f * s, 0.095f * s, rotXDeg = side * 15f, phiEndDeg = 110f, latSegs = 5, lonSegs = 10, r = pauldronColR, g = pauldronColG, b = pauldronColB)
+            m.addArcTube(0f, py - 0.022f * s, pz, 0.102f * s, 0.092f * s, 0.016f * s, rotXDeg = side * 15f, startDeg = 0f, endDeg = 360f, arcSegs = 10, tubeSegs = 4, r = blGoldR, g = blGoldG, b = blGoldB)
+            m.addOrientedCylinder(0f, py + 0.065f * s, pz, 0f, py + 0.125f * s, pz + side * 0.025f * s, 0.012f * s, 0.002f * s, 6, r = boneR, g = boneG, b = boneB)
+        }
+
+        // Left Arm: Mutated Warp Claws / Daemon Talons
+        val lShX = 0f; val lShY = by + 0.490f * s; val lShZ = -0.162f * s
+        val lElX = 0.045f * s; val lElY = by + 0.380f * s; val lElZ = -0.215f * s
+        val lHdX = 0.175f * s; val lHdY = by + 0.385f * s; val lHdZ = -0.175f * s
+        m.addOrientedCylinder(lShX, lShY, lShZ, lElX, lElY, lElZ, 0.048f * s, 0.044f * s, 8, r = fleshR, g = fleshG, b = fleshB)
+        m.addOrientedCylinder(lElX, lElY, lElZ, lHdX, lHdY, lHdZ, 0.044f * s, 0.052f * s, 8, r = fleshHiR, g = fleshHiG, b = fleshHiB)
+        for (cIdx in 0..2) {
+            val offZ = -0.025f * s + cIdx * 0.025f * s
+            m.addOrientedCylinder(lHdX, lHdY, lHdZ + offZ, lHdX + 0.125f * s, lHdY - 0.025f * s, lHdZ + offZ - 0.015f * s, 0.016f * s, 0.002f * s, 6, r = boneR, g = boneG, b = boneB)
+        }
+
+        // Right Arm: Mutated Chainblade
+        val rShX = 0f; val rShY = by + 0.490f * s; val rShZ = 0.162f * s
+        val rElX = -0.015f * s; val rElY = by + 0.385f * s; val rElZ = 0.205f * s
+        val rHdX = 0.145f * s; val rHdY = by + 0.445f * s; val rHdZ = 0.185f * s
+        m.addOrientedCylinder(rShX, rShY, rShZ, rElX, rElY, rElZ, 0.048f * s, 0.042f * s, 8, r = blBlackR, g = blBlackG, b = blBlackB)
+        m.addOrientedCylinder(rElX, rElY, rElZ, rHdX, rHdY, rHdZ, 0.042f * s, 0.046f * s, 8, r = fleshR, g = fleshG, b = fleshB)
+        val csPitch = 38f
+        val radPitch = Math.toRadians(csPitch.toDouble())
+        val csDirX = kotlin.math.cos(radPitch).toFloat()
+        val csDirY = kotlin.math.sin(radPitch).toFloat()
+        val bladeLen = if (isChampion) 0.36f else 0.30f
+        m.addOrientedBox(rHdX + csDirX * 0.18f * s, rHdY + csDirY * 0.18f * s, rHdZ, bladeLen * s, 0.052f * s, 0.028f * s, rotZDeg = csPitch, r = blBlackHiR, g = blBlackHiG, b = blBlackHiB)
+        m.addOrientedBox(rHdX + csDirX * 0.18f * s - csDirY * 0.018f * s, rHdY + csDirY * 0.18f * s + csDirX * 0.018f * s, rHdZ, bladeLen * s, 0.014f * s, 0.032f * s, rotZDeg = csPitch, r = fleshR, g = fleshG, b = fleshB)
+        for (t in 0..5) {
+            val dist = 0.07f * s + t * 0.045f * s
+            val tx = rHdX + csDirX * dist + csDirY * 0.028f * s
+            val ty = rHdY + csDirY * dist - csDirX * 0.028f * s
+            m.addOrientedBox(tx, ty, rHdZ, 0.022f * s, 0.025f * s, 0.014f * s, rotZDeg = csPitch + 25f, r = STEEL_R, g = STEEL_G, b = STEEL_B)
         }
     }
 
