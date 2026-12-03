@@ -265,7 +265,11 @@ object RtdbBattleCodec {
         "wrathNextTurnMoveBonusCm" to u.wrathNextTurnMoveBonusCm,
         "wrathChargeBonusDice" to u.wrathChargeBonusDice,
         "attackedCountThisEnemyTurn" to u.attackedCountThisEnemyTurn,
-        "wasChargedByEnemy" to u.wasChargedByEnemy
+        "wasChargedByEnemy" to u.wasChargedByEnemy,
+        "titusXenosBaneActive" to u.titusXenosBaneActive,
+        "titusBlackshieldAuraActive" to u.titusBlackshieldAuraActive,
+        "titusBlackshieldMeleeStacks" to u.titusBlackshieldMeleeStacks,
+        "titusBlackshieldStacksThisTurn" to u.titusBlackshieldStacksThisTurn
     )
 
     fun weaponProfileToMap(p: WeaponProfile?): Map<String, Any> {
@@ -586,7 +590,7 @@ object RtdbBattleCodec {
             attachedLeaderUid = (row["attachedLeaderUid"] as? String)?.ifBlank { null },
             bodyguardUid = (row["bodyguardUid"] as? String)?.ifBlank { null },
             isHero = (row["isHero"] as? Boolean) ?: tpl.isHero,
-            hasFeelNoPain = (row["hasFeelNoPain"] as? Boolean) ?: (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.feelNoPainTarget != null),
+            hasFeelNoPain = (row["hasFeelNoPain"] as? Boolean) ?: (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.archetype == UnitArchetype.TITUS_BLACKSHIELD || tpl.feelNoPainTarget != null),
             inheritedPassiveIds = asListSafe(row["inheritedPassiveIds"]).mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } },
             honourOfUltramarPendingRemoval = (row["honourOfUltramarPendingRemoval"] as? Boolean) ?: false,
             powerSwordProfile = (row["powerSwordProfile"] as? String)?.let { pName ->
@@ -597,7 +601,11 @@ object RtdbBattleCodec {
             wrathNextTurnMoveBonusCm = (row["wrathNextTurnMoveBonusCm"] as? Number)?.toInt() ?: 0,
             wrathChargeBonusDice = (row["wrathChargeBonusDice"] as? Number)?.toInt() ?: 0,
             attackedCountThisEnemyTurn = (row["attackedCountThisEnemyTurn"] as? Number)?.toInt() ?: 0,
-            wasChargedByEnemy = (row["wasChargedByEnemy"] as? Boolean) ?: false
+            wasChargedByEnemy = (row["wasChargedByEnemy"] as? Boolean) ?: false,
+            titusXenosBaneActive = (row["titusXenosBaneActive"] as? Boolean) ?: false,
+            titusBlackshieldAuraActive = (row["titusBlackshieldAuraActive"] as? Boolean) ?: false,
+            titusBlackshieldMeleeStacks = ((row["titusBlackshieldMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 5),
+            titusBlackshieldStacksThisTurn = ((row["titusBlackshieldStacksThisTurn"] as? Number)?.toInt() ?: 0).coerceIn(0, 2)
         )
     }
 

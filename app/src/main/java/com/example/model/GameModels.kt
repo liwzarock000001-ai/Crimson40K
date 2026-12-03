@@ -107,6 +107,7 @@ enum class UnitArchetype {
     BRUTALIS_DREADNOUGHT,
     CAPTAIN,
     CAPTAIN_TITUS,
+    TITUS_BLACKSHIELD,
     MALUM_CAEDO,
     DEATH_COMPANY_ASSAULT_INTERCESSOR,
     ASSAULT_INTERCESSOR,
@@ -571,7 +572,7 @@ data class UnitTemplate(
             archetype == UnitArchetype.CHAOS_LORD || archetype == UnitArchetype.POSSESSED_CHAMPION || role.contains("Character", ignoreCase = true) ->
                 UnitRoleCategory.CHARACTER
 
-            isHero || archetype == UnitArchetype.CAPTAIN || archetype == UnitArchetype.CAPTAIN_TITUS || archetype == UnitArchetype.MALUM_CAEDO || archetype == UnitArchetype.HIVE_TYRANT ||
+            isHero || archetype == UnitArchetype.CAPTAIN || archetype == UnitArchetype.CAPTAIN_TITUS || archetype == UnitArchetype.TITUS_BLACKSHIELD || archetype == UnitArchetype.MALUM_CAEDO || archetype == UnitArchetype.HIVE_TYRANT ||
                 role.contains("Hero", ignoreCase = true) || role.contains("Leader", ignoreCase = true) ->
                 UnitRoleCategory.HERO
 
@@ -692,10 +693,16 @@ data class BattleUnit(
     val wrathNextTurnMoveBonusCm: Int = 0,
     val wrathChargeBonusDice: Int = 0,
     val attackedCountThisEnemyTurn: Int = 0,
-    val wasChargedByEnemy: Boolean = false
+    val wasChargedByEnemy: Boolean = false,
+    val titusXenosBaneActive: Boolean = false,
+    val titusBlackshieldAuraActive: Boolean = false,
+    val titusBlackshieldMeleeStacks: Int = 0,
+    val titusBlackshieldStacksThisTurn: Int = 0
 ) {
     val isCaptainTitus: Boolean
         get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
+    val isTitusBlackshield: Boolean
+        get() = template.archetype == UnitArchetype.TITUS_BLACKSHIELD || template.id == "titus_blackshield"
     val isMalumCaedo: Boolean
         get() = template.archetype == UnitArchetype.MALUM_CAEDO || template.id == "malum_caedo"
     val isChaosLord: Boolean
@@ -703,7 +710,7 @@ data class BattleUnit(
     val isPossessedChampion: Boolean
         get() = template.archetype == UnitArchetype.POSSESSED_CHAMPION || template.id == "possessed_champion"
     val isHeroLeader: Boolean
-        get() = isHero || template.isHero || isCaptainTitus || isMalumCaedo
+        get() = isHero || template.isHero || isCaptainTitus || isTitusBlackshield || isMalumCaedo
     val hasHonourOfUltramar: Boolean
         get() = isCaptainTitus
     val isCharacterLeader: Boolean
@@ -824,18 +831,21 @@ data class BattleUnit(
     val effectiveMainAttacksPerModel: Int
         get() = (activeChaosMeleeProfile?.attacksPerModel ?: template.attacksPerModel) +
             (if (template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT) brutalisAttackStacks.coerceIn(0, 4) else 0) +
+            (if (!template.isRangedMain) titusBlackshieldMeleeStacks.coerceIn(0, 5) else 0) +
             (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0)
     val effectiveMainStrength: Int
         get() = (activeChaosMeleeProfile?.strength ?: template.strength) +
             (if (meleeChargeBuffActive && !template.isRangedMain) 1 else 0) +
             (if (brutalisChargeBuffActive && !template.isRangedMain) 2 else 0) +
             (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0) +
+            (if (titusXenosBaneActive || titusBlackshieldAuraActive) 1 else 0) +
             (if (template.archetype == UnitArchetype.CHAOS_SPAWN) chaosSpawnBuffStacks.coerceIn(0, 2) else 0)
     val effectiveMainArmorPen: Int
         get() = ((activeChaosMeleeProfile?.armorPen ?: template.armorPen) +
             (if (meleeChargeBuffActive && !template.isRangedMain) 1 else 0) +
             (if (brutalisChargeBuffActive && !template.isRangedMain) 1 else 0) +
             (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0) +
+            (if (titusXenosBaneActive || titusBlackshieldAuraActive) 1 else 0) +
             (if (darkPactApBuffActive) 1 else 0) +
             (if (template.archetype == UnitArchetype.CHAOS_SPAWN) chaosSpawnBuffStacks.coerceIn(0, 2) else 0)).coerceAtMost(6)
 }

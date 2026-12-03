@@ -681,7 +681,7 @@ private fun SkirmishLoadoutPane(
     val teamHasHero = remember(teamRosters, state.templates) {
         teamRosters.any { slot ->
             val t = state.templates[slot.templateId]
-            t != null && (t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.id == "captain_titus")
+            t != null && (t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.archetype == UnitArchetype.TITUS_BLACKSHIELD || t.id == "captain_titus" || t.id == "titus_blackshield")
         }
     }
     val teamChaosSpawnCount = remember(teamRosters, state.templates) {
@@ -694,6 +694,12 @@ private fun SkirmishLoadoutPane(
         teamRosters.count { slot ->
             val t = state.templates[slot.templateId]
             t != null && (t.archetype == UnitArchetype.POSSESSED_CHAMPION || t.id == "possessed_champion")
+        }
+    }
+    val teamChaosLordCount = remember(teamRosters, state.templates) {
+        teamRosters.count { slot ->
+            val t = state.templates[slot.templateId]
+            t != null && (t.archetype == UnitArchetype.CHAOS_LORD || t.id == "chaos_lord")
         }
     }
 
@@ -847,9 +853,10 @@ private fun SkirmishLoadoutPane(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus")
+                                val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.archetype == UnitArchetype.TITUS_BLACKSHIELD || tpl.id == "captain_titus" || tpl.id == "titus_blackshield")
                                 val isChaosSpawn = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn")
                                 val isPossessedChamp = tpl != null && (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion")
+                                val isChaosLord = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: slot.templateId,
@@ -870,7 +877,7 @@ private fun SkirmishLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isChaosSpawn || isPossessedChamp) {
+                                    } else if (isChaosSpawn || isPossessedChamp || isChaosLord) {
                                         Text(
                                             text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1147,14 +1154,16 @@ private fun SkirmishLoadoutPane(
                     }
 
                     items(catTemplates, key = { it.id }) { tpl ->
-                        val isHero = tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus"
+                        val isHero = tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.archetype == UnitArchetype.TITUS_BLACKSHIELD || tpl.id == "captain_titus" || tpl.id == "titus_blackshield"
                         val isChaosSpawn = tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn"
                         val isPossessedChamp = tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion"
+                        val isChaosLord = tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord"
                         val canAfford = teamPoints + tpl.points <= state.pointLimit
                         val heroLocked = isHero && teamHasHero
                         val spawnLocked = isChaosSpawn && teamChaosSpawnCount >= 2
                         val champLocked = isPossessedChamp && teamPossessedChampCount >= 2
-                        val limitLocked = heroLocked || spawnLocked || champLocked
+                        val lordLocked = isChaosLord && teamChaosLordCount >= 2
+                        val limitLocked = heroLocked || spawnLocked || champLocked || lordLocked
                         val canAdd = canAfford && !limitLocked
                         Row(
                             modifier = Modifier
@@ -1163,7 +1172,7 @@ private fun SkirmishLoadoutPane(
                                 .background(RowSlate)
                                 .border(
                                     1.dp,
-                                    if (isHero || isChaosSpawn || isPossessedChamp) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                    if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                     CutCornerShape(5.dp)
                                 )
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -1189,7 +1198,7 @@ private fun SkirmishLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isChaosSpawn || isPossessedChamp) {
+                                    } else if (isChaosSpawn || isPossessedChamp || isChaosLord) {
                                         Text(
                                             text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,

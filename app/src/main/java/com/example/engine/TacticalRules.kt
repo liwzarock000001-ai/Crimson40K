@@ -83,12 +83,118 @@ object TacticalRules {
     fun hasEffectivePassive(unit: BattleUnit, templateId: String, allUnits: List<BattleUnit>? = null): Boolean {
         if (unit.template.id == templateId || templateId in unit.inheritedPassiveIds) return true
         if (templateId == "captain_titus" && unit.isCaptainTitus) return true
+        if (templateId == "titus_blackshield" && unit.isTitusBlackshield) return true
         if (templateId == "malum_caedo" && unit.isMalumCaedo) return true
+        if (templateId == "chaos_lord" && unit.isChaosLord) return true
+        if (templateId == "possessed_champion" && unit.isPossessedChampion) return true
         val partner = partnerOf(unit, allUnits) ?: return false
         if (partner.template.id == templateId || templateId in partner.inheritedPassiveIds) return true
         if (templateId == "captain_titus" && partner.isCaptainTitus) return true
+        if (templateId == "titus_blackshield" && partner.isTitusBlackshield) return true
         if (templateId == "malum_caedo" && partner.isMalumCaedo) return true
+        if (templateId == "chaos_lord" && partner.isChaosLord) return true
+        if (templateId == "possessed_champion" && partner.isPossessedChampion) return true
         return false
+    }
+
+    fun hasTitusXenosBane(
+        attacker: BattleUnit,
+        defender: BattleUnit? = null,
+        allUnits: List<BattleUnit>? = null
+    ): Boolean {
+        if (attacker.titusXenosBaneActive || attacker.titusBlackshieldAuraActive) return true
+        val partner = partnerOf(attacker, allUnits)
+        if (partner != null && (partner.titusXenosBaneActive || partner.titusBlackshieldAuraActive)) return true
+        if (defender?.faction == com.example.model.Faction.XENOS && hasEffectivePassive(attacker, "titus_blackshield", allUnits)) {
+            return true
+        }
+        return false
+    }
+
+    fun titusMeleeAttackStackBonus(attacker: BattleUnit, allUnits: List<BattleUnit>? = null): Int {
+        val partnerStacks = partnerOf(attacker, allUnits)?.titusBlackshieldMeleeStacks ?: 0
+        return maxOf(attacker.titusBlackshieldMeleeStacks, partnerStacks).coerceIn(0, 5)
+    }
+
+    fun effectiveLegionaryWoundReroll(attacker: BattleUnit, allUnits: List<BattleUnit>? = null): Boolean {
+        if (attacker.legionaryWoundRerollBuffActive) return true
+        return partnerOf(attacker, allUnits)?.legionaryWoundRerollBuffActive == true
+    }
+
+    fun effectiveMeleeChargeBuff(attacker: BattleUnit, allUnits: List<BattleUnit>? = null): Boolean {
+        if (attacker.meleeChargeBuffActive) return true
+        return partnerOf(attacker, allUnits)?.meleeChargeBuffActive == true
+    }
+
+    fun effectiveChaosLordGloryBuff(attacker: BattleUnit, allUnits: List<BattleUnit>? = null): Boolean {
+        if (attacker.chaosLordGloryBuffActive) return true
+        return partnerOf(attacker, allUnits)?.chaosLordGloryBuffActive == true
+    }
+
+    fun effectiveDarkPactApBuff(attacker: BattleUnit, allUnits: List<BattleUnit>? = null): Boolean {
+        if (attacker.darkPactApBuffActive) return true
+        return partnerOf(attacker, allUnits)?.darkPactApBuffActive == true
+    }
+
+    fun syncPartnerSharedState(a: BattleUnit, b: BattleUnit): Pair<BattleUnit, BattleUnit> {
+        val sharedFnp = a.hasFeelNoPain || b.hasFeelNoPain ||
+            feelNoPainTarget(a) != null || feelNoPainTarget(b) != null
+        val sharedMeleeCharge = a.meleeChargeBuffActive || b.meleeChargeBuffActive
+        val sharedBladeguardRr = a.bladeguardRerollBuffActive || b.bladeguardRerollBuffActive
+        val sharedLegionaryRr = a.legionaryWoundRerollBuffActive || b.legionaryWoundRerollBuffActive
+        val sharedUnholy = a.unholyBloodshedActive || b.unholyBloodshedActive
+        val sharedPactAp = a.darkPactApBuffActive || b.darkPactApBuffActive
+        val sharedPactRr = a.darkPactRerollUsed || b.darkPactRerollUsed
+        val sharedGlory = a.chaosLordGloryBuffActive || b.chaosLordGloryBuffActive
+        val sharedXenosBane = a.titusXenosBaneActive || b.titusXenosBaneActive
+        val sharedBlackshieldAura = a.titusBlackshieldAuraActive || b.titusBlackshieldAuraActive
+        val sharedTitusStacks = maxOf(a.titusBlackshieldMeleeStacks, b.titusBlackshieldMeleeStacks).coerceIn(0, 5)
+        val sharedTitusTurnStacks = maxOf(a.titusBlackshieldStacksThisTurn, b.titusBlackshieldStacksThisTurn).coerceIn(0, 2)
+        val sharedBuffTurns = maxOf(a.buffTurnsLeft, b.buffTurnsLeft)
+        val sharedDmgRed = maxOf(a.damageReductionTurns, b.damageReductionTurns)
+        val sharedStealth = maxOf(a.stealthTurnsLeft, b.stealthTurnsLeft)
+        val sharedWrathMove = maxOf(a.wrathNextTurnMoveBonusCm, b.wrathNextTurnMoveBonusCm)
+        val sharedWrathDice = maxOf(a.wrathChargeBonusDice, b.wrathChargeBonusDice)
+
+        val na = a.copy(
+            hasFeelNoPain = sharedFnp,
+            meleeChargeBuffActive = sharedMeleeCharge,
+            bladeguardRerollBuffActive = sharedBladeguardRr,
+            legionaryWoundRerollBuffActive = sharedLegionaryRr,
+            unholyBloodshedActive = sharedUnholy,
+            darkPactApBuffActive = sharedPactAp,
+            darkPactRerollUsed = sharedPactRr,
+            chaosLordGloryBuffActive = sharedGlory,
+            titusXenosBaneActive = sharedXenosBane,
+            titusBlackshieldAuraActive = sharedBlackshieldAura,
+            titusBlackshieldMeleeStacks = sharedTitusStacks,
+            titusBlackshieldStacksThisTurn = sharedTitusTurnStacks,
+            buffTurnsLeft = sharedBuffTurns,
+            damageReductionTurns = sharedDmgRed,
+            stealthTurnsLeft = sharedStealth,
+            wrathNextTurnMoveBonusCm = sharedWrathMove,
+            wrathChargeBonusDice = sharedWrathDice
+        )
+        val nb = b.copy(
+            hasFeelNoPain = sharedFnp,
+            meleeChargeBuffActive = sharedMeleeCharge,
+            bladeguardRerollBuffActive = sharedBladeguardRr,
+            legionaryWoundRerollBuffActive = sharedLegionaryRr,
+            unholyBloodshedActive = sharedUnholy,
+            darkPactApBuffActive = sharedPactAp,
+            darkPactRerollUsed = sharedPactRr,
+            chaosLordGloryBuffActive = sharedGlory,
+            titusXenosBaneActive = sharedXenosBane,
+            titusBlackshieldAuraActive = sharedBlackshieldAura,
+            titusBlackshieldMeleeStacks = sharedTitusStacks,
+            titusBlackshieldStacksThisTurn = sharedTitusTurnStacks,
+            buffTurnsLeft = sharedBuffTurns,
+            damageReductionTurns = sharedDmgRed,
+            stealthTurnsLeft = sharedStealth,
+            wrathNextTurnMoveBonusCm = sharedWrathMove,
+            wrathChargeBonusDice = sharedWrathDice
+        )
+        return na to nb
     }
 
     fun hasMalumCaedoTeamAura(unit: BattleUnit, allUnits: List<BattleUnit>?): Boolean {
@@ -108,7 +214,11 @@ object TacticalRules {
         return cnt
     }
 
-    fun feelNoPainTarget(unit: BattleUnit, allUnits: List<BattleUnit>? = null): Int? {
+    fun feelNoPainTarget(
+        unit: BattleUnit,
+        allUnits: List<BattleUnit>? = null,
+        attacker: BattleUnit? = null
+    ): Int? {
         var best: Int? = null
         fun consider(target: Int?) {
             val valid = target?.takeIf { it in 2..6 } ?: return
@@ -118,20 +228,27 @@ object TacticalRules {
         if (unit.isCaptainTitus) {
             consider(5)
         }
+        if (hasEffectivePassive(unit, "titus_blackshield", allUnits)) {
+            consider(if (attacker?.faction == com.example.model.Faction.XENOS) 4 else 5)
+        }
         if (unit.isMalumCaedo || unit.template.feelNoPainTarget == 4 || hasEffectivePassive(unit, "malum_caedo", allUnits)) {
             consider(4)
         }
         val selfTplFnp = unit.template.feelNoPainTarget?.takeIf { it in 2..6 }
         consider(selfTplFnp)
         for (pid in unit.inheritedPassiveIds) {
-            if (pid == "captain_titus") consider(5)
-            else if (pid == "malum_caedo") consider(4)
-            else DefaultCatalog.defaultTemplates.firstOrNull { it.id == pid }?.feelNoPainTarget?.let(::consider)
+            when (pid) {
+                "captain_titus" -> consider(5)
+                "titus_blackshield" -> consider(if (attacker?.faction == com.example.model.Faction.XENOS) 4 else 5)
+                "malum_caedo" -> consider(4)
+                else -> DefaultCatalog.defaultTemplates.firstOrNull { it.id == pid }?.feelNoPainTarget?.let(::consider)
+            }
         }
         // Mutually share Feel No Pain between Leader and attached Bodyguard Squad
         val partner = partnerOf(unit, allUnits)
         if (partner != null) {
             if (partner.isCaptainTitus) consider(5)
+            if (partner.isTitusBlackshield) consider(if (attacker?.faction == com.example.model.Faction.XENOS) 4 else 5)
             if (partner.isMalumCaedo || partner.template.feelNoPainTarget == 4) consider(4)
             val partnerTplFnp = partner.template.feelNoPainTarget?.takeIf { it in 2..6 }
             consider(partnerTplFnp)
@@ -139,9 +256,12 @@ object TacticalRules {
                 consider(if (partner.isMalumCaedo) 4 else 5)
             }
             for (pid in partner.inheritedPassiveIds) {
-                if (pid == "captain_titus") consider(5)
-                else if (pid == "malum_caedo") consider(4)
-                else DefaultCatalog.defaultTemplates.firstOrNull { it.id == pid }?.feelNoPainTarget?.let(::consider)
+                when (pid) {
+                    "captain_titus" -> consider(5)
+                    "titus_blackshield" -> consider(if (attacker?.faction == com.example.model.Faction.XENOS) 4 else 5)
+                    "malum_caedo" -> consider(4)
+                    else -> DefaultCatalog.defaultTemplates.firstOrNull { it.id == pid }?.feelNoPainTarget?.let(::consider)
+                }
             }
         }
         if (best == null && unit.hasFeelNoPain) {
@@ -150,8 +270,8 @@ object TacticalRules {
         return best
     }
 
-    fun unitHasFeelNoPain(unit: BattleUnit, allUnits: List<BattleUnit>? = null): Boolean =
-        feelNoPainTarget(unit, allUnits) != null
+    fun unitHasFeelNoPain(unit: BattleUnit, allUnits: List<BattleUnit>? = null, attacker: BattleUnit? = null): Boolean =
+        feelNoPainTarget(unit, allUnits, attacker) != null
 
     fun unitHasBladeguardReroll(unit: BattleUnit, allUnits: List<BattleUnit>? = null): Boolean =
         unit.template.archetype == UnitArchetype.BLADEGUARD ||
@@ -635,14 +755,15 @@ object TacticalRules {
     fun weaponDevastatingWounds(
         attacker: BattleUnit,
         mode: WeaponMode,
-        darkPactChoice: DarkPactChoice = DarkPactChoice.NONE
+        darkPactChoice: DarkPactChoice = DarkPactChoice.NONE,
+        allUnits: List<BattleUnit>? = null
     ): Boolean {
-        if ((attacker.template.archetype == UnitArchetype.POSSESSED || "possessed" in attacker.inheritedPassiveIds) &&
-            (darkPactChoice != DarkPactChoice.NONE || attacker.unholyBloodshedActive)
-        ) {
+        val hasPossessedPassive = hasEffectivePassive(attacker, "possessed", allUnits)
+        val bloodshedActive = attacker.unholyBloodshedActive || partnerOf(attacker, allUnits)?.unholyBloodshedActive == true
+        if (hasPossessedPassive && (darkPactChoice != DarkPactChoice.NONE || bloodshedActive)) {
             return true
         }
-        if (attacker.unholyBloodshedActive) {
+        if (bloodshedActive) {
             return true
         }
         return when (mode) {
@@ -775,11 +896,12 @@ object TacticalRules {
                 UnitArchetype.POSSESSED_CHAMPION,
                 UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR,
                 UnitArchetype.MALUM_CAEDO,
-                UnitArchetype.CAPTAIN_TITUS -> false
+                UnitArchetype.CAPTAIN_TITUS,
+                UnitArchetype.TITUS_BLACKSHIELD -> false
                 UnitArchetype.LEGIONARY ->
-                    attacker.skillCooldownLeft == 0 && !attacker.legionaryWoundRerollBuffActive
+                    attacker.skillCooldownLeft == 0 && !effectiveLegionaryWoundReroll(attacker, allUnits)
                 UnitArchetype.CHAOS_LORD ->
-                    attacker.skillCooldownLeft == 0 && !attacker.chaosLordGloryBuffActive
+                    attacker.skillCooldownLeft == 0 && !effectiveChaosLordGloryBuff(attacker, allUnits)
                 else -> {
                     val isMeleeSkill = weaponRange(attacker, mode) <= 1
                     if (isMeleeSkill) {
@@ -797,10 +919,20 @@ object TacticalRules {
         }
     }
 
-    fun weaponDisplayName(attacker: BattleUnit, mode: WeaponMode, isMelee: Boolean): String = when (mode) {
+    fun weaponDisplayName(
+        attacker: BattleUnit,
+        mode: WeaponMode,
+        isMelee: Boolean,
+        allUnits: List<BattleUnit>? = null,
+        defender: BattleUnit? = null
+    ): String = when (mode) {
         WeaponMode.EXTRA_MELEE -> {
             val baseExtra = "${attacker.activeExtraMeleeProfile()?.name ?: "Power Sword"} [EXTRA]"
-            if (attacker.darkPactApBuffActive) "$baseExtra (-1AP PACT)" else baseExtra
+            val tags = buildList {
+                if (effectiveDarkPactApBuff(attacker, allUnits)) add("-1AP PACT")
+                if (hasTitusXenosBane(attacker, defender, allUnits)) add("+1S -1AP XENOS")
+            }
+            if (tags.isEmpty()) baseExtra else "$baseExtra (${tags.joinToString(" ")})"
         }
         WeaponMode.PISTOL -> attacker.template.pistolWeaponName
         WeaponMode.AUX_RANGED -> attacker.template.auxRangedProfile?.name ?: "Auxiliary Weapon"
@@ -824,13 +956,22 @@ object TacticalRules {
             } else {
                 attacker.template.mainWeaponName
             }
+            val xenosBaneOn = hasTitusXenosBane(attacker, defender, allUnits)
+            val pactApOn = effectiveDarkPactApBuff(attacker, allUnits)
             if (!isMelee && mode != WeaponMode.MELEE) {
-                if (attacker.darkPactApBuffActive) "$baseName (-1AP PACT)" else baseName
-            } else {
                 val buffs = buildList {
-                    if (attacker.chaosLordGloryBuffActive) add("+1 ALL GLORY")
-                    if (attacker.darkPactApBuffActive) add("-1AP PACT")
-                    if (attacker.meleeChargeBuffActive) add("+1S +1AP")
+                    if (pactApOn) add("-1AP PACT")
+                    if (xenosBaneOn) add("+1S -1AP XENOS")
+                }
+                if (buffs.isEmpty()) baseName else "$baseName (${buffs.joinToString(" ")})"
+            } else {
+                val titusStacks = titusMeleeAttackStackBonus(attacker, allUnits)
+                val buffs = buildList {
+                    if (effectiveChaosLordGloryBuff(attacker, allUnits)) add("+1 ALL GLORY")
+                    if (pactApOn) add("-1AP PACT")
+                    if (effectiveMeleeChargeBuff(attacker, allUnits)) add("+1S +1AP")
+                    if (xenosBaneOn) add("+1S -1AP XENOS")
+                    if (titusStacks > 0) add("+${titusStacks}A SLAYER")
                     if (attacker.brutalisChargeBuffActive) add("+2S +1AP")
                     if (attacker.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT && attacker.brutalisAttackStacks > 0) {
                         add("+${attacker.brutalisAttackStacks}A")
@@ -969,23 +1110,34 @@ object TacticalRules {
         else -> 5
     }
 
-    fun hasDarkPactPassive(unit: BattleUnit): Boolean =
-        unit.template.archetype == UnitArchetype.LEGIONARY ||
+    fun hasDarkPactPassive(unit: BattleUnit, allUnits: List<BattleUnit>? = null): Boolean {
+        val selfHas = unit.template.archetype == UnitArchetype.LEGIONARY ||
             unit.template.archetype == UnitArchetype.CHAOS_LORD ||
             unit.template.archetype == UnitArchetype.CHAOS_SPAWN ||
             unit.template.archetype == UnitArchetype.POSSESSED ||
             unit.template.archetype == UnitArchetype.POSSESSED_CHAMPION ||
             unit.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN
+        if (selfHas) return true
+        return partnerOf(unit, allUnits)?.let { hasDarkPactPassive(it, null) } == true
+    }
 
-    fun weaponStrength(attacker: BattleUnit, mode: WeaponMode, isMeleeOverride: Boolean = false): Int {
+    fun weaponStrength(
+        attacker: BattleUnit,
+        mode: WeaponMode,
+        isMeleeOverride: Boolean = false,
+        defender: BattleUnit? = null,
+        allUnits: List<BattleUnit>? = null
+    ): Int {
         val isMeleeCtx = isMeleeOverride || modeUsesMelee(attacker, mode)
-        val gloryBonus = if (attacker.chaosLordGloryBuffActive && isMeleeCtx) 1 else 0
+        val gloryBonus = if (effectiveChaosLordGloryBuff(attacker, allUnits) && isMeleeCtx) 1 else 0
+        val chargeBonus = if (effectiveMeleeChargeBuff(attacker, allUnits) && isMeleeCtx) 1 else 0
+        val titusBaneBonus = if (hasTitusXenosBane(attacker, defender, allUnits)) 1 else 0
         val spawnBonus = if (attacker.template.archetype == UnitArchetype.CHAOS_SPAWN) attacker.chaosSpawnBuffStacks.coerceIn(0, 2) else 0
-        val meleeBonus = (if (attacker.meleeChargeBuffActive && isMeleeCtx) 1 else 0) +
+        val meleeBonus = chargeBonus +
             (if (attacker.brutalisChargeBuffActive && isMeleeCtx) 2 else 0) + gloryBonus
         if (mode == WeaponMode.EXTRA_MELEE) {
             val extra = attacker.activeExtraMeleeProfile()
-            return (extra?.strength ?: attacker.template.strength) + meleeBonus
+            return (extra?.strength ?: attacker.template.strength) + meleeBonus + titusBaneBonus
         }
         if (isMeleeCtx && attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
             val baseS = if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
@@ -993,37 +1145,45 @@ object TacticalRules {
             } else {
                 attacker.template.effectiveMeleeStrength
             }
-            return baseS + meleeBonus
+            return baseS + meleeBonus + titusBaneBonus
         }
         if (isMeleeOverride && attacker.template.isRangedMain) {
-            return attacker.template.effectiveMeleeStrength + meleeBonus
+            return attacker.template.effectiveMeleeStrength + meleeBonus + titusBaneBonus
         }
         return when (mode) {
-            WeaponMode.MAIN -> attacker.template.strength + meleeBonus + spawnBonus
-            WeaponMode.MELEE -> attacker.template.effectiveMeleeStrength + meleeBonus + spawnBonus
-            WeaponMode.EXTRA_MELEE -> (attacker.activeExtraMeleeProfile()?.strength ?: attacker.template.strength) + meleeBonus
-            WeaponMode.PISTOL -> attacker.template.pistolStrength
-            WeaponMode.AUX_RANGED -> attacker.template.auxRangedProfile?.strength ?: attacker.template.strength
-            WeaponMode.AUX_RANGED_2 -> attacker.template.auxRangedProfile2?.strength ?: attacker.template.strength
+            WeaponMode.MAIN -> attacker.template.strength + meleeBonus + spawnBonus + titusBaneBonus
+            WeaponMode.MELEE -> attacker.template.effectiveMeleeStrength + meleeBonus + spawnBonus + titusBaneBonus
+            WeaponMode.EXTRA_MELEE -> (attacker.activeExtraMeleeProfile()?.strength ?: attacker.template.strength) + meleeBonus + titusBaneBonus
+            WeaponMode.PISTOL -> attacker.template.pistolStrength + titusBaneBonus
+            WeaponMode.AUX_RANGED -> (attacker.template.auxRangedProfile?.strength ?: attacker.template.strength) + titusBaneBonus
+            WeaponMode.AUX_RANGED_2 -> (attacker.template.auxRangedProfile2?.strength ?: attacker.template.strength) + titusBaneBonus
             WeaponMode.SKILL -> when (attacker.template.archetype) {
-                UnitArchetype.HELLBLASTER -> attacker.template.strength + 1
-                UnitArchetype.CARNIFEX -> 7
-                UnitArchetype.HIVE_TYRANT -> 9
-                else -> attacker.template.strength + meleeBonus + spawnBonus
+                UnitArchetype.HELLBLASTER -> attacker.template.strength + 1 + titusBaneBonus
+                UnitArchetype.CARNIFEX -> 7 + titusBaneBonus
+                UnitArchetype.HIVE_TYRANT -> 9 + titusBaneBonus
+                else -> attacker.template.strength + meleeBonus + spawnBonus + titusBaneBonus
             }
         }
     }
 
-    fun weaponAp(attacker: BattleUnit, mode: WeaponMode, isMeleeOverride: Boolean = false): Int {
+    fun weaponAp(
+        attacker: BattleUnit,
+        mode: WeaponMode,
+        isMeleeOverride: Boolean = false,
+        defender: BattleUnit? = null,
+        allUnits: List<BattleUnit>? = null
+    ): Int {
         val isMeleeCtx = isMeleeOverride || modeUsesMelee(attacker, mode)
-        val gloryBonus = if (attacker.chaosLordGloryBuffActive && isMeleeCtx) 1 else 0
-        val darkPactApBonus = if (attacker.darkPactApBuffActive) 1 else 0
+        val gloryBonus = if (effectiveChaosLordGloryBuff(attacker, allUnits) && isMeleeCtx) 1 else 0
+        val chargeBonus = if (effectiveMeleeChargeBuff(attacker, allUnits) && isMeleeCtx) 1 else 0
+        val darkPactApBonus = if (effectiveDarkPactApBuff(attacker, allUnits)) 1 else 0
+        val titusBaneBonus = if (hasTitusXenosBane(attacker, defender, allUnits)) 1 else 0
         val spawnBonus = if (attacker.template.archetype == UnitArchetype.CHAOS_SPAWN) attacker.chaosSpawnBuffStacks.coerceIn(0, 2) else 0
-        val meleeBonus = (if (attacker.meleeChargeBuffActive && isMeleeCtx) 1 else 0) +
+        val meleeBonus = chargeBonus +
             (if (attacker.brutalisChargeBuffActive && isMeleeCtx) 1 else 0) + gloryBonus
         if (mode == WeaponMode.EXTRA_MELEE) {
             val extra = attacker.activeExtraMeleeProfile()
-            return ((extra?.armorPen ?: attacker.template.armorPen) + meleeBonus + darkPactApBonus).coerceAtMost(6)
+            return ((extra?.armorPen ?: attacker.template.armorPen) + meleeBonus + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
         }
         if (isMeleeCtx && attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
             val baseAp = if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
@@ -1031,23 +1191,23 @@ object TacticalRules {
             } else {
                 attacker.template.effectiveMeleeArmorPen
             }
-            return (baseAp + meleeBonus + darkPactApBonus).coerceAtMost(6)
+            return (baseAp + meleeBonus + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
         }
         if (isMeleeOverride && attacker.template.isRangedMain) {
-            return (attacker.template.effectiveMeleeArmorPen + meleeBonus + darkPactApBonus).coerceAtMost(6)
+            return (attacker.template.effectiveMeleeArmorPen + meleeBonus + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
         }
         return when (mode) {
-            WeaponMode.MAIN -> (attacker.template.armorPen + meleeBonus + spawnBonus + darkPactApBonus).coerceAtMost(6)
-            WeaponMode.MELEE -> (attacker.template.effectiveMeleeArmorPen + meleeBonus + spawnBonus + darkPactApBonus).coerceAtMost(6)
-            WeaponMode.EXTRA_MELEE -> ((attacker.activeExtraMeleeProfile()?.armorPen ?: attacker.template.armorPen) + meleeBonus + darkPactApBonus).coerceAtMost(6)
-            WeaponMode.PISTOL -> (attacker.template.pistolArmorPen + darkPactApBonus).coerceAtMost(6)
-            WeaponMode.AUX_RANGED -> ((attacker.template.auxRangedProfile?.armorPen ?: attacker.template.armorPen) + darkPactApBonus).coerceAtMost(6)
-            WeaponMode.AUX_RANGED_2 -> ((attacker.template.auxRangedProfile2?.armorPen ?: attacker.template.armorPen) + darkPactApBonus).coerceAtMost(6)
+            WeaponMode.MAIN -> (attacker.template.armorPen + meleeBonus + spawnBonus + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+            WeaponMode.MELEE -> (attacker.template.effectiveMeleeArmorPen + meleeBonus + spawnBonus + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+            WeaponMode.EXTRA_MELEE -> ((attacker.activeExtraMeleeProfile()?.armorPen ?: attacker.template.armorPen) + meleeBonus + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+            WeaponMode.PISTOL -> (attacker.template.pistolArmorPen + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+            WeaponMode.AUX_RANGED -> ((attacker.template.auxRangedProfile?.armorPen ?: attacker.template.armorPen) + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+            WeaponMode.AUX_RANGED_2 -> ((attacker.template.auxRangedProfile2?.armorPen ?: attacker.template.armorPen) + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
             WeaponMode.SKILL -> when (attacker.template.archetype) {
-                UnitArchetype.HELLBLASTER -> (attacker.template.armorPen + 1 + darkPactApBonus).coerceAtMost(6)
-                UnitArchetype.CARNIFEX -> (2 + darkPactApBonus).coerceAtMost(6)
-                UnitArchetype.HIVE_TYRANT -> (3 + darkPactApBonus).coerceAtMost(6)
-                else -> (attacker.template.armorPen + meleeBonus + spawnBonus + darkPactApBonus).coerceAtMost(6)
+                UnitArchetype.HELLBLASTER -> (attacker.template.armorPen + 1 + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+                UnitArchetype.CARNIFEX -> (2 + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+                UnitArchetype.HIVE_TYRANT -> (3 + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
+                else -> (attacker.template.armorPen + meleeBonus + spawnBonus + darkPactApBonus + titusBaneBonus).coerceAtMost(6)
             }
         }
     }
@@ -1195,9 +1355,10 @@ object TacticalRules {
         defender: BattleUnit,
         mode: WeaponMode,
         coverTag: CoverTag,
-        isMeleeOverride: Boolean = false
+        isMeleeOverride: Boolean = false,
+        allUnits: List<BattleUnit>? = null
     ): Int {
-        val s = weaponStrength(attacker, mode, isMeleeOverride)
+        val s = weaponStrength(attacker, mode, isMeleeOverride, defender, allUnits)
         var needed = woundRollNeeded(s, defender.template.toughness)
         if (defender.template.archetype == UnitArchetype.DREADNOUGHT && s > defender.template.toughness) {
             needed += 1
@@ -1229,7 +1390,7 @@ object TacticalRules {
         allUnits: List<BattleUnit>? = null
     ): Pair<Int, Boolean> {
         var modifiedArmorSv = defender.template.save + ap
-        if (defender.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN && allUnits != null && isEnemyWithin12Cm(defender, allUnits)) {
+        if (hasEffectivePassive(defender, "traitor_guardsmen", allUnits) && allUnits != null && isEnemyWithin12Cm(defender, allUnits)) {
             modifiedArmorSv -= 1
         }
         if (coverTag == CoverTag.COVER) {
@@ -1269,6 +1430,7 @@ object TacticalRules {
                 attacker.template.archetype == UnitArchetype.CHAOS_SPAWN ||
                 attacker.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR ||
                 attacker.template.archetype == UnitArchetype.CAPTAIN_TITUS ||
+                attacker.template.archetype == UnitArchetype.TITUS_BLACKSHIELD ||
                 attacker.template.archetype == UnitArchetype.MALUM_CAEDO ||
                 attacker.template.archetype == UnitArchetype.CHAOS_LORD ||
                 attacker.template.archetype == UnitArchetype.POSSESSED ||
@@ -1343,22 +1505,25 @@ object TacticalRules {
         val coverTag = evaluateCoverTag(atkX, atkY, effectiveDefender, map, ignoreCover)
 
         val hitRollNeeded = computeHitRollNeeded(attacker, mode, coverTag, isMelee, effectiveDefender, allUnits)
-        val woundRollNeeded = computeWoundRollNeeded(attacker, effectiveDefender, mode, coverTag, isMelee)
-        val s = weaponStrength(attacker, mode, isMelee)
-        val ap = weaponAp(attacker, mode, isMelee)
+        val woundRollNeeded = computeWoundRollNeeded(attacker, effectiveDefender, mode, coverTag, isMelee, allUnits)
+        val s = weaponStrength(attacker, mode, isMelee, effectiveDefender, allUnits)
+        val ap = weaponAp(attacker, mode, isMelee, effectiveDefender, allUnits)
         val (saveRollNeeded, usingInvuln) = computeEffectiveSave(effectiveDefender, ap, coverTag, allUnits)
-        val displayWeaponName = weaponDisplayName(attacker, mode, isMelee)
+        val displayWeaponName = weaponDisplayName(attacker, mode, isMelee, allUnits, effectiveDefender)
 
         val hitProb = d6SuccessProbability(hitRollNeeded)
         val woundProb = d6SuccessProbability(woundRollNeeded)
         val failSaveProb = 1f - d6SuccessProbability(saveRollNeeded)
 
-        val effectiveDarkPact = if (hasDarkPactPassive(attacker)) {
+        val effectiveDarkPact = if (hasDarkPactPassive(attacker, allUnits)) {
             darkPactChoice
         } else DarkPactChoice.NONE
         val lethalHits = effectiveDarkPact == DarkPactChoice.LETHAL_HITS
+        val legOwner = listOfNotNull(attacker, partnerOf(attacker, allUnits))
+            .firstOrNull { it.template.archetype == UnitArchetype.LEGIONARY }
         val rerollWoundOnes = attacker.template.archetype == UnitArchetype.GENESTEALER ||
-            (attacker.template.archetype == UnitArchetype.LEGIONARY && (attacker.legionaryWoundRerollBuffActive || attacker.skillCooldownLeft == 0))
+            (hasEffectivePassive(attacker, "legionaries", allUnits) &&
+                (effectiveLegionaryWoundReroll(attacker, allUnits) || (legOwner?.skillCooldownLeft ?: attacker.skillCooldownLeft) == 0))
 
         val isHalfRange = !isMelee && isWithinHalfRange(distTiles, range)
         val meltaBonus = if (isHalfRange) weaponMelta(attacker, mode, false) else 0
@@ -1370,11 +1535,11 @@ object TacticalRules {
         val heavyApplied = !isMelee && (mode == WeaponMode.MAIN || mode == WeaponMode.SKILL) &&
             attacker.template.mainWeaponHeavy && unitIsStationary(attacker, allUnits)
 
-        val perUnsavedDmg = damagePerUnsavedWound(attacker, effectiveDefender, mode, isMelee, distTiles)
+        val perUnsavedDmg = damagePerUnsavedWound(attacker, effectiveDefender, mode, isMelee, distTiles, allUnits)
         val effectiveWoundsPerHit = minOf(perUnsavedDmg.toFloat(), effectiveDefender.template.woundsPerModel.toFloat())
-        val cleaveX = if (isMelee) weaponCleave(attacker, mode, true) else 0
+        val cleaveX = if (isMelee) weaponCleave(attacker, mode, true, allUnits) else 0
         val cleaveBonus = if (cleaveX > 0) (effectiveDefender.aliveModels / 5) * cleaveX else 0
-        val attacks = attacksCount(attacker, mode, isMelee, distTiles, effectiveDefender)
+        val attacks = attacksCount(attacker, mode, isMelee, distTiles, effectiveDefender, allUnits)
         val baseSustained = weaponSustainedHits(attacker, mode, isMelee, effectiveDefender, allUnits)
         val sustainedX = maxOf(baseSustained, if (effectiveDarkPact == DarkPactChoice.SUSTAINED_HITS_1) 1 else 0)
         val critRate = 1f / 6f
@@ -1383,7 +1548,7 @@ object TacticalRules {
             rerollWoundOnes -> minOf(1f, woundProb * (7f / 6f))
             else -> woundProb
         }
-        val hasDevWounds = weaponDevastatingWounds(attacker, mode, effectiveDarkPact)
+        val hasDevWounds = weaponDevastatingWounds(attacker, mode, effectiveDarkPact, allUnits)
         val critSustainedExtra = if (sustainedX > 0) critRate * sustainedX else 0f
         val normalHitRate = (hitProb - critRate).coerceAtLeast(0f)
         val nonLethalHitsPerAttack = if (lethalHits) (normalHitRate + critSustainedExtra) else (hitProb + critSustainedExtra)
@@ -1461,15 +1626,22 @@ object TacticalRules {
         mode: WeaponMode,
         isMelee: Boolean = false,
         distTiles: Float? = null,
-        defender: BattleUnit? = null
+        defender: BattleUnit? = null,
+        allUnits: List<BattleUnit>? = null
     ): Int {
         val effectiveMelee = isMelee || modeUsesMelee(attacker, mode)
         val rapidBonusPerModel = if (!effectiveMelee && isWithinHalfRange(distTiles, weaponRange(attacker, mode))) {
             weaponRapidFire(attacker, mode, false)
         } else 0
-        val cleaveX = if (effectiveMelee) weaponCleave(attacker, mode, true) else 0
+        val cleaveX = if (effectiveMelee) weaponCleave(attacker, mode, true, allUnits) else 0
         val cleaveBonus = if (cleaveX > 0 && defender != null) (defender.aliveModels / 5) * cleaveX else 0
-        val gloryAttackBonus = if (attacker.chaosLordGloryBuffActive && effectiveMelee) 1 else 0
+        val hasGlory = effectiveChaosLordGloryBuff(attacker, allUnits)
+        val gloryAttackBonus = if (hasGlory && effectiveMelee) 1 else 0
+        val titusMeleeBonus = if (effectiveMelee) titusMeleeAttackStackBonus(attacker, allUnits) else 0
+        val selfChaosGloryAlreadyInEffectiveMain = if (attacker.chaosLordGloryBuffActive && !attacker.template.isRangedMain) 1 else 0
+        val partnerExtraGloryForEffectiveMain = (gloryAttackBonus - selfChaosGloryAlreadyInEffectiveMain).coerceAtLeast(0)
+        val selfTitusAlreadyInEffectiveMain = if (!attacker.template.isRangedMain) attacker.titusBlackshieldMeleeStacks.coerceIn(0, 5) else 0
+        val partnerExtraTitusForEffectiveMain = (titusMeleeBonus - selfTitusAlreadyInEffectiveMain).coerceAtLeast(0)
         val base = when (mode) {
             WeaponMode.MAIN -> {
                 val firingModels = if (attacker.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN && attacker.template.hasAuxRanged) {
@@ -1482,18 +1654,18 @@ object TacticalRules {
                         } else {
                             attacker.template.attacksPerModel
                         }
-                        baseA + gloryAttackBonus
+                        baseA + gloryAttackBonus + titusMeleeBonus
                     } else if (effectiveMelee && attacker.template.isRangedMain) {
-                        attacker.template.effectiveMeleeAttacks
+                        attacker.template.effectiveMeleeAttacks + gloryAttackBonus + titusMeleeBonus
                     } else if (effectiveMelee) {
-                        attacker.effectiveMainAttacksPerModel
+                        attacker.effectiveMainAttacksPerModel + partnerExtraGloryForEffectiveMain + partnerExtraTitusForEffectiveMain
                     } else {
                         attacker.template.attacksPerModel + rapidBonusPerModel
                     }
                 )
             }
-            WeaponMode.MELEE -> attacker.aliveModels * (attacker.template.effectiveMeleeAttacks + gloryAttackBonus)
-            WeaponMode.EXTRA_MELEE -> attacker.aliveModels * ((attacker.activeExtraMeleeProfile()?.attacksPerModel ?: 3) + gloryAttackBonus)
+            WeaponMode.MELEE -> attacker.aliveModels * (attacker.template.effectiveMeleeAttacks + gloryAttackBonus + titusMeleeBonus)
+            WeaponMode.EXTRA_MELEE -> attacker.aliveModels * ((attacker.activeExtraMeleeProfile()?.attacksPerModel ?: 3) + gloryAttackBonus + titusMeleeBonus)
             WeaponMode.PISTOL -> attacker.aliveModels * (attacker.template.pistolAttacks + rapidBonusPerModel)
             WeaponMode.AUX_RANGED -> {
                 val auxModels = if (attacker.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN) 1 else attacker.aliveModels
@@ -1504,8 +1676,8 @@ object TacticalRules {
             }
             WeaponMode.SKILL -> when (attacker.template.archetype) {
                 UnitArchetype.INTERCESSOR, UnitArchetype.TERMAGANT ->
-                    attacker.aliveModels * (attacker.template.attacksPerModel + 1 + rapidBonusPerModel)
-                else -> attacker.aliveModels * (attacker.template.attacksPerModel + rapidBonusPerModel)
+                    attacker.aliveModels * (attacker.template.attacksPerModel + 1 + rapidBonusPerModel + if (effectiveMelee) gloryAttackBonus + titusMeleeBonus else 0)
+                else -> attacker.aliveModels * (attacker.template.attacksPerModel + rapidBonusPerModel + if (effectiveMelee) gloryAttackBonus + titusMeleeBonus else 0)
             }
         }
         return (base + cleaveBonus).coerceAtLeast(1)
@@ -1556,9 +1728,10 @@ object TacticalRules {
         incomingDamage: Int,
         rng: Random = Random,
         hasFnpOverride: Boolean? = null,
-        allUnits: List<BattleUnit>? = null
+        allUnits: List<BattleUnit>? = null,
+        attacker: BattleUnit? = null
     ): Int {
-        val fnpTarget = feelNoPainTarget(unit, allUnits)
+        val fnpTarget = feelNoPainTarget(unit, allUnits, attacker)
         val activeFnp = hasFnpOverride ?: (fnpTarget != null)
         if (!activeFnp || incomingDamage <= 0) return incomingDamage
         val rollNeeded = fnpTarget ?: 5
@@ -1589,16 +1762,23 @@ object TacticalRules {
         defender: BattleUnit,
         mode: WeaponMode,
         isMeleeOverride: Boolean = false,
-        distTiles: Float? = null
+        distTiles: Float? = null,
+        allUnits: List<BattleUnit>? = null
     ): Int {
         val meltaBonus = if (!isMeleeOverride && isWithinHalfRange(distTiles, weaponRange(attacker, mode))) {
             weaponMelta(attacker, mode, false)
         } else 0
         val isMeleeCtx = isMeleeOverride || modeUsesMelee(attacker, mode)
-        val gloryDamageBonus = if (attacker.chaosLordGloryBuffActive && isMeleeCtx) 1 else 0
+        val hasGlory = effectiveChaosLordGloryBuff(attacker, allUnits)
+        val gloryDamageBonus = if (hasGlory && isMeleeCtx) 1 else 0
+        val selfGloryAlreadyInEffectiveDmg = if (attacker.chaosLordGloryBuffActive && !attacker.template.isRangedMain) 1 else 0
+        val partnerExtraGloryForEffectiveDmg = (gloryDamageBonus - selfGloryAlreadyInEffectiveDmg).coerceAtLeast(0)
+        val sharedBuffDmgBonus = if (maxOf(attacker.buffTurnsLeft, partnerOf(attacker, allUnits)?.buffTurnsLeft ?: 0) > 0) 1 else 0
+        val selfBuffAlreadyInEffectiveDmg = if (attacker.buffTurnsLeft > 0) 1 else 0
+        val partnerExtraBuffDmg = (sharedBuffDmgBonus - selfBuffAlreadyInEffectiveDmg).coerceAtLeast(0)
         var dmg = if (mode == WeaponMode.EXTRA_MELEE) {
             (attacker.activeExtraMeleeProfile()?.damage ?: 2) +
-                (if (attacker.buffTurnsLeft > 0) 1 else 0) +
+                sharedBuffDmgBonus +
                 gloryDamageBonus
         } else if (isMeleeCtx && attacker.template.archetype == UnitArchetype.CHAOS_LORD) {
             val baseD = if (attacker.chaosLordMeleeChoice == 1 && attacker.template.auxMeleeProfile != null) {
@@ -1606,27 +1786,28 @@ object TacticalRules {
             } else {
                 attacker.template.effectiveMeleeDamage
             }
-            baseD + gloryDamageBonus
+            baseD + gloryDamageBonus + sharedBuffDmgBonus
         } else if (isMeleeOverride && attacker.template.isRangedMain) {
-            attacker.template.effectiveMeleeDamage + (if (attacker.buffTurnsLeft > 0) 1 else 0)
+            attacker.template.effectiveMeleeDamage + sharedBuffDmgBonus + gloryDamageBonus
         } else {
             when (mode) {
-                WeaponMode.MAIN -> attacker.effectiveDamage + (if (isMeleeCtx) gloryDamageBonus else 0)
-                WeaponMode.MELEE -> attacker.template.effectiveMeleeDamage + (if (attacker.buffTurnsLeft > 0) 1 else 0) + gloryDamageBonus
-                WeaponMode.EXTRA_MELEE -> (attacker.activeExtraMeleeProfile()?.damage ?: 2) + gloryDamageBonus
+                WeaponMode.MAIN -> attacker.effectiveDamage + partnerExtraBuffDmg + (if (isMeleeCtx) partnerExtraGloryForEffectiveDmg else 0)
+                WeaponMode.MELEE -> attacker.template.effectiveMeleeDamage + sharedBuffDmgBonus + gloryDamageBonus
+                WeaponMode.EXTRA_MELEE -> (attacker.activeExtraMeleeProfile()?.damage ?: 2) + gloryDamageBonus + sharedBuffDmgBonus
                 WeaponMode.PISTOL -> attacker.template.pistolDamage
                 WeaponMode.AUX_RANGED -> attacker.template.auxRangedProfile?.damage ?: 1
                 WeaponMode.AUX_RANGED_2 -> attacker.template.auxRangedProfile2?.damage ?: 1
                 WeaponMode.SKILL -> when (attacker.template.archetype) {
-                    UnitArchetype.HELLBLASTER -> attacker.effectiveDamage
+                    UnitArchetype.HELLBLASTER -> attacker.effectiveDamage + partnerExtraBuffDmg
                     UnitArchetype.CARNIFEX -> 1
                     UnitArchetype.HIVE_TYRANT -> 2
-                    else -> attacker.effectiveDamage + (if (isMeleeCtx) gloryDamageBonus else 0)
+                    else -> attacker.effectiveDamage + partnerExtraBuffDmg + (if (isMeleeCtx) partnerExtraGloryForEffectiveDmg else 0)
                 }
             }
         } + meltaBonus
 
-        if (defender.damageReductionTurns > 0) {
+        val defenderDmgRed = maxOf(defender.damageReductionTurns, partnerOf(defender, allUnits)?.damageReductionTurns ?: 0)
+        if (defenderDmgRed > 0) {
             dmg = (dmg / 2).coerceAtLeast(1)
         }
         return dmg.coerceAtLeast(1)
@@ -1638,7 +1819,28 @@ object TacticalRules {
                 it.template.archetype == UnitArchetype.WARRIOR ||
                 it.template.archetype == UnitArchetype.HIVE_TYRANT)
         }
-        return units.map { u ->
+        // Latch permanent Titus Blackshield Xenos Bane whenever Titus/Bodyguard is engaged with Xenos or partner already has it
+        val baneLatched = units.map { u ->
+            if (!u.isAlive) u
+            else {
+                val p = partnerOf(u, units)
+                val hasBlackshield = hasEffectivePassive(u, "titus_blackshield", units)
+                val engagedXenos = hasBlackshield && units.any { other ->
+                    other.isAlive &&
+                        other.faction == com.example.model.Faction.XENOS &&
+                        other.isEnemyOf(u) &&
+                        isWithinMeleeReach(u, other)
+                }
+                val partnerBane = p?.titusXenosBaneActive == true
+                val nextBane = u.titusXenosBaneActive || engagedXenos || partnerBane
+                if (nextBane == u.titusXenosBaneActive) u else u.copy(titusXenosBaneActive = true)
+            }
+        }
+        val titusBaneSources = baneLatched.filter {
+            it.isAlive && it.titusXenosBaneActive && hasEffectivePassive(it, "titus_blackshield", baneLatched)
+        }
+        val blackshieldAuraThresholdTiles = (12.0f / CM_PER_TILE) + 0.05f
+        return baneLatched.map { u ->
             if (!u.isAlive) u
             else {
                 var hasAura = false
@@ -1649,7 +1851,16 @@ object TacticalRules {
                         break
                     }
                 }
-                if (u.auraBuffed == hasAura) u else u.copy(auraBuffed = hasAura)
+                var hasTitusAura = false
+                for (i in titusBaneSources.indices) {
+                    val src = titusBaneSources[i]
+                    if (src.isAllyOf(u) && hypot(src.worldX - u.worldX, src.worldY - u.worldY) <= blackshieldAuraThresholdTiles) {
+                        hasTitusAura = true
+                        break
+                    }
+                }
+                if (u.auraBuffed == hasAura && u.titusBlackshieldAuraActive == hasTitusAura) u
+                else u.copy(auraBuffed = hasAura, titusBlackshieldAuraActive = hasTitusAura)
             }
         }
     }
@@ -1688,20 +1899,55 @@ object TacticalRules {
         rng: Random = Random.Default,
         darkPactChoice: DarkPactChoice = DarkPactChoice.NONE
     ): CombatOutcome {
+        val initialPartnerPre = partnerOf(attacker, allUnits)
         val initialPreview = canTarget(attacker, primaryTarget, mode, map, allUnits, darkPactChoice)
             ?: return CombatOutcome(attacker, emptyList(), 0, 0, 0, emptyList(), false, false)
 
-        val autoActivatedAttacker = if (
-            attacker.template.archetype == UnitArchetype.LEGIONARY &&
-            !attacker.legionaryWoundRerollBuffActive &&
-            attacker.skillCooldownLeft == 0
-        ) {
-            attacker.copy(
-                skillCooldownLeft = attacker.template.skillCooldown,
+        val legOwnerUnit = listOfNotNull(attacker, initialPartnerPre)
+            .firstOrNull { it.template.archetype == UnitArchetype.LEGIONARY }
+        val shouldAutoActivateVeterans = hasEffectivePassive(attacker, "legionaries", allUnits) &&
+            !effectiveLegionaryWoundReroll(attacker, allUnits) &&
+            (legOwnerUnit?.skillCooldownLeft ?: attacker.skillCooldownLeft) == 0
+
+        val activatedXenosBane = primaryTarget.faction == com.example.model.Faction.XENOS &&
+            hasEffectivePassive(attacker, "titus_blackshield", allUnits) &&
+            !attacker.titusXenosBaneActive &&
+            initialPartnerPre?.titusXenosBaneActive != true
+
+        var autoActivatedAttacker = attacker
+        var autoActivatedPartner = initialPartnerPre
+        if (shouldAutoActivateVeterans) {
+            val atkCd = if (attacker.template.archetype == UnitArchetype.LEGIONARY || legOwnerUnit == null) {
+                attacker.template.skillCooldown
+            } else attacker.skillCooldownLeft
+            autoActivatedAttacker = autoActivatedAttacker.copy(
+                skillCooldownLeft = atkCd,
                 legionaryWoundRerollBuffActive = true,
-                activeBuffLabel = "REROLL WOUND 1s (1T)"
+                activeBuffLabel = autoActivatedAttacker.activeBuffLabel ?: "REROLL WOUND 1s (1T)"
             )
-        } else attacker
+            if (autoActivatedPartner != null) {
+                val pCd = if (autoActivatedPartner.template.archetype == UnitArchetype.LEGIONARY) {
+                    autoActivatedPartner.template.skillCooldown
+                } else autoActivatedPartner.skillCooldownLeft
+                autoActivatedPartner = autoActivatedPartner.copy(
+                    skillCooldownLeft = pCd,
+                    legionaryWoundRerollBuffActive = true,
+                    activeBuffLabel = autoActivatedPartner.activeBuffLabel ?: "REROLL WOUND 1s (1T)"
+                )
+            }
+        }
+        if (activatedXenosBane) {
+            autoActivatedAttacker = autoActivatedAttacker.copy(
+                titusXenosBaneActive = true,
+                titusBlackshieldAuraActive = true
+            )
+            if (autoActivatedPartner != null) {
+                autoActivatedPartner = autoActivatedPartner.copy(
+                    titusXenosBaneActive = true,
+                    titusBlackshieldAuraActive = true
+                )
+            }
+        }
 
         if (attacker.template.archetype == UnitArchetype.SPORE_MINE) {
             val updatedAttacker = attacker.copy(
@@ -1776,21 +2022,23 @@ object TacticalRules {
             )
         }
 
-        val appliedDarkPact = if (hasDarkPactPassive(autoActivatedAttacker)) {
+        val appliedDarkPact = if (hasDarkPactPassive(autoActivatedAttacker, allUnits)) {
             darkPactChoice
         } else DarkPactChoice.NONE
 
         var effectiveAttacker = autoActivatedAttacker
-        val initialPartner = partnerOf(effectiveAttacker, allUnits)
-        var effectivePartner = initialPartner
+        val initialPartner = initialPartnerPre
+        var effectivePartner = autoActivatedPartner
         val hasPossessedChampionSkill = effectiveAttacker.isPossessedChampion ||
             initialPartner?.isPossessedChampion == true ||
-            "possessed_champion" in effectiveAttacker.inheritedPassiveIds
-        val hasPossessedBloodshedSkill = effectiveAttacker.template.archetype == UnitArchetype.POSSESSED ||
-            initialPartner?.template?.archetype == UnitArchetype.POSSESSED ||
-            "possessed" in effectiveAttacker.inheritedPassiveIds
+            "possessed_champion" in effectiveAttacker.inheritedPassiveIds ||
+            (initialPartner != null && "possessed_champion" in initialPartner.inheritedPassiveIds)
+        val hasPossessedBloodshedSkill = hasEffectivePassive(effectiveAttacker, "possessed", allUnits)
         var darkPactStep: DiceStepDetail? = null
         val pactFloats = ArrayList<Pair<GridPos, Pair<String, Long>>>()
+        if (activatedXenosBane) {
+            pactFloats.add(effectiveAttacker.pos to ("⚔️ XENOS BANE: +1S -1AP (12cm AURA)" to 0xFFFFD166L))
+        }
 
         if (appliedDarkPact != DarkPactChoice.NONE) {
             val ld1 = rng.nextInt(1, 7)
@@ -1960,19 +2208,20 @@ object TacticalRules {
             }
         }
 
-        val updatedTargets = ArrayList<BattleUnit>(targetsToHit.size + 2)
-        val floats = ArrayList<Pair<GridPos, Pair<String, Long>>>(targetsToHit.size * 2 + pactFloats.size + 4)
+        val updatedTargets = ArrayList<BattleUnit>(targetsToHit.size + 3)
+        val floats = ArrayList<Pair<GridPos, Pair<String, Long>>>(targetsToHit.size * 2 + pactFloats.size + 6)
         floats.addAll(pactFloats)
         val combatLogs = ArrayList<CombatLogEntry>(targetsToHit.size * 2)
         var totalHits = 0
         var totalDmg = 0
         var totalKills = 0
         var totalEnemyModelsLost = 0
+        var totalXenosModelsLost = 0
         var anyFlank = false
 
         val lethalHitsEnabled = appliedDarkPact == DarkPactChoice.LETHAL_HITS
         val rerollWoundOnes = effectiveAttacker.template.archetype == UnitArchetype.GENESTEALER ||
-            (effectiveAttacker.template.archetype == UnitArchetype.LEGIONARY && effectiveAttacker.legionaryWoundRerollBuffActive)
+            (hasEffectivePassive(effectiveAttacker, "legionaries", allUnits) && effectiveLegionaryWoundReroll(effectiveAttacker, allUnits))
 
         var partnerUnitUpdated: BattleUnit? = null
         val partner = effectivePartner
@@ -1981,7 +2230,7 @@ object TacticalRules {
             val tgtPreview = if (idx == 0) preview else canTarget(effectiveAttacker, tgt, mode, map, allUnits, appliedDarkPact) ?: preview
             val tgtDist = hypot(effectiveAttacker.worldX - tgt.worldX, effectiveAttacker.worldY - tgt.worldY)
             val attacks = if (idx == 0) tgtPreview.attacksCount else (tgtPreview.attacksCount / 2).coerceAtLeast(1)
-            val perUnsavedDmg = damagePerUnsavedWound(effectiveAttacker, tgt, mode, tgtPreview.isMelee, tgtDist)
+            val perUnsavedDmg = damagePerUnsavedWound(effectiveAttacker, tgt, mode, tgtPreview.isMelee, tgtDist, allUnits)
             val isTwinLinked = weaponTwinLinked(effectiveAttacker, mode, tgtPreview.isMelee)
             val sustainedX = maxOf(
                 weaponSustainedHits(effectiveAttacker, mode, tgtPreview.isMelee, tgt, allUnits),
@@ -2009,11 +2258,11 @@ object TacticalRules {
             val fnpDice = ArrayList<Int>()
             var fnpIgnored = 0
 
-            val hasDevastatingWounds = weaponDevastatingWounds(effectiveAttacker, mode, appliedDarkPact)
+            val hasDevastatingWounds = weaponDevastatingWounds(effectiveAttacker, mode, appliedDarkPact, allUnits)
             val rerollHitOnes = effectiveAttacker.template.archetype == UnitArchetype.GENESTEALER ||
                 unitHasBladeguardReroll(effectiveAttacker, allUnits)
             val rerollSaveOnes = unitHasBladeguardReroll(tgt, allUnits)
-            val fnpTargetNeeded = feelNoPainTarget(tgt, allUnits)
+            val fnpTargetNeeded = feelNoPainTarget(tgt, allUnits, effectiveAttacker)
 
             repeat(attacks) {
                 // Step 1: Hit Roll (d6 vs BS / WS; 1 always misses; 6 triggers Sustained Hits [X] / Lethal Hits)
@@ -2141,24 +2390,24 @@ object TacticalRules {
                     !partner.hasCharged && advanceOk && (!engaged || pistolPriv) && tgtDist <= pMaxTiles
                 })
                 if (pMode != null && pCanFireRanged) {
-                    val pAttacks = attacksCount(partner, pMode, pIsMelee, tgtDist, tgt)
-                    val pS = weaponStrength(partner, pMode, pIsMelee)
-                    val pAp = weaponAp(partner, pMode, pIsMelee)
-                    val pD = damagePerUnsavedWound(partner, tgt, pMode, pIsMelee, tgtDist)
+                    val pAttacks = attacksCount(partner, pMode, pIsMelee, tgtDist, tgt, allUnits)
+                    val pS = weaponStrength(partner, pMode, pIsMelee, tgt, allUnits)
+                    val pAp = weaponAp(partner, pMode, pIsMelee, tgt, allUnits)
+                    val pD = damagePerUnsavedWound(partner, tgt, pMode, pIsMelee, tgtDist, allUnits)
                     val pSustained = maxOf(
                         weaponSustainedHits(partner, pMode, pIsMelee, tgt, allUnits),
                         if (appliedDarkPact == DarkPactChoice.SUSTAINED_HITS_1) 1 else 0
                     )
                     val pLethalEnabled = appliedDarkPact == DarkPactChoice.LETHAL_HITS
-                    val pHasDevWounds = weaponDevastatingWounds(partner, pMode, appliedDarkPact)
+                    val pHasDevWounds = weaponDevastatingWounds(partner, pMode, appliedDarkPact, allUnits)
                     val pTwinLinked = weaponTwinLinked(partner, pMode, pIsMelee)
                     val pHitRollNeeded = computeHitRollNeeded(partner, pMode, tgtPreview.coverTag, pIsMelee, tgt, allUnits)
-                    val pWoundRollNeeded = computeWoundRollNeeded(partner, tgt, pMode, tgtPreview.coverTag, pIsMelee)
+                    val pWoundRollNeeded = computeWoundRollNeeded(partner, tgt, pMode, tgtPreview.coverTag, pIsMelee, allUnits)
                     val (pSaveRollNeeded, pUsingInvuln) = computeEffectiveSave(tgt, pAp, tgtPreview.coverTag, allUnits)
                     val pRerollHitOnes = partner.template.archetype == UnitArchetype.GENESTEALER ||
                         unitHasBladeguardReroll(partner, allUnits)
                     val pRerollWoundOnes = partner.template.archetype == UnitArchetype.GENESTEALER ||
-                        (partner.template.archetype == UnitArchetype.LEGIONARY && partner.legionaryWoundRerollBuffActive)
+                        (hasEffectivePassive(partner, "legionaries", allUnits) && effectiveLegionaryWoundReroll(partner, allUnits))
 
                     var pBaseHits = 0
                     var pTotalHits = 0
@@ -2395,6 +2644,10 @@ object TacticalRules {
                 "MUTATION +${nextSpawnStacks}S AP-${tgt.template.armorPen + nextSpawnStacks} ($nextSpawnStacks/2)"
             } else tgt.activeBuffLabel
 
+            val tgtActivatedXenosBane = newWounds > 0 &&
+                effectiveAttacker.faction == com.example.model.Faction.XENOS &&
+                hasEffectivePassive(tgt, "titus_blackshield", allUnits) &&
+                !tgt.titusXenosBaneActive
             val updatedTgt = tgt.copy(
                 totalWounds = newWounds,
                 moveCmLeft = drainedMoveCm,
@@ -2402,11 +2655,15 @@ object TacticalRules {
                 honourOfUltramarPendingRemoval = tgt.honourOfUltramarPendingRemoval || houSurvived,
                 chaosSpawnBuffStacks = nextSpawnStacks,
                 chaosSpawnStackEarnedThisTurn = nextSpawnEarnedThisTurn,
-                activeBuffLabel = nextSpawnBuffLabel
+                activeBuffLabel = nextSpawnBuffLabel,
+                titusXenosBaneActive = tgt.titusXenosBaneActive || tgtActivatedXenosBane
             )
             updatedTargets.add(updatedTgt)
             if (earnedSpawnStack) {
                 floats.add(tgt.pos to ("🧬 MUTATION $nextSpawnStacks/2 (+1S AP-1)" to 0xFFFF70A6L))
+            }
+            if (tgtActivatedXenosBane) {
+                floats.add(tgt.pos to ("⚔️ XENOS BANE: +1S -1AP (12cm AURA)" to 0xFFFFD166L))
             }
 
             // Detach leader if bodyguard squad is completely destroyed; inherit Bodyguard passive permanently
@@ -2419,7 +2676,10 @@ object TacticalRules {
                     val detachedLeader = leader.copy(
                         bodyguardUid = null,
                         hasFeelNoPain = keepsFnp,
-                        inheritedPassiveIds = inherited
+                        inheritedPassiveIds = inherited,
+                        titusXenosBaneActive = leader.titusXenosBaneActive || updatedTgt.titusXenosBaneActive,
+                        titusBlackshieldMeleeStacks = maxOf(leader.titusBlackshieldMeleeStacks, updatedTgt.titusBlackshieldMeleeStacks).coerceIn(0, 5),
+                        titusBlackshieldStacksThisTurn = maxOf(leader.titusBlackshieldStacksThisTurn, updatedTgt.titusBlackshieldStacksThisTurn).coerceIn(0, 2)
                     )
                     updatedTargets.add(detachedLeader)
                     floats.add(detachedLeader.pos to ("PASSIVE INHERITED • ${leader.template.name.uppercase()} DETACHED" to 0xFFFFD166L))
@@ -2428,6 +2688,9 @@ object TacticalRules {
 
             val modelsLost = (modelsBefore - updatedTgt.aliveModels).coerceAtLeast(0)
             totalEnemyModelsLost += modelsLost
+            if (tgt.faction == com.example.model.Faction.XENOS) {
+                totalXenosModelsLost += modelsLost
+            }
             totalKills += if (newWounds == 0) 1 else 0
             totalHits += tgtHits
             totalDmg += tgtDmg
@@ -2597,8 +2860,33 @@ object TacticalRules {
             true
         }
 
+        val curTitusStacks = maxOf(
+            effectiveAttacker.titusBlackshieldMeleeStacks,
+            (partnerUnitUpdated ?: effectivePartner)?.titusBlackshieldMeleeStacks ?: 0
+        ).coerceIn(0, 5)
+        val curTitusThisTurn = maxOf(
+            effectiveAttacker.titusBlackshieldStacksThisTurn,
+            (partnerUnitUpdated ?: effectivePartner)?.titusBlackshieldStacksThisTurn ?: 0
+        ).coerceIn(0, 2)
+        val gainedTitusStacks = if (
+            totalXenosModelsLost > 0 &&
+            hasEffectivePassive(effectiveAttacker, "titus_blackshield", allUnits)
+        ) {
+            minOf(
+                totalXenosModelsLost,
+                (2 - curTitusThisTurn).coerceAtLeast(0),
+                (5 - curTitusStacks).coerceAtLeast(0)
+            )
+        } else 0
+        val nextTitusStacks = (curTitusStacks + gainedTitusStacks).coerceIn(0, 5)
+        val nextTitusThisTurn = (curTitusThisTurn + gainedTitusStacks).coerceIn(0, 2)
+
+        if (gainedTitusStacks > 0) {
+            floats.add(effectiveAttacker.pos to ("⚔️ XENOS SLAYER +${gainedTitusStacks}A ($nextTitusStacks/5 MELEE)" to 0xFFFFD166L))
+        }
+
         val nextFacingDeg = angleDegToward(effectiveAttacker.worldX, effectiveAttacker.worldY, primaryTarget.worldX, primaryTarget.worldY)
-        val updatedAttacker = effectiveAttacker.copy(
+        val preSyncAttacker = effectiveAttacker.copy(
             facing = nearestFacingFromDeg(nextFacingDeg),
             facingDeg = nextFacingDeg,
             hasShot = nextHasShot,
@@ -2615,10 +2903,24 @@ object TacticalRules {
             kills = effectiveAttacker.kills + totalKills,
             damageDealt = effectiveAttacker.damageDealt + totalDmg,
             brutalisAttackStacks = nextBrutalisStacks,
-            brutalisStackEarnedThisTurn = nextBrutalisStackEarnedThisTurn
+            brutalisStackEarnedThisTurn = nextBrutalisStackEarnedThisTurn,
+            titusBlackshieldMeleeStacks = nextTitusStacks,
+            titusBlackshieldStacksThisTurn = nextTitusThisTurn
         )
+        val rawPartner = partnerUnitUpdated ?: effectivePartner
+        val (updatedAttacker, syncedPartner) = if (rawPartner != null) {
+            syncPartnerSharedState(
+                preSyncAttacker,
+                rawPartner.copy(
+                    titusBlackshieldMeleeStacks = nextTitusStacks,
+                    titusBlackshieldStacksThisTurn = nextTitusThisTurn
+                )
+            )
+        } else {
+            preSyncAttacker to null
+        }
 
-        val finalPartner = partnerUnitUpdated ?: effectivePartner?.takeIf { it != initialPartner }
+        val finalPartner = syncedPartner?.takeIf { partnerUnitUpdated != null || it != initialPartner }
         if (finalPartner != null && updatedTargets.none { it.uid == finalPartner.uid }) {
             updatedTargets.add(finalPartner)
         }
@@ -2654,24 +2956,33 @@ object TacticalRules {
         } else target
         if (counterAttacker.isAllyOf(actualTarget) || isAttachedPartner(counterAttacker, actualTarget) || counterAttacker.uid == actualTarget.uid) return null
 
-        val isRangedMain = counterAttacker.template.isRangedMain
+        val counterPartner = partnerOf(counterAttacker, allCtx)
+        val counterActivatedBane = actualTarget.faction == com.example.model.Faction.XENOS &&
+            hasEffectivePassive(counterAttacker, "titus_blackshield", allCtx) &&
+            !counterAttacker.titusXenosBaneActive &&
+            counterPartner?.titusXenosBaneActive != true
+        val effectiveCounterAttacker = if (counterActivatedBane) {
+            counterAttacker.copy(titusXenosBaneActive = true, titusBlackshieldAuraActive = true)
+        } else counterAttacker
+
+        val isRangedMain = effectiveCounterAttacker.template.isRangedMain
         val ws = when {
-            counterAttacker.isChaosLord && counterAttacker.chaosLordMeleeChoice == 1 && counterAttacker.template.auxMeleeProfile != null ->
-                (counterAttacker.template.auxMeleeProfile.skill - counterAttacker.effectiveHitBonus).coerceIn(2, 6)
-            isRangedMain -> counterAttacker.effectiveMeleeWeaponSkill
-            else -> counterAttacker.effectiveWeaponSkill
+            effectiveCounterAttacker.isChaosLord && effectiveCounterAttacker.chaosLordMeleeChoice == 1 && effectiveCounterAttacker.template.auxMeleeProfile != null ->
+                (effectiveCounterAttacker.template.auxMeleeProfile.skill - effectiveCounterAttacker.effectiveHitBonus).coerceIn(2, 6)
+            isRangedMain -> effectiveCounterAttacker.effectiveMeleeWeaponSkill
+            else -> effectiveCounterAttacker.effectiveWeaponSkill
         }
-        val s = weaponStrength(counterAttacker, WeaponMode.MAIN, isMeleeOverride = true)
-        val ap = weaponAp(counterAttacker, WeaponMode.MAIN, isMeleeOverride = true)
-        val d = damagePerUnsavedWound(counterAttacker, actualTarget, WeaponMode.MAIN, isMeleeOverride = true)
-        val sustainedX = weaponSustainedHits(counterAttacker, WeaponMode.MAIN, isMelee = true, actualTarget, allCtx)
-        val isTwinLinked = weaponTwinLinked(counterAttacker, WeaponMode.MAIN, isMelee = true)
+        val s = weaponStrength(effectiveCounterAttacker, WeaponMode.MAIN, isMeleeOverride = true, actualTarget, allCtx)
+        val ap = weaponAp(effectiveCounterAttacker, WeaponMode.MAIN, isMeleeOverride = true, actualTarget, allCtx)
+        val d = damagePerUnsavedWound(effectiveCounterAttacker, actualTarget, WeaponMode.MAIN, isMeleeOverride = true, allUnits = allCtx)
+        val sustainedX = weaponSustainedHits(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true, actualTarget, allCtx)
+        val isTwinLinked = weaponTwinLinked(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true)
 
         val hitRollNeeded = ws.coerceIn(2, 6)
-        val woundRollNeeded = computeWoundRollNeeded(counterAttacker, actualTarget, WeaponMode.MAIN, CoverTag.OPEN, isMeleeOverride = true)
+        val woundRollNeeded = computeWoundRollNeeded(effectiveCounterAttacker, actualTarget, WeaponMode.MAIN, CoverTag.OPEN, isMeleeOverride = true, allCtx)
         val (saveRollNeeded, usingInvuln) = computeEffectiveSave(actualTarget, ap, CoverTag.OPEN, allCtx)
 
-        val attacks = attacksCount(counterAttacker, WeaponMode.MAIN, isMelee = true, defender = actualTarget)
+        val attacks = attacksCount(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true, defender = actualTarget, allUnits = allCtx)
 
         var baseHits = 0
         var tgtHits = 0
@@ -2691,16 +3002,19 @@ object TacticalRules {
         val saveRerollDetails = ArrayList<DiceRerollDetail>()
         val fnpDice = ArrayList<Int>()
         var fnpIgnored = 0
-        val floats = ArrayList<Pair<GridPos, Pair<String, Long>>>(6)
+        val floats = ArrayList<Pair<GridPos, Pair<String, Long>>>(8)
+        if (counterActivatedBane) {
+            floats.add(counterAttacker.pos to ("⚔️ XENOS BANE: +1S -1AP (12cm AURA)" to 0xFFFFD166L))
+        }
 
-        val rerollCounterHitOnes = counterAttacker.template.archetype == UnitArchetype.GENESTEALER ||
-            unitHasBladeguardReroll(counterAttacker, allCtx)
-        val rerollCounterWoundOnes = counterAttacker.template.archetype == UnitArchetype.GENESTEALER ||
-            (counterAttacker.template.archetype == UnitArchetype.LEGIONARY && counterAttacker.legionaryWoundRerollBuffActive)
+        val rerollCounterHitOnes = effectiveCounterAttacker.template.archetype == UnitArchetype.GENESTEALER ||
+            unitHasBladeguardReroll(effectiveCounterAttacker, allCtx)
+        val rerollCounterWoundOnes = effectiveCounterAttacker.template.archetype == UnitArchetype.GENESTEALER ||
+            (hasEffectivePassive(effectiveCounterAttacker, "legionaries", allCtx) && effectiveLegionaryWoundReroll(effectiveCounterAttacker, allCtx))
         val rerollTargetSaveOnes = unitHasBladeguardReroll(actualTarget, allCtx)
-        val fnpTargetNeeded = feelNoPainTarget(actualTarget, allCtx)
+        val fnpTargetNeeded = feelNoPainTarget(actualTarget, allCtx, effectiveCounterAttacker)
 
-        val hasCounterDevWounds = weaponDevastatingWounds(counterAttacker, WeaponMode.MAIN)
+        val hasCounterDevWounds = weaponDevastatingWounds(effectiveCounterAttacker, WeaponMode.MAIN, allUnits = allCtx)
 
         repeat(attacks) {
             var hitRoll = rng.nextInt(1, 7)
@@ -2817,16 +3131,24 @@ object TacticalRules {
             "MUTATION +${nextSpawnStacks}S AP-${actualTarget.template.armorPen + nextSpawnStacks} ($nextSpawnStacks/2)"
         } else actualTarget.activeBuffLabel
 
+        val tgtActivatedBane = newWounds > 0 &&
+            effectiveCounterAttacker.faction == com.example.model.Faction.XENOS &&
+            hasEffectivePassive(actualTarget, "titus_blackshield", allCtx) &&
+            !actualTarget.titusXenosBaneActive
         val updatedTarget = actualTarget.copy(
             totalWounds = newWounds,
             markedByTeam = if (newWounds > 0) actualTarget.markedByTeam else null,
             honourOfUltramarPendingRemoval = actualTarget.honourOfUltramarPendingRemoval || houSurvived,
             chaosSpawnBuffStacks = nextSpawnStacks,
             chaosSpawnStackEarnedThisTurn = nextSpawnEarnedThisTurn,
-            activeBuffLabel = nextSpawnBuffLabel
+            activeBuffLabel = nextSpawnBuffLabel,
+            titusXenosBaneActive = actualTarget.titusXenosBaneActive || tgtActivatedBane
         )
         if (earnedSpawnStack) {
             floats.add(actualTarget.pos to ("🧬 MUTATION $nextSpawnStacks/2 (+1S AP-1)" to 0xFFFF70A6L))
+        }
+        if (tgtActivatedBane) {
+            floats.add(actualTarget.pos to ("⚔️ XENOS BANE: +1S -1AP (12cm AURA)" to 0xFFFFD166L))
         }
         val extraUpdates = mutableListOf<BattleUnit>()
         if (updatedTarget.attachedLeaderUid != null && newWounds == 0) {
@@ -2838,7 +3160,10 @@ object TacticalRules {
                 val detachedLeader = leader.copy(
                     bodyguardUid = null,
                     hasFeelNoPain = keepsFnp,
-                    inheritedPassiveIds = inherited
+                    inheritedPassiveIds = inherited,
+                    titusXenosBaneActive = leader.titusXenosBaneActive || updatedTarget.titusXenosBaneActive,
+                    titusBlackshieldMeleeStacks = maxOf(leader.titusBlackshieldMeleeStacks, updatedTarget.titusBlackshieldMeleeStacks).coerceIn(0, 5),
+                    titusBlackshieldStacksThisTurn = maxOf(leader.titusBlackshieldStacksThisTurn, updatedTarget.titusBlackshieldStacksThisTurn).coerceIn(0, 2)
                 )
                 extraUpdates.add(detachedLeader)
                 floats.add(detachedLeader.pos to ("PASSIVE INHERITED • ${leader.template.name.uppercase()} DETACHED" to 0xFFFFD166L))
@@ -2846,7 +3171,7 @@ object TacticalRules {
         }
         val modelsLost = (modelsBefore - updatedTarget.aliveModels).coerceAtLeast(0)
 
-        val weaponName = weaponDisplayName(counterAttacker, WeaponMode.MAIN, isMelee = true)
+        val weaponName = weaponDisplayName(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true, allCtx, actualTarget)
         val baseSteps = buildCombatLogSteps(
             hitSkillLabel = "WS",
             hitRollNeeded = hitRollNeeded,
@@ -2889,8 +3214,8 @@ object TacticalRules {
             )
         } else baseSteps
         val counterLog = CombatLogEntry(
-            faction = counterAttacker.faction,
-            title = "${counterAttacker.template.name.uppercase()} ▸ ${actualTarget.template.name.uppercase()}",
+            faction = effectiveCounterAttacker.faction,
+            title = "${effectiveCounterAttacker.template.name.uppercase()} ▸ ${actualTarget.template.name.uppercase()}",
             subtitle = "⚔️ COUNTER-ATTACK • ${weaponName.uppercase()}",
             steps = steps,
             resultSummary = formatCombatResultSummary(
@@ -2928,10 +3253,47 @@ object TacticalRules {
             floats.add(actualTarget.pos to ("ELIMINATED!" to 0xFFFF384AL))
         }
 
-        val updatedCounterAttacker = counterAttacker.copy(
-            kills = counterAttacker.kills + (if (newWounds == 0) 1 else 0),
-            damageDealt = counterAttacker.damageDealt + tgtDmg
+        val curCounterStacks = maxOf(
+            effectiveCounterAttacker.titusBlackshieldMeleeStacks,
+            counterPartner?.titusBlackshieldMeleeStacks ?: 0
+        ).coerceIn(0, 5)
+        val curCounterTurnStacks = maxOf(
+            effectiveCounterAttacker.titusBlackshieldStacksThisTurn,
+            counterPartner?.titusBlackshieldStacksThisTurn ?: 0
+        ).coerceIn(0, 2)
+        val counterGainedTitus = if (
+            modelsLost > 0 &&
+            actualTarget.faction == com.example.model.Faction.XENOS &&
+            hasEffectivePassive(effectiveCounterAttacker, "titus_blackshield", allCtx)
+        ) {
+            minOf(modelsLost, (2 - curCounterTurnStacks).coerceAtLeast(0), (5 - curCounterStacks).coerceAtLeast(0))
+        } else 0
+        val nextCounterStacks = (curCounterStacks + counterGainedTitus).coerceIn(0, 5)
+        val nextCounterTurnStacks = (curCounterTurnStacks + counterGainedTitus).coerceIn(0, 2)
+        if (counterGainedTitus > 0) {
+            floats.add(effectiveCounterAttacker.pos to ("⚔️ XENOS SLAYER +${counterGainedTitus}A ($nextCounterStacks/5 MELEE)" to 0xFFFFD166L))
+        }
+
+        val preCounterSync = effectiveCounterAttacker.copy(
+            kills = effectiveCounterAttacker.kills + (if (newWounds == 0) 1 else 0),
+            damageDealt = effectiveCounterAttacker.damageDealt + tgtDmg,
+            titusBlackshieldMeleeStacks = nextCounterStacks,
+            titusBlackshieldStacksThisTurn = nextCounterTurnStacks
         )
+        val (updatedCounterAttacker, syncedCounterPartner) = if (counterPartner != null) {
+            syncPartnerSharedState(
+                preCounterSync,
+                counterPartner.copy(
+                    titusBlackshieldMeleeStacks = nextCounterStacks,
+                    titusBlackshieldStacksThisTurn = nextCounterTurnStacks
+                )
+            )
+        } else {
+            preCounterSync to null
+        }
+        if (syncedCounterPartner != null && syncedCounterPartner != counterPartner && extraUpdates.none { it.uid == syncedCounterPartner.uid }) {
+            extraUpdates.add(syncedCounterPartner)
+        }
 
         return CounterAttackOutcome(
             updatedDefender = updatedCounterAttacker,
@@ -3126,7 +3488,7 @@ object TacticalRules {
                 activeBuffLabel = "CLOAKED (INVISIBLE 1T)"
             )
             UnitArchetype.ASSAULT_MARINE -> {
-                if (!unit.hasCharged || unit.hasFought || unit.hasAdvanced || unit.meleeChargeBuffActive || !isEngagedInMelee(unit, allUnits)) {
+                if (!unit.hasCharged || unit.hasFought || unit.hasAdvanced || effectiveMeleeChargeBuff(unit, allUnits) || !isEngagedInMelee(unit, allUnits)) {
                     null
                 } else {
                     unit.copy(
@@ -3146,7 +3508,7 @@ object TacticalRules {
                 )
             }
             UnitArchetype.LEGIONARY -> {
-                if (unit.legionaryWoundRerollBuffActive) {
+                if (effectiveLegionaryWoundReroll(unit, allUnits)) {
                     null
                 } else {
                     unit.copy(
@@ -3157,7 +3519,7 @@ object TacticalRules {
                 }
             }
             UnitArchetype.CHAOS_LORD -> {
-                if (unit.chaosLordGloryBuffActive) {
+                if (effectiveChaosLordGloryBuff(unit, allUnits)) {
                     null
                 } else {
                     unit.copy(
@@ -3169,6 +3531,34 @@ object TacticalRules {
             }
             else -> null
         }
+    }
+
+    /**
+     * Activates [skillSource]'s self-skill and propagates all shared buffs (Glory, Targeted Intercession,
+     * Veterans rerolls, Stealth, Buff turns) identically to its attached Leader/Bodyguard partner if present.
+     */
+    fun activateSelfSkillWithPartner(
+        skillSource: BattleUnit,
+        allUnits: List<BattleUnit>
+    ): Pair<BattleUnit, BattleUnit?>? {
+        val updatedSource = activateSelfSkillIfApplicable(skillSource, allUnits) ?: return null
+        val partner = partnerOf(updatedSource, allUnits) ?: return updatedSource to null
+        val updatedPartner = when (skillSource.template.archetype) {
+            UnitArchetype.ASSAULT_MARINE -> partner.copy(
+                meleeChargeBuffActive = true,
+                activeBuffLabel = partner.activeBuffLabel ?: "+1S +1AP MELEE"
+            )
+            UnitArchetype.LEGIONARY -> partner.copy(
+                legionaryWoundRerollBuffActive = true,
+                activeBuffLabel = partner.activeBuffLabel ?: "REROLL WOUND 1s (1T)"
+            )
+            UnitArchetype.CHAOS_LORD -> partner.copy(
+                chaosLordGloryBuffActive = true,
+                activeBuffLabel = partner.activeBuffLabel ?: "CHANCE FOR GLORY (+1 ALL)"
+            )
+            else -> syncPartnerSharedState(updatedSource, partner).second
+        }
+        return updatedSource to updatedPartner
     }
 
     /**

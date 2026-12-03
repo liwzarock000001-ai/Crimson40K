@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 22
+    const val CATALOG_EDITION = 23
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
@@ -274,6 +274,57 @@ object DefaultCatalog {
             pistolArmorPen = 1,
             pistolRange = 3,
             pistolCooldown = 1,
+            leadableIds = listOf("intercessors", "assault_intercessors", "hellblasters", "bladeguard_veterans")
+        ),
+        UnitTemplate(
+            id = "titus_blackshield",
+            name = "Titus with Blackshield",
+            faction = Faction.MARINES,
+            archetype = UnitArchetype.TITUS_BLACKSHIELD,
+            role = "HERO • Deathwatch Blackshield",
+            points = 130,
+            squadSize = 1,
+            woundsPerModel = 5,
+            toughness = 5,
+            save = 3,
+            invulnSave = 5,
+            armorPen = 1,
+            moveCm = 15, // 6"
+            strength = 5,
+            damage = 2,
+            attacksPerModel = 7,
+            range = 1, // Melee
+            ballisticSkill = 2,
+            weaponSkill = 2,
+            leadership = 5,
+            objectiveControl = 1,
+            baseDiameterMm = 40,
+            isHero = true,
+            feelNoPainTarget = 5,
+            skillName = "Xenos Slayer (Auto)",
+            skillDesc = "Auto Passive (No Cooldown): Each Xenos model slain permanently grants +1 Attack (A) to all melee weapons (Max 5 stacks total, max +2 stacks gained per turn).",
+            skillCooldown = 0,
+            passiveName = "Blackshield Vigil • 12cm Aura • FNP 5+ (4+ vs Xenos)",
+            passiveDesc = "Main Passive: Fighting against Xenos permanently grants +1 S & AP-1 and projects a 12cm friendly aura (+1 S & AP-1). Secondary Passive: Feel No Pain 5+ (4+ against attacks from Xenos). Leader (Max 1 Hero): Joins Intercessors, Assault Intercessors, Hellblasters, or Bladeguard Veterans.",
+            mainWeaponName = "Chainsword",
+            mainWeaponAssault = false,
+            mainCleave = 2,
+            mainSustainedHits = 1,
+            meleeWeaponName = "Chainsword",
+            meleeAttacks = 7,
+            meleeWeaponSkill = 2,
+            meleeStrength = 5,
+            meleeArmorPen = 1,
+            meleeDamage = 2,
+            meleeSustainedHits = 1,
+            pistolWeaponName = "Bolt Pistol",
+            pistolAttacks = 1,
+            pistolDamage = 1,
+            pistolStrength = 4,
+            pistolArmorPen = 0,
+            pistolRange = 3,
+            pistolCooldown = 1,
+            pistolIsPistol = true,
             leadableIds = listOf("intercessors", "assault_intercessors", "hellblasters", "bladeguard_veterans")
         ),
         UnitTemplate(
@@ -697,7 +748,7 @@ object DefaultCatalog {
             skillDesc = "Improve melee weapons by +1 Strength, +1 Attacks, +1 AP, and +1 Damage until end of turn (Cooldown: 2 turns).",
             skillCooldown = 2,
             passiveName = "Dark Pacts",
-            passiveDesc = "40mm Base, T4, 3+, 4++ Invuln, 5W, Ld 6+. Dark Pacts (2D6 Ld test for Lethal Hits or Sustained Hits 1; fail = D3 MW). Leads Legionaries.",
+            passiveDesc = "40mm Base, T4, 3+, 4++ Invuln, 5W, Ld 6+. Dark Pacts (2D6 Ld test for Lethal Hits or Sustained Hits 1; fail = D3 MW). Leads Legionaries & Traitor Guardsmen. Max 2 per army.",
             chaosLordWeaponChoice = ChaosLordWeaponChoice.HAMMER_PISTOL,
             chaosLordWeapons = listOf("daemon_hammer", "plasma_pistol"),
             mainWeaponName = "Daemon hammer",

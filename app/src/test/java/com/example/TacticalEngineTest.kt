@@ -1281,7 +1281,7 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(26, byId.size)
+        assertEquals(27, byId.size)
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -4818,5 +4818,460 @@ class TacticalEngineTest {
         assertEquals(0, dummy.data.size)
         assertNull(dummy.texCoords)
         assertNull(dummy.textureBytes)
+    }
+
+    @Test
+    fun titusBlackshieldCatalogStatsWeaponsMeshAndOrientation() {
+        val titus = DefaultCatalog.defaultTemplates.first { it.id == "titus_blackshield" }
+        assertEquals("Titus with Blackshield", titus.name)
+        assertEquals(Faction.MARINES, titus.faction)
+        assertEquals(UnitArchetype.TITUS_BLACKSHIELD, titus.archetype)
+        assertEquals(com.example.model.UnitRoleCategory.HERO, titus.category)
+        assertTrue(titus.isHero)
+        assertEquals(15, titus.moveCm) // M6" = 15 cm
+        assertEquals(5, titus.toughness)
+        assertEquals(3, titus.save)
+        assertEquals(5, titus.woundsPerModel)
+        assertEquals(1, titus.squadSize)
+        assertEquals(5, titus.leadership)
+        assertEquals(1, titus.objectiveControl)
+        assertEquals(5, titus.invulnSave)
+        assertEquals(40, titus.baseDiameterMm)
+        assertEquals(1, titus.range)
+        assertEquals(2, titus.mainCleave)
+        assertEquals(1, titus.mainSustainedHits)
+        assertEquals("Bolt Pistol", titus.pistolWeaponName)
+        assertTrue(titus.hasPistol)
+        assertEquals(5, titus.feelNoPainTarget)
+        assertEquals(0, titus.skillCooldown)
+        assertTrue("intercessors" in titus.leadableIds)
+        assertTrue("assault_intercessors" in titus.leadableIds)
+        assertTrue("bladeguard_veterans" in titus.leadableIds)
+
+        val unit = BattleUnit(
+            uid = "tbs_1",
+            template = titus,
+            faction = Faction.MARINES,
+            x = 4,
+            y = 4,
+            facing = Facing.EAST,
+            totalWounds = titus.maxTotalWounds,
+            maxTotalWounds = titus.maxTotalWounds,
+            moveCmLeft = titus.moveCm.toFloat(),
+            isHero = true,
+            hasFeelNoPain = true
+        )
+        assertTrue(unit.isTitusBlackshield)
+        assertTrue(unit.isHeroLeader)
+        assertTrue(unit.isCharacterLeader)
+        assertFalse(TacticalRules.canUseMode(unit, WeaponMode.SKILL, listOf(unit)))
+
+        // Verify sculpted fallback builds cleanly
+        val sculpted = UnitMeshSculptor3D.build(UnitArchetype.TITUS_BLACKSHIELD)
+        assertTrue(sculpted.vertexCount > 500)
+        assertEquals(0, sculpted.data.size % 10)
+
+        // Verify titus_blackshied.glb loads cleanly with texture and forward +X facing
+        val glbMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.TITUS_BLACKSHIELD, "")
+        assertTrue("titus_blackshied.glb should load > 100k vertices (got ${glbMesh.vertexCount})", glbMesh.vertexCount > 100_000)
+        assertNotNull("titus_blackshied.glb texture should be embedded", glbMesh.textureBytes)
+        assertNotNull("titus_blackshied.glb texCoords should exist", glbMesh.texCoords)
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var frontX = 0
+        var backX = 0
+        var idx = 0
+        while (idx < glbMesh.data.size) {
+            val x = glbMesh.data[idx]
+            val y = glbMesh.data[idx + 1]
+            val z = glbMesh.data[idx + 2]
+            assertTrue(x.isFinite() && y.isFinite() && z.isFinite())
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            if (y in 0.55f..0.92f) {
+                if (x > 0.18f) frontX++
+                if (x < -0.18f) backX++
+            }
+            idx += 10
+        }
+        assertEquals(0f, minY, 0.005f)
+        assertEquals(1.02f, maxY - minY, 0.03f)
+        assertTrue("titus_blackshied.glb should span front (+X=$maxX) and back (-X=$minX)", maxX > 0.25f && minX < -0.25f)
+        assertTrue("titus_blackshied.glb backpack bulk should sit on -X ($backX) facing +X ($frontX)", backX > frontX)
+    }
+
+    @Test
+    fun titusBlackshieldXenosBaneAuraFnpKillStacksAndSerialization() {
+        val map = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val titusTpl = DefaultCatalog.defaultTemplates.first { it.id == "titus_blackshield" }
+        val interTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+        val gauntTpl = DefaultCatalog.defaultTemplates.first { it.id == "hormagaunts" }
+        val chaosTpl = DefaultCatalog.defaultTemplates.first { it.id == "legionaries" }
+
+        val titus = BattleUnit(
+            uid = "tbs_main",
+            template = titusTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 6,
+            facing = Facing.EAST,
+            totalWounds = titusTpl.maxTotalWounds,
+            maxTotalWounds = titusTpl.maxTotalWounds,
+            moveCmLeft = titusTpl.moveCm.toFloat(),
+            isHero = true,
+            hasFeelNoPain = true
+        )
+        val nearAlly = BattleUnit(
+            uid = "ally_near",
+            template = interTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 4, // 2 tiles = 6 cm <= 12 cm
+            facing = Facing.EAST,
+            totalWounds = interTpl.maxTotalWounds,
+            maxTotalWounds = interTpl.maxTotalWounds,
+            moveCmLeft = interTpl.moveCm.toFloat()
+        )
+        val farAlly = BattleUnit(
+            uid = "ally_far",
+            template = interTpl,
+            faction = Faction.MARINES,
+            x = 0,
+            y = 0, // > 12 cm
+            facing = Facing.EAST,
+            totalWounds = interTpl.maxTotalWounds,
+            maxTotalWounds = interTpl.maxTotalWounds,
+            moveCmLeft = interTpl.moveCm.toFloat()
+        )
+        val gaunt = BattleUnit(
+            uid = "x_gaunt",
+            template = gauntTpl,
+            faction = Faction.XENOS,
+            x = 6,
+            y = 6,
+            facing = Facing.WEST,
+            totalWounds = gauntTpl.maxTotalWounds,
+            maxTotalWounds = gauntTpl.maxTotalWounds,
+            moveCmLeft = gauntTpl.moveCm.toFloat()
+        )
+        val chaosEnemy = BattleUnit(
+            uid = "c_leg",
+            template = chaosTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 9,
+            y = 9,
+            facing = Facing.WEST,
+            totalWounds = chaosTpl.maxTotalWounds,
+            maxTotalWounds = chaosTpl.maxTotalWounds,
+            moveCmLeft = chaosTpl.moveCm.toFloat()
+        )
+
+        // FNP is 5+ normally / vs Chaos, and 4+ vs Xenos
+        assertEquals(5, TacticalRules.feelNoPainTarget(titus, listOf(titus, chaosEnemy), chaosEnemy))
+        assertEquals(4, TacticalRules.feelNoPainTarget(titus, listOf(titus, gaunt), gaunt))
+
+        // Before fighting Xenos: Xenos Bane not active yet
+        assertFalse(TacticalRules.hasTitusXenosBane(titus, null, listOf(titus, gaunt)))
+        assertEquals(titusTpl.strength, TacticalRules.weaponStrength(titus, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(titusTpl.armorPen, TacticalRules.weaponAp(titus, WeaponMode.MAIN, isMeleeOverride = true))
+
+        // Attacking Xenos permanently activates Xenos Bane (+1 S, -1 AP) and earns Xenos Slayer stacks (+1A per Xenos model killed, max 2/turn)
+        val highRollRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = until - 1
+        }
+        val attack1 = TacticalRules.resolveAttack(
+            attacker = titus,
+            primaryTarget = gaunt,
+            allUnits = listOf(titus, nearAlly, farAlly, gaunt),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = highRollRng
+        )
+        val titusAfter1 = attack1.updatedAttacker
+        assertTrue(titusAfter1.titusXenosBaneActive)
+        assertEquals(2, titusAfter1.titusBlackshieldMeleeStacks) // Capped at 2 per turn
+        assertEquals(2, titusAfter1.titusBlackshieldStacksThisTurn)
+        assertEquals(titusTpl.attacksPerModel + 2, TacticalRules.attacksCount(titusAfter1, WeaponMode.MAIN))
+        assertEquals(titusTpl.strength + 1, TacticalRules.weaponStrength(titusAfter1, WeaponMode.MAIN, isMeleeOverride = true))
+        assertEquals(titusTpl.armorPen + 1, TacticalRules.weaponAp(titusAfter1, WeaponMode.MAIN, isMeleeOverride = true))
+        // Bolt pistol also gets +1S and -1AP from Xenos Bane
+        assertEquals(titusTpl.pistolStrength + 1, TacticalRules.weaponStrength(titusAfter1, WeaponMode.PISTOL, isMeleeOverride = false))
+        assertEquals(titusTpl.pistolArmorPen + 1, TacticalRules.weaponAp(titusAfter1, WeaponMode.PISTOL, isMeleeOverride = false))
+
+        // 12 cm Aura buffs nearAlly (+1S, -1AP) and ignores farAlly
+        val auraUnits = TacticalRules.applyAuras(listOf(titusAfter1, nearAlly, farAlly, chaosEnemy))
+        val auraNear = auraUnits.first { it.uid == nearAlly.uid }
+        val auraFar = auraUnits.first { it.uid == farAlly.uid }
+        assertTrue(auraNear.titusBlackshieldAuraActive)
+        assertFalse(auraFar.titusBlackshieldAuraActive)
+        assertEquals(interTpl.strength + 1, TacticalRules.weaponStrength(auraNear, WeaponMode.MAIN, allUnits = auraUnits))
+        assertEquals(interTpl.armorPen + 1, TacticalRules.weaponAp(auraNear, WeaponMode.MAIN, allUnits = auraUnits))
+        assertEquals(interTpl.strength, TacticalRules.weaponStrength(auraFar, WeaponMode.MAIN, allUnits = auraUnits))
+
+        // Killing Chaos enemy does NOT add Xenos Slayer stacks
+        val chaosAttack = TacticalRules.resolveAttack(
+            attacker = titusAfter1.copy(x = 8, y = 9, worldX = 8f, worldY = 9f, hasFought = false, titusBlackshieldStacksThisTurn = 0),
+            primaryTarget = chaosEnemy,
+            allUnits = listOf(titusAfter1, chaosEnemy),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = highRollRng
+        )
+        assertEquals(2, chaosAttack.updatedAttacker.titusBlackshieldMeleeStacks)
+
+        // Subsequent turns let stacks reach 5/5 (max total) and stop there
+        val gaunt2 = gaunt.copy(uid = "x_gaunt2", totalWounds = 10, maxTotalWounds = 10)
+        val titusTurn2 = titusAfter1.copy(hasFought = false, titusBlackshieldStacksThisTurn = 0)
+        val attack2 = TacticalRules.resolveAttack(titusTurn2, gaunt2, listOf(titusTurn2, gaunt2), WeaponMode.MAIN, map, highRollRng)
+        assertEquals(4, attack2.updatedAttacker.titusBlackshieldMeleeStacks)
+
+        val gaunt3 = gaunt.copy(uid = "x_gaunt3", totalWounds = 10, maxTotalWounds = 10)
+        val titusTurn3 = attack2.updatedAttacker.copy(hasFought = false, titusBlackshieldStacksThisTurn = 0)
+        val attack3 = TacticalRules.resolveAttack(titusTurn3, gaunt3, listOf(titusTurn3, gaunt3), WeaponMode.MAIN, map, highRollRng)
+        assertEquals(5, attack3.updatedAttacker.titusBlackshieldMeleeStacks)
+        assertEquals(1, attack3.updatedAttacker.titusBlackshieldStacksThisTurn)
+        assertEquals(titusTpl.attacksPerModel + 5, TacticalRules.attacksCount(attack3.updatedAttacker, WeaponMode.MAIN))
+
+        // Round-trip through RtdbBattleCodec
+        val templates = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val unitWithAura = attack3.updatedAttacker.copy(titusBlackshieldAuraActive = true)
+
+        val hostState = com.example.viewmodel.BattleUiState(
+            active = true,
+            round = 3,
+            activeFaction = Faction.MARINES,
+            playerFaction = Faction.MARINES,
+            enemyFaction = Faction.XENOS,
+            map = com.example.model.SectorMap(12L, map),
+            units = listOf(unitWithAura)
+        )
+        val rtdbMap = com.example.data.RtdbBattleCodec.serializeBattleToNativeMap(hostState, templates, includeTemplates = true)
+        val restoredRtdb = com.example.data.RtdbBattleCodec.applyBattleMapToState(rtdbMap, com.example.viewmodel.BattleUiState(), templates)!!
+        val restoredTitus = restoredRtdb.units.first()
+        assertTrue(restoredTitus.titusXenosBaneActive)
+        assertTrue(restoredTitus.titusBlackshieldAuraActive)
+        assertEquals(5, restoredTitus.titusBlackshieldMeleeStacks)
+        assertEquals(1, restoredTitus.titusBlackshieldStacksThisTurn)
+    }
+
+    @Test
+    fun mutualLeaderBodyguardSkillSharingAcrossAllUnits() {
+        val map = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val chaosLordTpl = DefaultCatalog.defaultTemplates.first { it.id == "chaos_lord" }
+        val legTpl = DefaultCatalog.defaultTemplates.first { it.id == "legionaries" }
+        val tgTpl = DefaultCatalog.defaultTemplates.first { it.id == "traitor_guardsmen" }
+        val titusBsTpl = DefaultCatalog.defaultTemplates.first { it.id == "titus_blackshield" }
+        val assaultTpl = DefaultCatalog.defaultTemplates.first { it.id == "assault_intercessors" }
+        val gauntTpl = DefaultCatalog.defaultTemplates.first { it.id == "hormagaunts" }
+
+        // 1. Chaos Lord leading Boltgun Legionaries:
+        //    - Chaos Lord Chance for Glory (+1 A/S/AP/D) shares to Legionaries' Close combat melee!
+        //    - Legionaries Veterans (reroll wound 1s) shares back to Chaos Lord!
+        val lord = BattleUnit(
+            uid = "cl_share",
+            template = chaosLordTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = chaosLordTpl.maxTotalWounds,
+            maxTotalWounds = chaosLordTpl.maxTotalWounds,
+            moveCmLeft = chaosLordTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1",
+            bodyguardUid = "leg_share"
+        )
+        val legionaries = BattleUnit(
+            uid = "leg_share",
+            template = legTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = legTpl.maxTotalWounds,
+            maxTotalWounds = legTpl.maxTotalWounds,
+            moveCmLeft = legTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1",
+            attachedLeaderUid = "cl_share"
+        )
+        val xenosTarget = BattleUnit(
+            uid = "x_tgt",
+            template = gauntTpl,
+            faction = Faction.XENOS,
+            x = 6,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = 10,
+            maxTotalWounds = 10,
+            moveCmLeft = 18f,
+            ownerPlayerId = "AI"
+        )
+
+        val gloryPair = TacticalRules.activateSelfSkillWithPartner(lord, listOf(lord, legionaries, xenosTarget))!!
+        val gLord = gloryPair.first
+        val gLeg = gloryPair.second!!
+        assertTrue(gLeg.chaosLordGloryBuffActive)
+        // Boltgun Legionaries Close combat melee receives +1A, +1S, +1AP, +1D from Leader's Glory
+        val gPairList = listOf(gLord, gLeg, xenosTarget)
+        assertEquals((legTpl.effectiveMeleeAttacks + 1) * gLeg.aliveModels, TacticalRules.attacksCount(gLeg, WeaponMode.MAIN, isMelee = true, allUnits = gPairList))
+        assertEquals(legTpl.effectiveMeleeStrength + 1, TacticalRules.weaponStrength(gLeg, WeaponMode.MAIN, isMeleeOverride = true, allUnits = gPairList))
+        assertEquals(legTpl.effectiveMeleeArmorPen + 1, TacticalRules.weaponAp(gLeg, WeaponMode.MAIN, isMeleeOverride = true, allUnits = gPairList))
+        val unbuffedPreview = TacticalRules.canTarget(legionaries, xenosTarget, WeaponMode.MAIN, map, listOf(lord, legionaries, xenosTarget))!!
+        val gloryPreview = TacticalRules.canTarget(gLeg, xenosTarget, WeaponMode.MAIN, map, gPairList)!!
+        assertTrue(gloryPreview.isMelee)
+        assertTrue(gloryPreview.expectedTotalDamage > unbuffedPreview.expectedTotalDamage)
+        val highHitRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = until - 1
+        }
+        val gLegMeleeOutcome = TacticalRules.resolveAttack(gLeg, xenosTarget, gPairList, WeaponMode.MAIN, map, highHitRng)
+        assertTrue(gLegMeleeOutcome.totalDamageDealt >= 2)
+
+        // Veterans activated on Legionaries shares wound-1 reroll flag to Chaos Lord
+        val vetPair = TacticalRules.activateSelfSkillWithPartner(gLeg, gPairList)!!
+        val vLeg = vetPair.first
+        val vLord = vetPair.second!!
+        assertTrue(TacticalRules.effectiveLegionaryWoundReroll(vLord, listOf(vLeg, vLord, xenosTarget)))
+
+        // 2. Chaos Lord leading Traitor Guardsmen: Fanatical Zeal (<12cm +1 Save) shares to Chaos Lord
+        val tgSquad = BattleUnit(
+            uid = "tg_share",
+            template = tgTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = tgTpl.maxTotalWounds,
+            maxTotalWounds = tgTpl.maxTotalWounds,
+            moveCmLeft = tgTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1",
+            attachedLeaderUid = "cl_tg"
+        )
+        val lordWithTg = lord.copy(uid = "cl_tg", bodyguardUid = "tg_share")
+        val saveNear = TacticalRules.computeEffectiveSave(lordWithTg, 1, CoverTag.OPEN, listOf(lordWithTg, tgSquad, xenosTarget))
+        assertEquals(3, saveNear.first) // 3+ base -1 from Fanatical Zeal (+1 Save) +1 from AP-1 = 3+
+        val farXenos = xenosTarget.copy(x = 14, y = 5, worldX = 14f, worldY = 5f)
+        val saveFar = TacticalRules.computeEffectiveSave(lordWithTg, 1, CoverTag.OPEN, listOf(lordWithTg, tgSquad, farXenos))
+        assertEquals(4, saveFar.first) // No Fanatical Zeal -> 3+ +1 AP = 4+
+
+        // 3. Titus with Blackshield leading Assault Intercessors:
+        //    - Assault Intercessors Targeted Intercession (+1S +1AP melee) shares to Titus Blackshield
+        //    - Titus Blackshield FNP (5+ / 4+ vs Xenos), Xenos Bane (+1S -1AP), and Xenos Slayer (+XA) share to Assault Intercessors!
+        val tbsLeader = BattleUnit(
+            uid = "tbs_lead",
+            template = titusBsTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = titusBsTpl.maxTotalWounds,
+            maxTotalWounds = titusBsTpl.maxTotalWounds,
+            moveCmLeft = titusBsTpl.moveCm.toFloat(),
+            isHero = true,
+            hasFeelNoPain = true,
+            bodyguardUid = "ai_bg",
+            hasCharged = true,
+            titusXenosBaneActive = true,
+            titusBlackshieldMeleeStacks = 3
+        )
+        val aiBg = BattleUnit(
+            uid = "ai_bg",
+            template = assaultTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = assaultTpl.maxTotalWounds,
+            maxTotalWounds = assaultTpl.maxTotalWounds,
+            moveCmLeft = assaultTpl.moveCm.toFloat(),
+            attachedLeaderUid = "tbs_lead",
+            hasCharged = true,
+            hasFeelNoPain = true
+        )
+        val pairList = listOf(tbsLeader, aiBg, xenosTarget)
+        assertEquals(5, TacticalRules.feelNoPainTarget(aiBg, pairList, attacker = null))
+        assertEquals(4, TacticalRules.feelNoPainTarget(aiBg, pairList, attacker = xenosTarget))
+        assertEquals((assaultTpl.attacksPerModel + 3) * aiBg.aliveModels, TacticalRules.attacksCount(aiBg, WeaponMode.MAIN, isMelee = true, allUnits = pairList))
+        assertEquals(assaultTpl.strength + 1, TacticalRules.weaponStrength(aiBg, WeaponMode.MAIN, isMeleeOverride = true, allUnits = pairList))
+        assertEquals(assaultTpl.armorPen + 1, TacticalRules.weaponAp(aiBg, WeaponMode.MAIN, isMeleeOverride = true, allUnits = pairList))
+
+        val shockPair = TacticalRules.activateSelfSkillWithPartner(aiBg, pairList)!!
+        val sAi = shockPair.first
+        val sTbs = shockPair.second!!
+        assertTrue(sTbs.meleeChargeBuffActive)
+        assertEquals(titusBsTpl.strength + 2, TacticalRules.weaponStrength(sTbs, WeaponMode.MAIN, isMeleeOverride = true, allUnits = listOf(sTbs, sAi, xenosTarget)))
+        assertEquals(titusBsTpl.armorPen + 2, TacticalRules.weaponAp(sTbs, WeaponMode.MAIN, isMeleeOverride = true, allUnits = listOf(sTbs, sAi, xenosTarget)))
+
+        // If Assault Intercessors Bodyguard dies, Titus Blackshield inherits their passive too
+        val highDmgRng = object : Random() {
+            var rolls = 0
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                rolls++
+                // 1 attack: hit (6), wound (6), then fail save & FNP rolls (1)
+                return if (rolls <= 2) (until - 1) else from
+            }
+        }
+        val loneXenos = xenosTarget.copy(
+            totalWounds = 1,
+            template = xenosTarget.template.copy(attacksPerModel = 1, damage = 2, armorPen = 4)
+        )
+        val lowBodyguard = sAi.copy(totalWounds = 2)
+        val lethalHit = TacticalRules.resolveAttack(
+            attacker = loneXenos,
+            primaryTarget = lowBodyguard,
+            allUnits = listOf(sTbs, lowBodyguard, loneXenos),
+            mode = WeaponMode.MAIN,
+            map = map,
+            rng = highDmgRng
+        )
+        val survivingLeader = lethalHit.updatedTargets.first { it.uid == sTbs.uid }
+        assertNull(survivingLeader.bodyguardUid)
+        assertTrue("assault_intercessors" in survivingLeader.inheritedPassiveIds)
+    }
+
+    @Test
+    fun titusBlackshieldHeroLimitAndChaosLordMaxTwoValidation() {
+        // Max 1 Hero (Captain Titus + Titus with Blackshield cannot coexist on same team)
+        val singleTitusBs = com.example.viewmodel.SetupUiState(
+            playerFaction = Faction.MARINES,
+            enemyFaction = Faction.BLACK_LEGION,
+            p1Roster = listOf(RosterSlot("h1", "titus_blackshield"), RosterSlot("i1", "intercessors")),
+            p3Roster = listOf(RosterSlot("cl1", "chaos_lord"), RosterSlot("cl2", "chaos_lord")),
+            pointLimit = 1000
+        )
+        assertNull(singleTitusBs.validationWarning)
+        assertTrue(singleTitusBs.canDeploy)
+
+        val twoHeroesSameTeam = singleTitusBs.copy(
+            p1Roster = listOf(RosterSlot("h1", "titus_blackshield"), RosterSlot("h2", "captain_titus"))
+        )
+        assertEquals("Team 1 can have at most 1 Hero (Epic Hero limit).", twoHeroesSameTeam.validationWarning)
+        assertFalse(twoHeroesSameTeam.canDeploy)
+
+        val twoChaosLordsValid = singleTitusBs
+        assertTrue(twoChaosLordsValid.canDeploy)
+
+        val threeChaosLordsSingle = singleTitusBs.copy(
+            p3Roster = listOf(
+                RosterSlot("cl1", "chaos_lord"),
+                RosterSlot("cl2", "chaos_lord"),
+                RosterSlot("cl3", "chaos_lord")
+            )
+        )
+        assertEquals("Team 2 can have at most 2 Chaos Lord units.", threeChaosLordsSingle.validationWarning)
+        assertFalse(threeChaosLordsSingle.canDeploy)
+
+        val threeChaosLordsSplit = singleTitusBs.copy(
+            p4Enabled = true,
+            p3Roster = listOf(RosterSlot("cl1", "chaos_lord"), RosterSlot("cl2", "chaos_lord")),
+            p4Roster = listOf(RosterSlot("cl3", "chaos_lord"))
+        )
+        assertEquals("Team 2 can have at most 2 Chaos Lord units.", threeChaosLordsSplit.validationWarning)
+        assertFalse(threeChaosLordsSplit.canDeploy)
     }
 }

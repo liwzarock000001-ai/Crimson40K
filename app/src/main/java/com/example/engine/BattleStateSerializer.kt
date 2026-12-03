@@ -88,6 +88,10 @@ object BattleStateSerializer {
                 put("wrathChargeBonusDice", u.wrathChargeBonusDice)
                 put("attackedCountThisEnemyTurn", u.attackedCountThisEnemyTurn)
                 put("wasChargedByEnemy", u.wasChargedByEnemy)
+                put("titusXenosBaneActive", u.titusXenosBaneActive)
+                put("titusBlackshieldAuraActive", u.titusBlackshieldAuraActive)
+                put("titusBlackshieldMeleeStacks", u.titusBlackshieldMeleeStacks)
+                put("titusBlackshieldStacksThisTurn", u.titusBlackshieldStacksThisTurn)
             })
         }
         return arr.toString()
@@ -158,7 +162,7 @@ object BattleStateSerializer {
                         attachedLeaderUid = o.optString("attachedLeaderUid").ifBlank { null },
                         bodyguardUid = o.optString("bodyguardUid").ifBlank { null },
                         isHero = o.optBoolean("isHero", tpl.isHero),
-                        hasFeelNoPain = o.optBoolean("hasFeelNoPain", tpl.isHero || tpl.archetype == com.example.model.UnitArchetype.CAPTAIN_TITUS || tpl.feelNoPainTarget != null),
+                        hasFeelNoPain = o.optBoolean("hasFeelNoPain", tpl.isHero || tpl.archetype == com.example.model.UnitArchetype.CAPTAIN_TITUS || tpl.archetype == com.example.model.UnitArchetype.TITUS_BLACKSHIELD || tpl.feelNoPainTarget != null),
                         inheritedPassiveIds = o.optJSONArray("inheritedPassiveIds")?.let { pArr ->
                             (0 until pArr.length()).mapNotNull { idx -> pArr.optString(idx).takeIf { it.isNotBlank() } }
                         } ?: emptyList(),
@@ -169,7 +173,11 @@ object BattleStateSerializer {
                         wrathNextTurnMoveBonusCm = o.optInt("wrathNextTurnMoveBonusCm", 0),
                         wrathChargeBonusDice = o.optInt("wrathChargeBonusDice", 0),
                         attackedCountThisEnemyTurn = o.optInt("attackedCountThisEnemyTurn", 0),
-                        wasChargedByEnemy = o.optBoolean("wasChargedByEnemy", false)
+                        wasChargedByEnemy = o.optBoolean("wasChargedByEnemy", false),
+                        titusXenosBaneActive = o.optBoolean("titusXenosBaneActive", false),
+                        titusBlackshieldAuraActive = o.optBoolean("titusBlackshieldAuraActive", false),
+                        titusBlackshieldMeleeStacks = o.optInt("titusBlackshieldMeleeStacks", 0).coerceIn(0, 5),
+                        titusBlackshieldStacksThisTurn = o.optInt("titusBlackshieldStacksThisTurn", 0).coerceIn(0, 2)
                     )
                 )
             }

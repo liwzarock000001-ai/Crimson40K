@@ -831,6 +831,7 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.DREADNOUGHT to "")
                 archetypeMeshes.remove(UnitArchetype.BRUTALIS_DREADNOUGHT to "")
                 archetypeMeshes.remove(UnitArchetype.CAPTAIN_TITUS to "")
+                archetypeMeshes.remove(UnitArchetype.TITUS_BLACKSHIELD to "")
                 archetypeMeshes.remove(UnitArchetype.MALUM_CAEDO to "")
                 archetypeMeshes.remove(UnitArchetype.INTERCESSOR to "")
                 archetypeMeshes.remove(UnitArchetype.ASSAULT_MARINE to "")
@@ -999,6 +1000,19 @@ object MeshCatalog3D {
                             targetHeight = 1.02f,
                             rotateYPlus90 = false,
                             rotationYDeg = 0f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.TITUS_BLACKSHIELD) {
+                    loadGlbSafe(
+                        "titus_blackshied.glb",
+                        "titus_blackshield.glb",
+                        "Titus_Blackshield.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 1.02f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.CHAOS_TERMINATOR) {

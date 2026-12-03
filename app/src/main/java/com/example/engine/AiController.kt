@@ -85,6 +85,7 @@ object AiController {
                     UnitArchetype.POSSESSED -> false // Auto passive on Dark Pact
                     UnitArchetype.POSSESSED_CHAMPION -> false // Auto passive on Dark Pact
                     UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> false // Always-active passive
+                    UnitArchetype.TITUS_BLACKSHIELD -> false // Auto passive & Xenos Slayer
                     else -> distToNearest > 2
                 }
                 if (selfSkill != null && shouldTriggerSelf) {
@@ -210,14 +211,20 @@ object AiController {
         return AiDecision.TurnComplete
     }
 
-    private fun chooseAiDarkPact(unit: BattleUnit, enemy: BattleUnit, mode: WeaponMode, isMelee: Boolean): DarkPactChoice {
-        if (!TacticalRules.hasDarkPactPassive(unit)) return DarkPactChoice.NONE
-        if (unit.template.archetype == UnitArchetype.POSSESSED_CHAMPION) {
+    private fun chooseAiDarkPact(
+        unit: BattleUnit,
+        enemy: BattleUnit,
+        mode: WeaponMode,
+        isMelee: Boolean,
+        allUnits: List<BattleUnit>
+    ): DarkPactChoice {
+        if (!TacticalRules.hasDarkPactPassive(unit, allUnits)) return DarkPactChoice.NONE
+        if (TacticalRules.hasEffectivePassive(unit, "possessed_champion", allUnits)) {
             return if (unit.totalWounds <= 2) DarkPactChoice.NONE else DarkPactChoice.LETHAL_HITS
         }
         if (unit.totalWounds <= 3) return DarkPactChoice.NONE
-        val strength = TacticalRules.weaponStrength(unit, mode, isMeleeOverride = isMelee)
-        if (unit.template.archetype == UnitArchetype.POSSESSED) {
+        val strength = TacticalRules.weaponStrength(unit, mode, isMeleeOverride = isMelee, allUnits = allUnits)
+        if (TacticalRules.hasEffectivePassive(unit, "possessed", allUnits)) {
             return if (enemy.template.toughness >= strength * 2) DarkPactChoice.LETHAL_HITS else DarkPactChoice.SUSTAINED_HITS_1
         }
         return if (enemy.template.toughness >= strength) DarkPactChoice.LETHAL_HITS else DarkPactChoice.SUSTAINED_HITS_1
@@ -268,7 +275,7 @@ object AiController {
                 val basePreview = TacticalRules.canTargetFrom(unit, atkX, atkY, enemy, mode, map, allUnits) ?: continue
                 if (!basePreview.inRange || !basePreview.hasLos) continue
 
-                val pactChoice = chooseAiDarkPact(unit, enemy, mode, basePreview.isMelee)
+                val pactChoice = chooseAiDarkPact(unit, enemy, mode, basePreview.isMelee, allUnits)
                 val preview = if (pactChoice != DarkPactChoice.NONE) {
                     TacticalRules.canTargetFrom(unit, atkX, atkY, enemy, mode, map, allUnits, pactChoice) ?: basePreview
                 } else basePreview

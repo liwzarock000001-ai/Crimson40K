@@ -1482,7 +1482,7 @@ private fun CommanderLoadoutPane(
             val hasHero = remember(assignedUnits, templates) {
                 assignedUnits.any { entry ->
                     val t = templates[entry.templateId]
-                    t != null && (t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.id == "captain_titus")
+                    t != null && (t.isHero || t.archetype == UnitArchetype.CAPTAIN_TITUS || t.archetype == UnitArchetype.TITUS_BLACKSHIELD || t.id == "captain_titus" || t.id == "titus_blackshield")
                 }
             }
             val chaosSpawnCount = remember(assignedUnits, templates) {
@@ -1495,6 +1495,12 @@ private fun CommanderLoadoutPane(
                 assignedUnits.count { entry ->
                     val t = templates[entry.templateId]
                     t != null && (t.archetype == UnitArchetype.POSSESSED_CHAMPION || t.id == "possessed_champion")
+                }
+            }
+            val chaosLordCount = remember(assignedUnits, templates) {
+                assignedUnits.count { entry ->
+                    val t = templates[entry.templateId]
+                    t != null && (t.archetype == UnitArchetype.CHAOS_LORD || t.id == "chaos_lord")
                 }
             }
             var selectedCategory by remember(player.id, player.faction) { mutableStateOf(UnitRoleCategory.ALL) }
@@ -1576,9 +1582,10 @@ private fun CommanderLoadoutPane(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus")
+                                val isHero = tpl != null && (tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.archetype == UnitArchetype.TITUS_BLACKSHIELD || tpl.id == "captain_titus" || tpl.id == "titus_blackshield")
                                 val isChaosSpawn = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn")
                                 val isPossessedChamp = tpl != null && (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion")
+                                val isChaosLord = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: entry.templateId,
@@ -1599,7 +1606,7 @@ private fun CommanderLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isChaosSpawn || isPossessedChamp) {
+                                    } else if (isChaosSpawn || isPossessedChamp || isChaosLord) {
                                         Text(
                                             text = "MAX 2",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1875,14 +1882,16 @@ private fun CommanderLoadoutPane(
                         }
 
                         items(catTemplates, key = { it.id }) { tpl ->
-                            val isHero = tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.id == "captain_titus"
+                            val isHero = tpl.isHero || tpl.archetype == UnitArchetype.CAPTAIN_TITUS || tpl.archetype == UnitArchetype.TITUS_BLACKSHIELD || tpl.id == "captain_titus" || tpl.id == "titus_blackshield"
                             val isChaosSpawn = tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn"
                             val isPossessedChamp = tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion"
+                            val isChaosLord = tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord"
                             val canAfford = totalPts + tpl.points <= pointLimit
                             val heroLocked = isHero && hasHero
                             val spawnLocked = isChaosSpawn && chaosSpawnCount >= 2
                             val champLocked = isPossessedChamp && possessedChampCount >= 2
-                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked
+                            val lordLocked = isChaosLord && chaosLordCount >= 2
+                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked && !lordLocked
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1890,7 +1899,7 @@ private fun CommanderLoadoutPane(
                                     .background(RowSlate)
                                     .border(
                                         1.dp,
-                                        if (isHero || isChaosSpawn || isPossessedChamp) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                        if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                         CutCornerShape(5.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1916,7 +1925,7 @@ private fun CommanderLoadoutPane(
                                                 color = ImperialGold,
                                                 fontWeight = FontWeight.Bold
                                             )
-                                        } else if (isChaosSpawn || isPossessedChamp) {
+                                        } else if (isChaosSpawn || isPossessedChamp || isChaosLord) {
                                             Text(
                                                 text = "MAX 2",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -1976,7 +1985,7 @@ private fun CommanderLoadoutPane(
                                     Text("ADD", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else if (heroLocked) {
                                     Text("1 HERO", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                } else if (spawnLocked) {
+                                } else if (spawnLocked || champLocked || lordLocked) {
                                     Text("MAX 2", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else {
                                     Text("LIMIT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
