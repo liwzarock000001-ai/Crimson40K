@@ -48,6 +48,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -629,8 +630,8 @@ fun Battlefield3DView(
                         if (!visible) {
                             IntOffset(-5000, -5000)
                         } else {
-                            val cardW = (180f * density).roundToInt()
-                            val cardH = (72f * density).roundToInt()
+                            val cardW = (215f * density).roundToInt()
+                            val cardH = (92f * density).roundToInt()
                             val px = (btnOutXY[0] - cardW * 0.5f).roundToInt()
                             val py = (btnOutXY[1] - cardH - 16f * density).roundToInt()
                             if (px < -200 || px > viewW.roundToInt() + 200 || py < -200 || py > viewH.roundToInt() + 200) {
@@ -643,13 +644,42 @@ fun Battlefield3DView(
                     .clip(CutCornerShape(6.dp))
                     .background(Color(0xF00D1117))
                     .border(1.3.dp, cardBorder, CutCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
                     .testTag("overhead_dice_card_${ods.step.phaseName.lowercase()}")
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    if (ods.attackerName.isNotBlank() && ods.defenderName.isNotBlank()) {
+                        Text(
+                            text = "${ods.attackerName} vs ${ods.defenderName}".uppercase(),
+                            color = ImperialGold,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (ods.weaponName.isNotBlank()) {
+                        Text(
+                            text = "${ods.weaponName}${if (ods.weaponStatsSummary.isNotBlank()) " • ${ods.weaponStatsSummary}" else ""}".uppercase(),
+                            color = TacticalCyan,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (ods.tagsAndRerollsSummary.isNotBlank()) {
+                        Text(
+                            text = ods.tagsAndRerollsSummary,
+                            color = WarmAmber,
+                            fontSize = 8.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -659,7 +689,7 @@ fun Battlefield3DView(
                             text = "${ods.step.phaseName} • ${ods.step.stepLabel}".uppercase(),
                             fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                             color = if (isSaveOrFnp) Color.White else cardBorder,
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -668,13 +698,13 @@ fun Battlefield3DView(
                             text = "[${ods.stepIndex}/${ods.totalSteps}]",
                             fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                             color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 9.sp,
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ods.step.diceValues.take(8).forEach { die ->
@@ -683,17 +713,17 @@ fun Battlefield3DView(
                             val dieFg = if (isPass) Color(0xFF4ADE80) else Color(0xFFF87171)
                             Box(
                                 modifier = Modifier
-                                    .size(width = 18.dp, height = 20.dp)
-                                    .clip(CutCornerShape(3.dp))
+                                    .size(width = 16.dp, height = 18.dp)
+                                    .clip(CutCornerShape(2.5.dp))
                                     .background(dieBg)
-                                    .border(0.8.dp, dieFg.copy(alpha = 0.7f), CutCornerShape(3.dp)),
+                                    .border(0.7.dp, dieFg.copy(alpha = 0.7f), CutCornerShape(2.5.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = die.toString(),
                                     fontFamily = JetBrainsMonoFontFamily,
                                     color = if (isSaveOrFnp) Color.White else dieFg,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -704,7 +734,7 @@ fun Battlefield3DView(
                         text = "✓${ods.step.passed} PASS  ✗${ods.step.failed} FAIL",
                         fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                         color = Color.White,
-                        fontSize = 9.5.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
