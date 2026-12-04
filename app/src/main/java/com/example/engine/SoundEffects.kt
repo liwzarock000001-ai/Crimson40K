@@ -1,8 +1,10 @@
 package com.example.engine
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,16 +26,49 @@ enum class SoundType {
     WARP_STRIKE
 }
 
-class SoundEffects {
+class SoundEffects(private val context: Context? = null) {
     var enabled: Boolean = true
     var volume: Float = 0.8f
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    companion object {
+        const val PLASMA_SFX_DURATION_MS = 6200L
+        const val BOLTER_SFX_DURATION_MS = 2370L
+    }
 
     fun play(type: SoundType) {
         if (!enabled || volume <= 0.01f) return
         val vol = volume.coerceIn(0f, 1f)
         scope.launch {
             runCatching {
+                val assetPath = when (type) {
+                    SoundType.BOLTER -> "audio/bolter_sfx.mp3"
+                    SoundType.PLASMA -> "audio/plasma_sfx.mp3"
+                    else -> null
+                }
+                if (assetPath != null && context != null) {
+                    var playedAsset = false
+                    runCatching {
+                        val afd = context.assets.openFd(assetPath)
+                        val player = MediaPlayer().apply {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_GAME)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build()
+                            )
+                            setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                            afd.close()
+                            setVolume(vol, vol)
+                            prepare()
+                            start()
+                            setOnCompletionListener { release() }
+                        }
+                        playedAsset = true
+                    }
+                    if (playedAsset) return@runCatching
+                }
+
                 val sampleRate = 22050
                 val samples = when (type) {
                     SoundType.CLICK -> synthTone(sampleRate, 0.04f, 880f, 620f, 0.25f * vol)

@@ -1500,6 +1500,15 @@ private fun UnitStatusCard(
                             if (isNear) EmeraldBuff else TextMuted
                         )
                     }
+                    if (TacticalRules.hasEffectivePassive(unit, "inner_circle_companion", allUnits)) {
+                        val icStacks = TacticalRules.innerCircleMeleeAttackStackBonus(unit, allUnits)
+                        StatPill("STEALTH", "-1 HIT INCOMING", EmeraldBuff)
+                        StatPill(
+                            "HUNT",
+                            "$icStacks/2 (+${icStacks}A, +1 HIT CHAR)",
+                            if (icStacks > 0) EmeraldBuff else WarmAmber
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = DividerIron, modifier = Modifier.padding(vertical = 5.dp))
@@ -1509,7 +1518,8 @@ private fun UnitStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val mainWeaponDisplay = if (unit.isChaosLord) {
+                    val isDualMeleeUnit = unit.isChaosLord || unit.isInnerCircleCompanion
+                    val mainWeaponDisplay = if (isDualMeleeUnit) {
                         val activeSuffix = if (unit.chaosLordMeleeChoice == 0) " • ACTIVE" else ""
                         "${unit.template.meleeWeaponName.uppercase()} [MELEE 1$activeSuffix]"
                     } else {
@@ -1518,7 +1528,7 @@ private fun UnitStatusCard(
                     Text(
                         text = mainWeaponDisplay,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (unit.isChaosLord && unit.chaosLordMeleeChoice == 0) ImperialGold else WarmAmber,
+                        color = if (isDualMeleeUnit && unit.chaosLordMeleeChoice == 0) ImperialGold else WarmAmber,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1600,6 +1610,19 @@ private fun UnitStatusCard(
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
+                    if (unit.template.mainLethalHits) {
+                        val tagShape = remember { CutCornerShape(3.dp) }
+                        Text(
+                            text = "LETHAL HITS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarmAmber,
+                            modifier = Modifier
+                                .clip(tagShape)
+                                .background(InputDark)
+                                .border(0.8.dp, WarmAmber.copy(alpha = 0.65f), tagShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
                     if (unit.template.mainSustainedNonMonsterVehicle > 0) {
                         val tagShape = remember { CutCornerShape(3.dp) }
                         Text(
@@ -1670,16 +1693,19 @@ private fun UnitStatusCard(
                 val gloryBonus = if (TacticalRules.effectiveChaosLordGloryBuff(unit, allUnits)) 1 else 0
                 val xenosBaneBonus = if (TacticalRules.hasTitusXenosBane(unit, null, allUnits)) 1 else 0
                 val titusMeleeBonus = TacticalRules.titusMeleeAttackStackBonus(unit, allUnits)
+                val innerCircleBonus = TacticalRules.innerCircleMeleeAttackStackBonus(unit, allUnits)
                 val meleeChargeActive = TacticalRules.effectiveMeleeChargeBuff(unit, allUnits)
                 val sharedBuffDmgBonus = if (unit.buffTurnsLeft > 0 || (attachedPartner?.buffTurnsLeft ?: 0) > 0) 1 else 0
                 val darkPactApBonus = if (TacticalRules.effectiveDarkPactApBuff(unit, allUnits)) 1 else 0
                 val extraGlory = if (gloryBonus > 0 && !unit.chaosLordGloryBuffActive) 1 else 0
                 val extraXenosBane = if (xenosBaneBonus > 0 && !unit.titusXenosBaneActive && !unit.titusBlackshieldAuraActive) 1 else 0
                 val extraTitusMelee = if (!unit.template.isRangedMain) (titusMeleeBonus - unit.titusBlackshieldMeleeStacks).coerceAtLeast(0) else 0
+                val extraInnerCircleMelee = if (!unit.template.isRangedMain) (innerCircleBonus - unit.innerCircleMeleeStacks).coerceAtLeast(0) else 0
                 val extraMeleeCharge = if (!unit.template.isRangedMain && meleeChargeActive && !unit.meleeChargeBuffActive) 1 else 0
                 val extraDarkPactAp = if (darkPactApBonus > 0 && !unit.darkPactApBuffActive) 1 else 0
                 val extraBuffDmg = if (sharedBuffDmgBonus > 0 && unit.buffTurnsLeft <= 0) 1 else 0
-                val effectiveAp = if (unit.isChaosLord) {
+                val isDualMelee = unit.isChaosLord || unit.isInnerCircleCompanion
+                val effectiveAp = if (isDualMelee) {
                     (unit.template.armorPen + gloryBonus + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
                 } else {
                     (unit.effectiveMainArmorPen + extraGlory + extraXenosBane + extraMeleeCharge + extraDarkPactAp).coerceAtMost(6)
@@ -1691,7 +1717,7 @@ private fun UnitStatusCard(
                     (unit.template.archetype == UnitArchetype.CHAOS_SPAWN && unit.chaosSpawnBuffStacks > 0)) && !unit.template.isRangedMain
                 val atkStackGlow = (unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT && unit.brutalisAttackStacks > 0) ||
                     gloryBonus > 0 ||
-                    (!unit.template.isRangedMain && titusMeleeBonus > 0)
+                    (!unit.template.isRangedMain && (titusMeleeBonus > 0 || innerCircleBonus > 0))
                 val mainSGlow = xenosBaneBonus > 0 || meleeChargeGlow
                 val mainApGlow = xenosBaneBonus > 0 || darkPactApBonus > 0 || meleeChargeGlow
                 FlowRow(
@@ -1699,18 +1725,18 @@ private fun UnitStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val slot1A = if (unit.isChaosLord) {
-                        unit.template.attacksPerModel + gloryBonus + titusMeleeBonus
+                    val slot1A = if (isDualMelee) {
+                        unit.template.attacksPerModel + gloryBonus + titusMeleeBonus + innerCircleBonus
                     } else {
-                        unit.effectiveMainAttacksPerModel + (if (unit.template.isRangedMain) 0 else extraGlory + extraTitusMelee)
+                        unit.effectiveMainAttacksPerModel + (if (unit.template.isRangedMain) 0 else extraGlory + extraTitusMelee + extraInnerCircleMelee)
                     }
-                    val slot1Ws = if (unit.isChaosLord) (unit.template.weaponSkill - unit.effectiveHitBonus).coerceIn(2, 6) else unit.effectiveWeaponSkill
-                    val slot1S = if (unit.isChaosLord) {
+                    val slot1Ws = if (isDualMelee) (unit.template.weaponSkill - unit.effectiveHitBonus).coerceIn(2, 6) else unit.effectiveWeaponSkill
+                    val slot1S = if (isDualMelee) {
                         unit.template.strength + gloryBonus + xenosBaneBonus
                     } else {
                         unit.effectiveMainStrength + extraXenosBane + (if (unit.template.isRangedMain) 0 else extraGlory + extraMeleeCharge)
                     }
-                    val slot1D = if (unit.isChaosLord) {
+                    val slot1D = if (isDualMelee) {
                         unit.template.damage + gloryBonus + sharedBuffDmgBonus
                     } else {
                         unit.effectiveDamage + extraBuffDmg + (if (unit.template.isRangedMain) 0 else extraGlory)
@@ -1727,7 +1753,7 @@ private fun UnitStatusCard(
                     StatPill("D", "$slot1D", if (!unit.template.isRangedMain && gloryBonus > 0) WarmAmber else TextPrimary)
                 }
 
-                if (unit.isChaosLord && unit.template.auxMeleeProfile != null) {
+                if (isDualMelee && unit.template.auxMeleeProfile != null) {
                     val auxM = unit.template.auxMeleeProfile
                     Spacer(Modifier.height(5.dp))
                     val auxAp = (auxM.armorPen + gloryBonus + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
@@ -1735,8 +1761,12 @@ private fun UnitStatusCard(
                     val auxWs = (auxM.skill - unit.effectiveHitBonus).coerceIn(2, 6)
                     val auxDmg = auxM.damage + gloryBonus + sharedBuffDmgBonus
                     val auxActiveSuffix = if (unit.chaosLordMeleeChoice == 1) " • ACTIVE" else ""
+                    val auxExtras = buildString {
+                        if (auxM.sustainedHits > 0) append(" [SUSTAINED ${auxM.sustainedHits}]")
+                        if (auxM.lethalHits) append(" [LETHAL HITS]")
+                    }
                     Text(
-                        text = "${auxM.name.uppercase()} [MELEE 2$auxActiveSuffix]",
+                        text = "${auxM.name.uppercase()} [MELEE 2$auxActiveSuffix]$auxExtras",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (unit.chaosLordMeleeChoice == 1) ImperialGold else CrimsonSoft,
                         maxLines = 1,
@@ -1749,7 +1779,7 @@ private fun UnitStatusCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         StatPill("RNG", "2 cm", TextPrimary)
-                        StatPill("A", "${auxM.attacksPerModel + gloryBonus + titusMeleeBonus}", if (atkStackGlow) EmeraldBuff else TextPrimary)
+                        StatPill("A", "${auxM.attacksPerModel + gloryBonus + titusMeleeBonus + innerCircleBonus}", if (atkStackGlow) EmeraldBuff else TextPrimary)
                         StatPill("WS", "$auxWs+", TextPrimary)
                         StatPill("S", "${auxM.strength + gloryBonus + xenosBaneBonus}", if (mainSGlow) WarmAmber else TextPrimary)
                         StatPill("AP", auxApLabel, if (mainApGlow) WarmAmber else TextPrimary)
@@ -2563,6 +2593,38 @@ private fun ActionDock(
                                         softWrap = false
                                     )
                                 }
+                            } else if (TacticalRules.hasEffectivePassive(selected, "inner_circle_companion", allUnits)) {
+                                val icStacks = TacticalRules.innerCircleMeleeAttackStackBonus(selected, allUnits)
+                                val badgeShape = remember { CutCornerShape(4.dp) }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(badgeShape)
+                                        .background(if (icStacks > 0) Color(0xFF14301E) else InputDark)
+                                        .border(
+                                            1.dp,
+                                            if (icStacks > 0) EmeraldBuff else ImperialGold,
+                                            badgeShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("inner_circle_skill_badge")
+                                ) {
+                                    Text(
+                                        text = "STEALTH (-1 HIT) • +1 CHAR",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ImperialGold,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = "KILL STACK $icStacks/2 (+${icStacks}A MELEE)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (icStacks > 0) EmeraldBuff else TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -2860,10 +2922,11 @@ private fun ActionDock(
             }
 
             if (selected != null && selected.hasDualMelee) {
-                val activeSlotName = if (selected.chaosLordMeleeChoice == 1) {
-                    selected.template.auxMeleeProfile?.name ?: "Power fist"
-                } else {
-                    selected.template.meleeWeaponName
+                val activeSlotName = when {
+                    selected.isInnerCircleCompanion && selected.chaosLordMeleeChoice == 0 -> "STRIKE"
+                    selected.isInnerCircleCompanion && selected.chaosLordMeleeChoice == 1 -> "SWEEP"
+                    selected.chaosLordMeleeChoice == 1 -> selected.template.auxMeleeProfile?.name ?: "Power fist"
+                    else -> selected.template.meleeWeaponName
                 }
                 ActionDockButton(
                     title = "Melee",
@@ -2976,7 +3039,8 @@ private fun ActionDock(
                 selected.template.archetype != UnitArchetype.BLADEGUARD &&
                 selected.template.archetype != UnitArchetype.MALUM_CAEDO &&
                 selected.template.archetype != UnitArchetype.TITUS_BLACKSHIELD &&
-                selected.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD
+                selected.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD &&
+                selected.template.archetype != UnitArchetype.INNER_CIRCLE_COMPANION
             ) {
                 val isTerminator = selected.template.archetype == UnitArchetype.TERMINATOR || selected.template.archetype == UnitArchetype.CHAOS_TERMINATOR
                 val isBiovore = selected.template.archetype == UnitArchetype.BIOVORE
@@ -3141,6 +3205,7 @@ private fun ActionDock(
                     attachedPartner.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
                     attachedPartner.template.archetype != UnitArchetype.TITUS_BLACKSHIELD &&
                     attachedPartner.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD &&
+                    attachedPartner.template.archetype != UnitArchetype.INNER_CIRCLE_COMPANION &&
                     attachedPartner.template.archetype != UnitArchetype.BLADEGUARD &&
                     attachedPartner.template.archetype != UnitArchetype.POSSESSED_CHAMPION
                 ) {

@@ -93,6 +93,7 @@ object BattleStateSerializer {
                 put("titusBlackshieldMeleeStacks", u.titusBlackshieldMeleeStacks)
                 put("titusBlackshieldStacksThisTurn", u.titusBlackshieldStacksThisTurn)
                 put("deathwatchXenosBuffActive", u.deathwatchXenosBuffActive)
+                put("innerCircleMeleeStacks", u.innerCircleMeleeStacks)
             })
         }
         return arr.toString()
@@ -179,7 +180,8 @@ object BattleStateSerializer {
                         titusBlackshieldAuraActive = o.optBoolean("titusBlackshieldAuraActive", false),
                         titusBlackshieldMeleeStacks = o.optInt("titusBlackshieldMeleeStacks", 0).coerceIn(0, 5),
                         titusBlackshieldStacksThisTurn = o.optInt("titusBlackshieldStacksThisTurn", 0).coerceIn(0, 2),
-                        deathwatchXenosBuffActive = o.optBoolean("deathwatchXenosBuffActive", false)
+                        deathwatchXenosBuffActive = o.optBoolean("deathwatchXenosBuffActive", false),
+                        innerCircleMeleeStacks = o.optInt("innerCircleMeleeStacks", 0).coerceIn(0, 2)
                     )
                 )
             }

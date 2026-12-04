@@ -111,6 +111,7 @@ enum class UnitArchetype {
     MALUM_CAEDO,
     DEATH_COMPANY_ASSAULT_INTERCESSOR,
     DEATHWATCH_BLACKSHIELD,
+    INNER_CIRCLE_COMPANION,
     ASSAULT_INTERCESSOR,
     LEGIONARY,
     TERMAGANT,
@@ -158,7 +159,8 @@ data class WeaponProfile(
     val antiFly: Int = 0,
     val cleave: Int = 0,
     val sustainedNonMonsterVehicle: Int = 0,
-    val devastatingWounds: Boolean = false
+    val devastatingWounds: Boolean = false,
+    val lethalHits: Boolean = false
 )
 
 @Immutable
@@ -235,6 +237,7 @@ data class UnitTemplate(
     val auxRangedProfile: WeaponProfile? = null,
     val auxRangedProfile2: WeaponProfile? = null,
     val mainDevastatingWounds: Boolean = false,
+    val mainLethalHits: Boolean = false,
     val pistolDevastatingWounds: Boolean = false,
     val auxMeleeProfile: WeaponProfile? = null,
     val warriorMeleeProfile: WeaponProfile? = null,
@@ -248,7 +251,8 @@ data class UnitTemplate(
 ) {
     val maxTotalWounds: Int get() = squadSize * woundsPerModel
     val hasDualMelee: Boolean
-        get() = archetype == UnitArchetype.CHAOS_LORD && (chaosLordWeaponChoice?.isDualMelee == true || auxMeleeProfile != null)
+        get() = (archetype == UnitArchetype.CHAOS_LORD && (chaosLordWeaponChoice?.isDualMelee == true || auxMeleeProfile != null)) ||
+            (archetype == UnitArchetype.INNER_CIRCLE_COMPANION && auxMeleeProfile != null)
 
     fun availableWeaponOptions(): List<UnitWeaponOptionInfo> = when (archetype) {
         UnitArchetype.LEGIONARY -> LegionaryWeaponChoice.entries.map {
@@ -569,6 +573,7 @@ data class UnitTemplate(
         get() = when {
             archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR ||
                 archetype == UnitArchetype.DEATHWATCH_BLACKSHIELD ||
+                archetype == UnitArchetype.INNER_CIRCLE_COMPANION ||
                 role.contains("Alliance", ignoreCase = true) ||
                 role.contains("Death Company", ignoreCase = true) ->
                 UnitRoleCategory.ALLIANCE_IMPERIUM
@@ -702,7 +707,8 @@ data class BattleUnit(
     val titusBlackshieldAuraActive: Boolean = false,
     val titusBlackshieldMeleeStacks: Int = 0,
     val titusBlackshieldStacksThisTurn: Int = 0,
-    val deathwatchXenosBuffActive: Boolean = false
+    val deathwatchXenosBuffActive: Boolean = false,
+    val innerCircleMeleeStacks: Int = 0
 ) {
     val isCaptainTitus: Boolean
         get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
@@ -710,6 +716,8 @@ data class BattleUnit(
         get() = template.archetype == UnitArchetype.TITUS_BLACKSHIELD || template.id == "titus_blackshield"
     val isDeathwatchBlackshield: Boolean
         get() = template.archetype == UnitArchetype.DEATHWATCH_BLACKSHIELD || template.id == "deathwatch_blackshield"
+    val isInnerCircleCompanion: Boolean
+        get() = template.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || template.id == "inner_circle_companion"
     val isMalumCaedo: Boolean
         get() = template.archetype == UnitArchetype.MALUM_CAEDO || template.id == "malum_caedo"
     val isChaosLord: Boolean
@@ -762,7 +770,7 @@ data class BattleUnit(
         }
     }
     val activeChaosMeleeProfile: WeaponProfile?
-        get() = if (isChaosLord && chaosLordMeleeChoice == 1) template.auxMeleeProfile else null
+        get() = if ((isChaosLord || isInnerCircleCompanion) && chaosLordMeleeChoice == 1) template.auxMeleeProfile else null
     val pos: GridPos get() = GridPos(x, y)
     val worldPos: WorldPos get() = WorldPos(worldX, worldY)
     val isAlive: Boolean get() = totalWounds > 0
@@ -839,6 +847,7 @@ data class BattleUnit(
         get() = (activeChaosMeleeProfile?.attacksPerModel ?: template.attacksPerModel) +
             (if (template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT) brutalisAttackStacks.coerceIn(0, 4) else 0) +
             (if (!template.isRangedMain) titusBlackshieldMeleeStacks.coerceIn(0, 5) else 0) +
+            (if (!template.isRangedMain) innerCircleMeleeStacks.coerceIn(0, 2) else 0) +
             (if (chaosLordGloryBuffActive && !template.isRangedMain) 1 else 0)
     val effectiveMainStrength: Int
         get() = (activeChaosMeleeProfile?.strength ?: template.strength) +
@@ -937,6 +946,9 @@ data class ProjectileVfx(
     val isMelee: Boolean = false,
     val isTeleportBeacon: Boolean = false,
     val isWarpLightning: Boolean = false,
+    val isBolterAmmo: Boolean = false,
+    val isPlasmaAmmo: Boolean = false,
+    val isMissileAmmo: Boolean = false,
     val startTimeMs: Long
 )
 

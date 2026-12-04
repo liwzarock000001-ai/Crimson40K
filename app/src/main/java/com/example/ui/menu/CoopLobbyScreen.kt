@@ -1503,6 +1503,12 @@ private fun CommanderLoadoutPane(
                     t != null && (t.archetype == UnitArchetype.CHAOS_LORD || t.id == "chaos_lord")
                 }
             }
+            val innerCircleCount = remember(assignedUnits, templates) {
+                assignedUnits.count { entry ->
+                    val t = templates[entry.templateId]
+                    t != null && (t.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || t.id == "inner_circle_companion")
+                }
+            }
             var selectedCategory by remember(player.id, player.faction) { mutableStateOf(UnitRoleCategory.ALL) }
             val sortedAvailable = remember(availableTemplates) {
                 availableTemplates.sortedWith(compareBy<UnitTemplate> { it.category.sortOrder }.thenBy { it.points })
@@ -1586,6 +1592,7 @@ private fun CommanderLoadoutPane(
                                 val isChaosSpawn = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn")
                                 val isPossessedChamp = tpl != null && (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion")
                                 val isChaosLord = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord")
+                                val isInnerCircle = tpl != null && (tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: entry.templateId,
@@ -1609,6 +1616,13 @@ private fun CommanderLoadoutPane(
                                     } else if (isChaosSpawn || isPossessedChamp || isChaosLord) {
                                         Text(
                                             text = "MAX 2",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ImperialGold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else if (isInnerCircle) {
+                                        Text(
+                                            text = "MAX 3",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
@@ -1886,12 +1900,14 @@ private fun CommanderLoadoutPane(
                             val isChaosSpawn = tpl.archetype == UnitArchetype.CHAOS_SPAWN || tpl.id == "chaos_spawn"
                             val isPossessedChamp = tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion"
                             val isChaosLord = tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord"
+                            val isInnerCircle = tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion"
                             val canAfford = totalPts + tpl.points <= pointLimit
                             val heroLocked = isHero && hasHero
                             val spawnLocked = isChaosSpawn && chaosSpawnCount >= 2
                             val champLocked = isPossessedChamp && possessedChampCount >= 2
                             val lordLocked = isChaosLord && chaosLordCount >= 2
-                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked && !lordLocked
+                            val innerCircleLocked = isInnerCircle && innerCircleCount >= 3
+                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked && !lordLocked && !innerCircleLocked
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1899,7 +1915,7 @@ private fun CommanderLoadoutPane(
                                     .background(RowSlate)
                                     .border(
                                         1.dp,
-                                        if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                        if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord || isInnerCircle) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                         CutCornerShape(5.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1928,6 +1944,13 @@ private fun CommanderLoadoutPane(
                                         } else if (isChaosSpawn || isPossessedChamp || isChaosLord) {
                                             Text(
                                                 text = "MAX 2",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ImperialGold,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        } else if (isInnerCircle) {
+                                            Text(
+                                                text = "MAX 3",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = ImperialGold,
                                                 fontWeight = FontWeight.Bold
@@ -1987,6 +2010,8 @@ private fun CommanderLoadoutPane(
                                     Text("1 HERO", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else if (spawnLocked || champLocked || lordLocked) {
                                     Text("MAX 2", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                } else if (innerCircleLocked) {
+                                    Text("MAX 3", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else {
                                     Text("LIMIT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }

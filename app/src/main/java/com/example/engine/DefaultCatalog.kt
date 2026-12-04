@@ -654,6 +654,62 @@ object DefaultCatalog {
             pistolCooldown = 1,
             pistolIsPistol = true
         ),
+        UnitTemplate(
+            id = "inner_circle_companion",
+            name = "Inner Circle Companion",
+            faction = Faction.MARINES,
+            archetype = UnitArchetype.INNER_CIRCLE_COMPANION,
+            role = "Alliance Imperium • Inner Circle Companions",
+            points = 90,
+            squadSize = 3,
+            woundsPerModel = 3,
+            toughness = 5,
+            save = 3,
+            invulnSave = null,
+            armorPen = 2,
+            moveCm = 15, // 6"
+            strength = 6,
+            damage = 2,
+            attacksPerModel = 4,
+            range = 1, // Melee
+            ballisticSkill = 3,
+            weaponSkill = 3,
+            leadership = 6,
+            objectiveControl = 2,
+            baseDiameterMm = 40,
+            skillName = "Inner Circle Hunt (Auto)",
+            skillDesc = "Auto Skill (Always Active): +1 to Hit roll on all attacks targeting CHARACTER or HERO units. Each time this unit kills an enemy, permanently gain +1 Attack to melee weapons (Max 2 stacks).",
+            skillCooldown = 0,
+            passiveName = "Stealth • Enmity for the Unworthy",
+            passiveDesc = "40mm Base, M6\" T5 Sv3+ 3W Ld6 OC2 • Stealth (Always Active): Enemy Ranged & Melee attacks suffer -1 to Hit roll. Calibanite Greatsword: Strike (4A WS3+ S6 AP-2 D2 [LETHAL HITS]) or Sweep (5A WS3+ S6 AP-2 D1 [SUSTAINED HITS 2]) + Heavy Bolt Pistol (18\" 1A BS3+ S5 AP-1 D1). Max 3 units per army.",
+            mainWeaponName = "Calibanite Greatsword (Strike)",
+            mainWeaponAssault = false,
+            mainLethalHits = true,
+            meleeWeaponName = "Calibanite Greatsword (Strike)",
+            meleeAttacks = 4,
+            meleeWeaponSkill = 3,
+            meleeStrength = 6,
+            meleeArmorPen = 2,
+            meleeDamage = 2,
+            auxMeleeProfile = WeaponProfile(
+                name = "Calibanite Greatsword (Sweep)",
+                range = 1,
+                attacksPerModel = 5,
+                skill = 3,
+                strength = 6,
+                armorPen = 2,
+                damage = 1,
+                sustainedHits = 2
+            ),
+            pistolWeaponName = "Heavy Bolt Pistol",
+            pistolAttacks = 1,
+            pistolDamage = 1,
+            pistolStrength = 5,
+            pistolArmorPen = 1,
+            pistolRange = 4, // 18"
+            pistolCooldown = 1,
+            pistolIsPistol = true
+        ),
 
         // --- BLACK LEGION (Chaos Space Marines) ---
         UnitTemplate(
@@ -1325,6 +1381,7 @@ object DefaultCatalog {
         put("cleave", p.cleave)
         put("sustainedNonMonsterVehicle", p.sustainedNonMonsterVehicle)
         put("devastatingWounds", p.devastatingWounds)
+        put("lethalHits", p.lethalHits)
     }
 
     private fun jsonToProfile(obj: JSONObject?, fallback: com.example.model.WeaponProfile?): com.example.model.WeaponProfile? {
@@ -1347,7 +1404,8 @@ object DefaultCatalog {
             antiFly = obj.optInt("antiFly", fb.antiFly).coerceIn(0, 6),
             cleave = obj.optInt("cleave", fb.cleave).coerceIn(0, 10),
             sustainedNonMonsterVehicle = obj.optInt("sustainedNonMonsterVehicle", fb.sustainedNonMonsterVehicle).coerceIn(0, 6),
-            devastatingWounds = obj.optBoolean("devastatingWounds", fb.devastatingWounds)
+            devastatingWounds = obj.optBoolean("devastatingWounds", fb.devastatingWounds),
+            lethalHits = obj.optBoolean("lethalHits", fb.lethalHits)
         )
     }
 
@@ -1397,6 +1455,7 @@ object DefaultCatalog {
                 put("mainAntiFly", t.mainAntiFly)
                 put("mainCleave", t.mainCleave)
                 put("mainSustainedNonMonsterVehicle", t.mainSustainedNonMonsterVehicle)
+                put("mainLethalHits", t.mainLethalHits)
                 put("meleeWeaponName", t.meleeWeaponName)
                 put("meleeAttacks", t.meleeAttacks)
                 put("meleeWeaponSkill", t.meleeWeaponSkill)
@@ -1556,6 +1615,7 @@ object DefaultCatalog {
                     mainAntiFly = obj.optInt("mainAntiFly", existing.mainAntiFly).coerceIn(0, 6),
                     mainCleave = obj.optInt("mainCleave", existing.mainCleave).coerceIn(0, 10),
                     mainSustainedNonMonsterVehicle = obj.optInt("mainSustainedNonMonsterVehicle", existing.mainSustainedNonMonsterVehicle).coerceIn(0, 6),
+                    mainLethalHits = obj.optBoolean("mainLethalHits", existing.mainLethalHits),
                     meleeWeaponName = if (isLegacyCombinedLegionary) existing.meleeWeaponName else obj.optString("meleeWeaponName", existing.meleeWeaponName).ifBlank { existing.meleeWeaponName },
                     meleeAttacks = if (isLegacyCombinedLegionary) existing.meleeAttacks else obj.optInt("meleeAttacks", existing.meleeAttacks).coerceIn(0, 10),
                     meleeWeaponSkill = if (isLegacyCombinedLegionary) existing.meleeWeaponSkill else obj.optInt("meleeWeaponSkill", existing.meleeWeaponSkill).coerceIn(0, 6),

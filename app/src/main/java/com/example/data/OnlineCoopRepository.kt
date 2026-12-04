@@ -402,7 +402,8 @@ object RtdbBattleCodec {
         "titusBlackshieldAuraActive" to u.titusBlackshieldAuraActive,
         "titusBlackshieldMeleeStacks" to u.titusBlackshieldMeleeStacks,
         "titusBlackshieldStacksThisTurn" to u.titusBlackshieldStacksThisTurn,
-        "deathwatchXenosBuffActive" to u.deathwatchXenosBuffActive
+        "deathwatchXenosBuffActive" to u.deathwatchXenosBuffActive,
+        "innerCircleMeleeStacks" to u.innerCircleMeleeStacks
     )
 
     fun weaponProfileToMap(p: WeaponProfile?): Map<String, Any> {
@@ -424,7 +425,8 @@ object RtdbBattleCodec {
             "antiFly" to p.antiFly,
             "cleave" to p.cleave,
             "sustainedNonMonsterVehicle" to p.sustainedNonMonsterVehicle,
-            "devastatingWounds" to p.devastatingWounds
+            "devastatingWounds" to p.devastatingWounds,
+            "lethalHits" to p.lethalHits
         )
     }
 
@@ -448,7 +450,8 @@ object RtdbBattleCodec {
             antiFly = (m["antiFly"] as? Number)?.toInt() ?: 0,
             cleave = (m["cleave"] as? Number)?.toInt() ?: 0,
             sustainedNonMonsterVehicle = (m["sustainedNonMonsterVehicle"] as? Number)?.toInt() ?: 0,
-            devastatingWounds = (m["devastatingWounds"] as? Boolean) ?: false
+            devastatingWounds = (m["devastatingWounds"] as? Boolean) ?: false,
+            lethalHits = (m["lethalHits"] as? Boolean) ?: false
         )
     }
 
@@ -491,6 +494,7 @@ object RtdbBattleCodec {
                 put("mainAntiFly", t.mainAntiFly)
                 put("mainCleave", t.mainCleave)
                 put("mainSustainedNonMonsterVehicle", t.mainSustainedNonMonsterVehicle)
+                put("mainLethalHits", t.mainLethalHits)
                 put("meleeWeaponName", t.meleeWeaponName)
                 put("meleeAttacks", t.meleeAttacks)
                 put("meleeWeaponSkill", t.meleeWeaponSkill)
@@ -616,6 +620,7 @@ object RtdbBattleCodec {
                 mainAntiFly = (row["mainAntiFly"] as? Number)?.toInt() ?: base.mainAntiFly,
                 mainCleave = (row["mainCleave"] as? Number)?.toInt() ?: base.mainCleave,
                 mainSustainedNonMonsterVehicle = (row["mainSustainedNonMonsterVehicle"] as? Number)?.toInt() ?: base.mainSustainedNonMonsterVehicle,
+                mainLethalHits = (row["mainLethalHits"] as? Boolean) ?: base.mainLethalHits,
                 meleeWeaponName = (row["meleeWeaponName"] as? String) ?: base.meleeWeaponName,
                 meleeAttacks = (row["meleeAttacks"] as? Number)?.toInt() ?: base.meleeAttacks,
                 meleeWeaponSkill = (row["meleeWeaponSkill"] as? Number)?.toInt() ?: base.meleeWeaponSkill,
@@ -739,7 +744,8 @@ object RtdbBattleCodec {
             titusBlackshieldAuraActive = (row["titusBlackshieldAuraActive"] as? Boolean) ?: false,
             titusBlackshieldMeleeStacks = ((row["titusBlackshieldMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 5),
             titusBlackshieldStacksThisTurn = ((row["titusBlackshieldStacksThisTurn"] as? Number)?.toInt() ?: 0).coerceIn(0, 2),
-            deathwatchXenosBuffActive = (row["deathwatchXenosBuffActive"] as? Boolean) ?: false
+            deathwatchXenosBuffActive = (row["deathwatchXenosBuffActive"] as? Boolean) ?: false,
+            innerCircleMeleeStacks = ((row["innerCircleMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 2)
         )
     }
 

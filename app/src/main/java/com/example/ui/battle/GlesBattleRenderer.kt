@@ -564,8 +564,8 @@ class GlesBattleRenderer(
                     ox = cos(angle) * radius
                     oz = sin(angle) * radius
                 } else {
-                    ox = subOffsetX(count, mIdx)
-                    oz = subOffsetZ(count, mIdx)
+                    ox = subOffsetX(count, mIdx, unit.uid)
+                    oz = subOffsetZ(count, mIdx, unit.uid)
                 }
                 val wx = ux + ox
                 val wz = uz + oz
@@ -703,18 +703,43 @@ class GlesBattleRenderer(
                         val dz = proj.toY - proj.fromY
                         val dist = sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
                         val angleDeg = -(atan2(dz, dx) * 180.0 / PI).toFloat()
-                        if (proj.isBeam) {
+                        if (proj.isBeam || proj.isPlasmaAmmo) {
                             Matrix.setIdentityM(modelMat, 0)
-                            Matrix.translateM(modelMat, 0, (proj.fromX + proj.toX) * 0.5f, 0.45f, (proj.fromY + proj.toY) * 0.5f)
+                            Matrix.translateM(modelMat, 0, proj.fromX + dx * p, 0.45f, proj.fromY + dz * p)
                             Matrix.rotateM(modelMat, 0, angleDeg, 0f, 1f, 0f)
-                            Matrix.scaleM(modelMat, 0, dist, 0.085f * (1f - fade * 0.5f), 0.085f * (1f - fade * 0.5f))
-                            drawVbo(cubeVbo, pr, pg, pb, (1f - fade) * 0.92f, unlit = true)
+                            Matrix.scaleM(modelMat, 0, 0.85f, 0.85f, 0.85f)
+                            val plasmaMesh = getOrUploadVbo(MeshCatalog3D.plasmaAmmo)
+                            drawVbo(plasmaMesh, pr, pg, pb, 1f, unlit = false)
                         } else if (elapsed < 880L) {
                             Matrix.setIdentityM(modelMat, 0)
                             Matrix.translateM(modelMat, 0, proj.fromX + dx * p, 0.45f, proj.fromY + dz * p)
                             Matrix.rotateM(modelMat, 0, angleDeg, 0f, 1f, 0f)
-                            Matrix.scaleM(modelMat, 0, 0.40f, 0.07f, 0.07f)
-                            drawVbo(cubeVbo, pr, pg, pb, 1f, unlit = true)
+                            if (proj.isMissileAmmo) {
+                                val mLen = 0.46f
+                                val flicker = 1.0f + 0.16f * sin(now * 0.045f + pIdx * 17f).toFloat()
+
+                                // 1. Draw Missile Body (missile_ammo.glb)
+                                Matrix.rotateM(modelMat, 0, -90f, 0f, 0f, 1f)
+                                Matrix.translateM(modelMat, 0, 0f, -mLen * 0.5f, 0f)
+                                val missileMesh = getOrUploadVbo(MeshCatalog3D.missileAmmo)
+                                drawVbo(missileMesh, 1f, 1f, 1f, 1f, unlit = false)
+
+                                // 2. Draw Rear Thruster Rocket Fire Effect at the tail
+                                Matrix.setIdentityM(modelMat, 0)
+                                Matrix.translateM(modelMat, 0, proj.fromX + dx * p, 0.45f, proj.fromY + dz * p)
+                                Matrix.rotateM(modelMat, 0, angleDeg, 0f, 1f, 0f)
+                                Matrix.translateM(modelMat, 0, -mLen * 0.5f, 0f, 0f)
+                                Matrix.scaleM(modelMat, 0, flicker, flicker, flicker)
+                                val flameMesh = getOrUploadVbo(MeshCatalog3D.missileFlame)
+                                drawVbo(flameMesh, 1.0f, 0.75f, 0.25f, 1.0f, unlit = true)
+                            } else if (proj.isBolterAmmo) {
+                                Matrix.scaleM(modelMat, 0, 0.75f, 0.75f, 0.75f)
+                                val bolterMesh = getOrUploadVbo(MeshCatalog3D.ammoBolter)
+                                drawVbo(bolterMesh, pr, pg, pb, 1f, unlit = false)
+                            } else {
+                                Matrix.scaleM(modelMat, 0, 0.40f, 0.07f, 0.07f)
+                                drawVbo(cubeVbo, pr, pg, pb, 1f, unlit = true)
+                            }
                         }
                     }
                 }
@@ -763,42 +788,22 @@ class GlesBattleRenderer(
         return if (unit.attachedLeaderUid != null) maxOf(baseMult, 1.48f) else baseMult
     }
 
-    private fun subOffsetX(count: Int, idx: Int): Float = when {
-        count <= 1 -> 0f
-        count == 2 -> if (idx == 0) -0.34f else 0.34f
-        count == 3 -> if (idx == 0) 0.34f else -0.36f
-        count == 4 -> if (idx == 0 || idx == 2) -0.36f else 0.36f
-        count <= 6 -> when (idx % 3) {
-            0 -> 0f
-            1 -> -0.42f
-            else -> 0.42f
-        }
-        else -> {
-            when {
-                idx < 3 -> -0.55f + idx * 0.55f
-                idx < 7 -> -0.75f + (idx - 3) * 0.5f
-                else -> -0.55f + (idx - 7) * 0.55f
-            }
-        }
+    private fun subOffsetX(count: Int, idx: Int, unitUid: String = ""): Float {
+        if (count <= 1) return 0f
+        val seed = (unitUid.hashCode() * 31) + idx * 53
+        val goldenAngle = 2.3999632f
+        val angle = idx * goldenAngle + ((seed % 100) * 0.01f)
+        val radius = 0.30f + 0.14f * Math.sqrt(idx.toDouble() + 0.5).toFloat() + ((seed % 11) * 0.015f)
+        return cos(angle) * radius.coerceIn(0.25f, 1.35f)
     }
 
-    private fun subOffsetZ(count: Int, idx: Int): Float = when {
-        count <= 1 -> 0f
-        count == 2 -> if (idx == 0) -0.28f else 0.28f
-        count == 3 -> when (idx) {
-            0 -> 0f
-            1 -> -0.38f
-            else -> 0.38f
-        }
-        count == 4 -> if (idx < 2) -0.36f else 0.36f
-        count <= 6 -> if (idx < 3) -0.38f else 0.38f
-        else -> {
-            when {
-                idx < 3 -> -0.5f
-                idx < 7 -> 0f
-                else -> 0.5f
-            }
-        }
+    private fun subOffsetZ(count: Int, idx: Int, unitUid: String = ""): Float {
+        if (count <= 1) return 0f
+        val seed = (unitUid.hashCode() * 31) + idx * 53
+        val goldenAngle = 2.3999632f
+        val angle = idx * goldenAngle + ((seed % 100) * 0.01f)
+        val radius = 0.30f + 0.14f * Math.sqrt(idx.toDouble() + 0.5).toFloat() + ((seed % 11) * 0.015f)
+        return sin(angle) * radius.coerceIn(0.25f, 1.35f)
     }
 
     private fun rebuildStaticMapVbos(map: com.example.model.SectorMap) {

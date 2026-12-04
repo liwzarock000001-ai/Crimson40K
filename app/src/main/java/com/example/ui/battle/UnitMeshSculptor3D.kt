@@ -36,7 +36,8 @@ object UnitMeshSculptor3D {
             UnitArchetype.TERMINATOR -> buildAssaultTerminator(m, useLightningClaws = variant == "CLAWS")
             UnitArchetype.CHAOS_TERMINATOR -> buildChaosTerminator(m)
             UnitArchetype.INCURSOR -> buildUltramarineIncursor(m)
-            UnitArchetype.BLADEGUARD -> buildBladeguardVeteran(m)
+            UnitArchetype.BLADEGUARD,
+            UnitArchetype.INNER_CIRCLE_COMPANION -> buildBladeguardVeteran(m)
             UnitArchetype.INTERCESSOR,
             UnitArchetype.HELLBLASTER,
             UnitArchetype.ASSAULT_MARINE,
@@ -44,8 +45,8 @@ object UnitMeshSculptor3D {
             UnitArchetype.CAPTAIN,
             UnitArchetype.CAPTAIN_TITUS,
             UnitArchetype.TITUS_BLACKSHIELD,
-            UnitArchetype.DEATHWATCH_BLACKSHIELD,
             UnitArchetype.MALUM_CAEDO -> buildPrimarisUltramarine(m, archetype)
+            UnitArchetype.DEATHWATCH_BLACKSHIELD -> buildDeathwatchBlackshield(m)
             UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> buildDeathCompanyAssaultIntercessor(m)
             UnitArchetype.LEGIONARY -> buildBlackLegionLegionary(m, useChainsword = variant == "CHAINSWORD")
             UnitArchetype.CHAOS_LORD -> buildChaosLord(m, variant)
@@ -1529,6 +1530,105 @@ object UnitMeshSculptor3D {
         m.addOrientedEllipsoid(0.145f, by + 0.430f, 0.175f, 0.034f, 0.034f, 0.032f, latSegs = 3, lonSegs = 6, r = dcBlackR, g = dcBlackG, b = dcBlackB)
         m.addOrientedBox(0.238f, by + 0.530f, 0.175f, 0.058f, 0.30f, 0.028f, rotZDeg = -34f, r = dcRedR, g = dcRedG, b = dcRedB)
         m.addOrientedBox(0.262f, by + 0.520f, 0.175f, 0.024f, 0.28f, 0.018f, rotZDeg = -34f, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+    }
+
+    private fun buildDeathwatchBlackshield(m: MeshAccumulator) {
+        val s = 1.0f
+        val dwBlackR = 0.08f; val dwBlackG = 0.09f; val dwBlackB = 0.11f
+        val dwHiR = 0.16f; val dwHiG = 0.17f; val dwHiB = 0.20f
+        val silverR = 0.78f; val silverG = 0.81f; val silverB = 0.85f
+        val goldR = 0.88f; val goldG = 0.72f; val goldB = 0.24f
+
+        // 1. 32mm Tactical Plinth Base
+        m.addCylinder(0f, 0.002f, 0f, 0.172f, 0.162f, 0.028f, 14, 0.15f, 0.15f, 0.16f)
+        m.addOrientedEllipsoid(0.04f, 0.025f, -0.04f, 0.075f, 0.022f, 0.065f, latSegs = 3, lonSegs = 6, phiEndDeg = 90f, r = 0.24f, g = 0.24f, b = 0.26f)
+        val by = 0.030f
+
+        // 2. Jet Black Mk X Power Armor Legs
+        for (side in floatArrayOf(-1f, 1f)) {
+            val isLeft = side < 0f
+            val footX = if (isLeft) 0.048f * s else -0.028f * s
+            val footZ = side * 0.090f * s
+            val yawDeg = if (isLeft) -14f else 16f
+
+            m.addOrientedBox(footX, by + 0.015f, footZ, 0.125f, 0.030f, 0.080f, rotYDeg = yawDeg, r = IRON_R, g = IRON_G, b = IRON_B)
+            m.addOrientedEllipsoid(footX + 0.018f, by + 0.027f, footZ, 0.066f, 0.040f, 0.045f, rotYDeg = yawDeg, phiEndDeg = 90f, latSegs = 4, lonSegs = 8, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+
+            val kneeX = footX * 0.55f + 0.012f
+            val kneeY = by + 0.195f
+            val kneeZ = footZ * 0.92f
+            m.addOrientedCylinder(footX, by + 0.040f, footZ, kneeX, kneeY, kneeZ, 0.058f, 0.045f, 10, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+            // Silver Kneepad Trim
+            m.addOrientedEllipsoid(kneeX + 0.034f, kneeY, kneeZ, 0.030f, 0.038f, 0.036f, rotYDeg = yawDeg, latSegs = 4, lonSegs = 8, r = silverR, g = silverG, b = silverB)
+            m.addOrientedEllipsoid(kneeX + 0.042f, kneeY, kneeZ, 0.014f, 0.018f, 0.016f, latSegs = 3, lonSegs = 6, r = goldR, g = goldG, b = goldB)
+
+            val hipY = by + 0.305f
+            val hipZ = side * 0.068f
+            m.addOrientedCylinder(kneeX, kneeY + 0.01f, kneeZ, 0f, hipY, hipZ, 0.044f, 0.050f, 10, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        }
+
+        // 3. Waist, Belt, Gold Buckle, Purity Seal / Reliquary
+        m.addOrientedEllipsoid(0f, by + 0.305f, 0f, 0.075f, 0.056f, 0.096f, latSegs = 4, lonSegs = 8, r = IRON_R, g = IRON_G, b = IRON_B)
+        m.addOrientedCylinder(0f, by + 0.310f, 0f, 0f, by + 0.400f, 0f, 0.072f, 0.084f, 10, r = IRON_R, g = IRON_G, b = IRON_B)
+        m.addCylinder(0f, by + 0.335f, 0f, 0.081f, 0.083f, 0.032f, 10, 0.16f, 0.12f, 0.11f)
+        m.addOrientedBox(0.083f, by + 0.351f, 0f, 0.024f, 0.034f, 0.042f, r = goldR, g = goldG, b = goldB)
+        // Parchment purity seal hanging on hip
+        m.addOrientedBox(0.080f, by + 0.258f, -0.042f, 0.012f, 0.088f, 0.034f, rotZDeg = -6f, r = PARCH_R, g = PARCH_G, b = PARCH_B)
+
+        // 4. Jet Black Cuirass + Silver/Gold Aquila
+        m.addOrientedEllipsoid(0.012f, by + 0.455f, 0f, 0.102f, 0.104f, 0.130f, latSegs = 6, lonSegs = 10, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        m.addArcTube(0.012f, by + 0.542f, 0f, 0.078f, 0.088f, 0.020f, startDeg = -75f, endDeg = 75f, arcSegs = 8, tubeSegs = 5, r = dwHiR, g = dwHiG, b = dwHiB)
+        m.addOrientedEllipsoid(0.114f, by + 0.472f, 0f, 0.020f, 0.022f, 0.018f, latSegs = 3, lonSegs = 6, r = silverR, g = silverG, b = silverB)
+        m.addOrientedBox(0.104f, by + 0.484f, -0.048f, 0.022f, 0.030f, 0.070f, rotXDeg = 20f, rotYDeg = 18f, r = silverR, g = silverG, b = silverB)
+        m.addOrientedBox(0.104f, by + 0.484f, 0.048f, 0.022f, 0.030f, 0.070f, rotXDeg = -20f, rotYDeg = -18f, r = silverR, g = silverG, b = silverB)
+
+        // 5. Iconic Deathwatch Shoulder Pauldrons: LEFT = Pure Silver with Inquisitorial Rosette; RIGHT = Jet Black with Silver Trim
+        // Left Pauldron (-Z): Deathwatch Silver with Inquisitorial Rosette ("I" symbol)
+        m.addOrientedEllipsoid(0f, by + 0.500f, -0.150f, 0.112f, 0.102f, 0.100f, rotXDeg = -14f, phiEndDeg = 108f, latSegs = 5, lonSegs = 12, r = silverR, g = silverG, b = silverB)
+        m.addArcTube(0f, by + 0.472f, -0.150f, 0.110f, 0.098f, 0.015f, rotXDeg = -14f, startDeg = 0f, endDeg = 360f, arcSegs = 14, tubeSegs = 5, r = goldR, g = goldG, b = goldB)
+        // Inquisition "I" Badge on Left Pauldron center
+        m.addOrientedBox(0f, by + 0.510f, -0.235f, 0.016f, 0.045f, 0.014f, r = goldR, g = goldG, b = goldB)
+        m.addOrientedBox(0f, by + 0.535f, -0.235f, 0.018f, 0.016f, 0.032f, r = goldR, g = goldG, b = goldB)
+        m.addOrientedBox(0f, by + 0.485f, -0.235f, 0.018f, 0.016f, 0.032f, r = goldR, g = goldG, b = goldB)
+
+        // Right Pauldron (+Z): Jet Black with Silver Trim
+        m.addOrientedEllipsoid(0f, by + 0.500f, 0.150f, 0.106f, 0.096f, 0.094f, rotXDeg = 14f, phiEndDeg = 108f, latSegs = 5, lonSegs = 12, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        m.addArcTube(0f, by + 0.472f, 0.150f, 0.104f, 0.092f, 0.014f, rotXDeg = 14f, startDeg = 0f, endDeg = 360f, arcSegs = 14, tubeSegs = 5, r = silverR, g = silverG, b = silverB)
+
+        // 6. Jet Black Mk X Helmet with Silver Skull & Glowing Cyan/Blue Optic Lenses (Deathwatch style)
+        val helmY = by + 0.602f
+        val helmX = 0.012f
+        m.addCylinder(helmX, helmY - 0.052f, 0f, 0.042f, 0.040f, 0.045f, 8, IRON_R, IRON_G, IRON_B)
+        m.addOrientedEllipsoid(helmX, helmY, 0f, 0.076f, 0.078f, 0.068f, latSegs = 5, lonSegs = 10, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        m.addOrientedBox(helmX - 0.005f, helmY + 0.072f, 0f, 0.096f, 0.022f, 0.024f, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        // Silver Forehead Skull
+        m.addOrientedEllipsoid(helmX + 0.070f, helmY + 0.036f, 0f, 0.014f, 0.016f, 0.014f, latSegs = 3, lonSegs = 6, r = silverR, g = silverG, b = silverB)
+        // Glowing Cyan-Blue Optic Lenses
+        m.addOrientedBox(helmX + 0.066f, helmY + 0.008f, -0.024f, 0.022f, 0.016f, 0.026f, rotXDeg = -14f, rotYDeg = 18f, r = 0.32f, g = 0.85f, b = 1.0f, a = E)
+        m.addOrientedBox(helmX + 0.066f, helmY + 0.008f, 0.024f, 0.022f, 0.016f, 0.026f, rotXDeg = 14f, rotYDeg = -18f, r = 0.32f, g = 0.85f, b = 1.0f, a = E)
+        m.addOrientedBox(helmX + 0.056f, helmY - 0.026f, 0f, 0.048f, 0.044f, 0.056f, rotZDeg = -14f, r = IRON_R, g = IRON_G, b = IRON_B)
+
+        // 7. Jet Black Mk X Reactor Backpack
+        m.addOrientedBox(-0.105f, by + 0.46f, 0f, 0.095f, 0.165f, 0.145f, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        m.addOrientedEllipsoid(-0.115f, by + 0.555f, 0f, 0.045f, 0.045f, 0.045f, latSegs = 4, lonSegs = 8, r = dwHiR, g = dwHiG, b = dwHiB)
+        for (side in floatArrayOf(-1f, 1f)) {
+            m.addOrientedCylinder(-0.112f, by + 0.51f, side * 0.048f, -0.124f, by + 0.585f, side * 0.118f, 0.026f, 0.032f, 8, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+            m.addOrientedEllipsoid(-0.126f, by + 0.595f, side * 0.126f, 0.044f, 0.044f, 0.044f, latSegs = 4, lonSegs = 8, r = dwHiR, g = dwHiG, b = dwHiB)
+            m.addOrientedCylinder(-0.126f, by + 0.595f, side * 0.126f, -0.142f, by + 0.625f, side * 0.156f, 0.024f, 0.028f, 8, r = IRON_R, g = IRON_G, b = IRON_B)
+        }
+
+        // 8. Left Arm (-Z): Bolt Pistol / Vambrace
+        m.addOrientedEllipsoid(0.035f, by + 0.405f, -0.165f, 0.035f, 0.035f, 0.035f, latSegs = 3, lonSegs = 6, r = IRON_R, g = IRON_G, b = IRON_B)
+        m.addOrientedCylinder(0f, by + 0.485f, -0.152f, 0.035f, by + 0.405f, -0.165f, 0.044f, 0.038f, 8, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        m.addOrientedCylinder(0.035f, by + 0.405f, -0.165f, 0.145f, by + 0.395f, -0.145f, 0.036f, 0.044f, 8, r = silverR, g = silverG, b = silverB)
+
+        // 9. Right Arm (+Z): Power Sword with Glowing Energy Blade
+        m.addOrientedEllipsoid(0.04f, by + 0.410f, 0.185f, 0.035f, 0.035f, 0.035f, latSegs = 3, lonSegs = 6, r = IRON_R, g = IRON_G, b = IRON_B)
+        m.addOrientedCylinder(0f, by + 0.485f, 0.152f, 0.04f, by + 0.410f, 0.185f, 0.044f, 0.038f, 8, r = dwBlackR, g = dwBlackG, b = dwBlackB)
+        m.addOrientedCylinder(0.04f, by + 0.410f, 0.185f, 0.145f, by + 0.430f, 0.175f, 0.036f, 0.044f, 8, r = silverR, g = silverG, b = silverB)
+        m.addOrientedBox(0.200f, by + 0.440f, 0.175f, 0.048f, 0.036f, 0.056f, r = goldR, g = goldG, b = goldB)
+        m.addOrientedBox(0.275f, by + 0.530f, 0.175f, 0.042f, 0.28f, 0.016f, rotZDeg = -28f, r = 0.35f, g = 0.88f, b = 1.0f, a = E)
+        m.addOrientedBox(0.285f, by + 0.51f, 0.175f, 0.034f, 0.26f, 0.012f, rotZDeg = -28f, r = 0.92f, g = 0.98f, b = 1.0f, a = E)
     }
 
     private fun buildUltramarineIncursor(m: MeshAccumulator) {

@@ -809,6 +809,70 @@ object MeshCatalog3D {
         }.build()
     }
 
+    val ammoBolter: MeshGeometry by lazy {
+        loadGlbSafe(
+            "ammo_bolter.glb",
+            "Ammo_Bolter.glb",
+            "ammo-bolter.glb"
+        ) {
+            GlbLoader3D.loadMesh(
+                stream = it,
+                targetHeight = 0.35f,
+                rotateYPlus90 = false,
+                rotationYDeg = 0f
+            )
+        } ?: MeshAccumulator().apply {
+            addCylinder(0f, -0.08f, 0f, 0.06f, 0.06f, 0.16f, 8, 0.85f, 0.75f, 0.25f)
+        }.build()
+    }
+
+    val plasmaAmmo: MeshGeometry by lazy {
+        loadGlbSafe(
+            "pasma_ammo.glb",
+            "Pasma_Ammo.glb",
+            "pasma-ammo.glb",
+            "plasma_ammo.glb"
+        ) {
+            GlbLoader3D.loadMesh(
+                stream = it,
+                targetHeight = 0.35f,
+                rotateYPlus90 = false,
+                rotationYDeg = 0f
+            )
+        } ?: MeshAccumulator().apply {
+            addCylinder(0f, -0.08f, 0f, 0.07f, 0.07f, 0.16f, 8, 0.35f, 0.88f, 1.0f)
+        }.build()
+    }
+
+    val missileAmmo: MeshGeometry by lazy {
+        loadGlbSafe(
+            "missile_ammo.glb",
+            "Missile_Ammo.glb",
+            "missile-ammo.glb"
+        ) {
+            GlbLoader3D.loadMesh(
+                stream = it,
+                targetHeight = 0.46f,
+                rotateYPlus90 = false,
+                rotationYDeg = 0f
+            )
+        } ?: MeshAccumulator().apply {
+            addCylinder(0f, 0f, 0f, 0.045f, 0.045f, 0.35f, 8, 0.42f, 0.45f, 0.48f)
+            addCylinder(0f, 0.35f, 0f, 0.045f, 0.005f, 0.11f, 8, 0.85f, 0.20f, 0.15f)
+        }.build()
+    }
+
+    val missileFlame: MeshGeometry by lazy {
+        MeshAccumulator().apply {
+            // Tapered rocket exhaust flame jet extending along -X from nozzle at (0,0,0)
+            addOrientedCylinder(0f, 0f, 0f, -0.28f, 0f, 0f, 0.045f, 0.005f, 8, true, true, 1.0f, 0.52f, 0.08f, EMISSIVE_ALPHA)
+            // Inner intense white-hot core
+            addOrientedCylinder(0f, 0f, 0f, -0.16f, 0f, 0f, 0.026f, 0.002f, 6, true, true, 1.0f, 0.95f, 0.65f, EMISSIVE_ALPHA)
+            // Outer heat bloom halo
+            addOrientedCylinder(0f, 0f, 0f, -0.38f, 0f, 0f, 0.065f, 0.010f, 8, false, false, 1.0f, 0.25f, 0.02f, 0.55f)
+        }.build()
+    }
+
     @Volatile
     private var appAssets: AssetManager? = null
 
@@ -839,6 +903,7 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.CHAOS_SPAWN to "")
                 archetypeMeshes.remove(UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR to "")
                 archetypeMeshes.remove(UnitArchetype.DEATHWATCH_BLACKSHIELD to "")
+                archetypeMeshes.remove(UnitArchetype.INNER_CIRCLE_COMPANION to "")
             }
             synchronized(archetypeLodMeshes) {
                 archetypeLodMeshes.clear()
@@ -1043,14 +1108,26 @@ object MeshCatalog3D {
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.DEATHWATCH_BLACKSHIELD) {
                     loadGlbSafe(
-                        "deathwatch_blackshields.glb",
                         "deathwatch_.blackshields.glb",
+                        "deathwatch_blackshields.glb",
                         "deathwatch_blackshield.glb",
                         "Deathwatch_Blackshield.glb"
                     ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.INNER_CIRCLE_COMPANION) {
+                    loadGlbSafe(
+                        "inner_circle_companion.glb",
+                        "Inner_Circle_Companion.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.88f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )

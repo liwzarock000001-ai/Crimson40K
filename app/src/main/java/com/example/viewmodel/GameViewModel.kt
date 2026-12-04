@@ -136,6 +136,14 @@ data class SetupUiState(
                 val t = templates[it.templateId]
                 t != null && (t.archetype == UnitArchetype.CHAOS_LORD || t.id == "chaos_lord")
             }
+            val team1InnerCircle = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || t.id == "inner_circle_companion")
+            }
+            val team2InnerCircle = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || t.id == "inner_circle_companion")
+            }
 
             return when {
                 playerFaction == enemyFaction -> "Team 1 and Team 2 must be different factions."
@@ -151,6 +159,8 @@ data class SetupUiState(
                 team2PossessedChamps > 2 -> "Team 2 can have at most 2 Possessed Champion units."
                 team1ChaosLords > 2 -> "Team 1 can have at most 2 Chaos Lord units."
                 team2ChaosLords > 2 -> "Team 2 can have at most 2 Chaos Lord units."
+                team1InnerCircle > 3 -> "Team 1 can have at most 3 Inner Circle Companion units."
+                team2InnerCircle > 3 -> "Team 2 can have at most 3 Inner Circle Companion units."
                 else -> null
             }
         }
@@ -265,7 +275,7 @@ data class BattleUiState(
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("crimson_settings", Context.MODE_PRIVATE)
     private val repository: GameRepository
-    private val sound = SoundEffects()
+    private val sound = SoundEffects(application)
 
     private val _setupState = MutableStateFlow(SetupUiState())
     val setupState: StateFlow<SetupUiState> = _setupState.asStateFlow()
@@ -824,6 +834,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
+        if (isInnerCircleTemplate(unitTpl)) {
+            val icCount = current.assignedUnits.count { u ->
+                u.ownerPlayerId == playerId && isInnerCircleTemplate(templates[u.templateId])
+            }
+            if (icCount >= 3) {
+                sound.play(SoundType.CLICK)
+                _coopState.update {
+                    it.copy(lobbyError = "Maximum 3 Inner Circle Companion units allowed per army.")
+                }
+                return
+            }
+        }
         val unitCost = unitTpl?.points ?: 0
         val currentUsed = current.assignedUnits
             .filter { it.ownerPlayerId == playerId }
@@ -941,6 +963,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (overLordPlayer != null) {
             _coopState.update {
                 it.copy(lobbyError = "${overLordPlayer.name} has more than 2 Chaos Lord units. Maximum 2 per army.")
+            }
+            return
+        }
+        val overInnerCirclePlayer = activePlayers.firstOrNull { p ->
+            coop.assignedUnits.count { it.ownerPlayerId == p.id && isInnerCircleTemplate(templates[it.templateId]) } > 3
+        }
+        if (overInnerCirclePlayer != null) {
+            _coopState.update {
+                it.copy(lobbyError = "${overInnerCirclePlayer.name} has more than 3 Inner Circle Companion units. Maximum 3 per army.")
             }
             return
         }
@@ -1775,6 +1806,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun isChaosLordTemplate(tpl: UnitTemplate?): Boolean =
         tpl != null && (tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord")
 
+    private fun isInnerCircleTemplate(tpl: UnitTemplate?): Boolean =
+        tpl != null && (tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion")
+
     fun toggleP2Enabled() {
         sound.play(SoundType.CLICK)
         _setupState.update { it.copy(p2Enabled = !it.p2Enabled) }
@@ -1827,6 +1861,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (existingLords >= 2) {
                     return@update state.copy(
                         statusMessage = "Maximum 2 Chaos Lord units allowed per team!",
+                        statusIsError = true
+                    )
+                }
+            }
+            if (isInnerCircleTemplate(tpl)) {
+                val existingIc = teamRosters.count { isInnerCircleTemplate(state.templates[it.templateId]) }
+                if (existingIc >= 3) {
+                    return@update state.copy(
+                        statusMessage = "Maximum 3 Inner Circle Companion units allowed per team!",
                         statusIsError = true
                     )
                 }
@@ -1896,6 +1939,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val teammateChaosSpawnCount = teammateRoster.count { isChaosSpawnTemplate(state.templates[it.templateId]) }
             val teammatePossessedChampCount = teammateRoster.count { isPossessedChampionTemplate(state.templates[it.templateId]) }
             val teammateChaosLordCount = teammateRoster.count { isChaosLordTemplate(state.templates[it.templateId]) }
+            val teammateInnerCircleCount = teammateRoster.count { isInnerCircleTemplate(state.templates[it.templateId]) }
             val availableBudget = (state.pointLimit - teammatePoints).coerceAtLeast(0)
 
             val pool = state.templates.values.filter { it.faction == faction }
@@ -1905,6 +1949,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var chaosSpawnCount = teammateChaosSpawnCount
             var possessedChampCount = teammatePossessedChampCount
             var chaosLordCount = teammateChaosLordCount
+            var innerCircleCount = teammateInnerCircleCount
             val rng = Random(System.nanoTime())
             var guard = 0
             while (guard < 30) {
@@ -1914,7 +1959,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!pickedHero || !isHeroTemplate(tpl)) &&
                         (!isChaosSpawnTemplate(tpl) || chaosSpawnCount < 2) &&
                         (!isPossessedChampionTemplate(tpl) || possessedChampCount < 2) &&
-                        (!isChaosLordTemplate(tpl) || chaosLordCount < 2)
+                        (!isChaosLordTemplate(tpl) || chaosLordCount < 2) &&
+                        (!isInnerCircleTemplate(tpl) || innerCircleCount < 3)
                 }
                 if (affordable.isEmpty()) break
                 val pick = affordable[rng.nextInt(affordable.size)]
@@ -1922,6 +1968,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (isChaosSpawnTemplate(pick)) chaosSpawnCount++
                 if (isPossessedChampionTemplate(pick)) possessedChampCount++
                 if (isChaosLordTemplate(pick)) chaosLordCount++
+                if (isInnerCircleTemplate(pick)) innerCircleCount++
                 chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id, pick.activeWeaponOptionKey()))
                 spent += pick.points
                 if (chosen.size >= 4) break
@@ -1931,7 +1978,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     (!teammateHasHero || !isHeroTemplate(it)) &&
                         (!isChaosSpawnTemplate(it) || chaosSpawnCount < 2) &&
                         (!isPossessedChampionTemplate(it) || possessedChampCount < 2) &&
-                        (!isChaosLordTemplate(it) || chaosLordCount < 2)
+                        (!isChaosLordTemplate(it) || chaosLordCount < 2) &&
+                        (!isInnerCircleTemplate(it) || innerCircleCount < 3)
                 }.minByOrNull { it.points } ?: pool.minBy { it.points }
                 if (cheapest.points <= availableBudget) {
                     chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id, cheapest.activeWeaponOptionKey()))
@@ -3215,7 +3263,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun performSeedSporeMine(unitUid: String, dest: GridPos) {
         val state = _battleState.value
         val biovore = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
-        sound.play(SoundType.PLASMA)
+        sound.play(SoundType.SURGE)
 
         val startPos = biovore.pos
         val vfx = ProjectileVfx(
@@ -3704,19 +3752,47 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             spawnFloatingText(attacker.pos, "⛧ VETERANS: REROLL WOUND 1s (1T)", 0xFFFFB703L)
         }
 
-        sound.play(
-            when {
-                isMelee -> SoundType.MELEE
-                mode == WeaponMode.SKILL || attacker.template.archetype == UnitArchetype.HELLBLASTER -> SoundType.PLASMA
-                else -> SoundType.BOLTER
-            }
+        val activeWeaponName = when (mode) {
+            WeaponMode.MAIN -> attacker.template.mainWeaponName
+            WeaponMode.PISTOL -> attacker.template.pistolWeaponName
+            WeaponMode.AUX_RANGED -> attacker.template.auxRangedProfile?.name.orEmpty()
+            WeaponMode.AUX_RANGED_2 -> attacker.template.auxRangedProfile2?.name.orEmpty()
+            WeaponMode.SKILL -> attacker.template.skillName
+            else -> ""
+        }
+
+        val isPlasma = !isMelee && (mode == WeaponMode.SKILL ||
+            attacker.template.archetype == UnitArchetype.HELLBLASTER ||
+            attacker.template.mainWeaponName.contains("plasma", ignoreCase = true) ||
+            activeWeaponName.contains("plasma", ignoreCase = true))
+
+        val isMissile = !isMelee && !isPlasma && (
+            activeWeaponName.contains("missile", ignoreCase = true) ||
+            activeWeaponName.contains("rocket", ignoreCase = true) ||
+            activeWeaponName.contains("fragstorm", ignoreCase = true) ||
+            activeWeaponName.contains("krak", ignoreCase = true) ||
+            activeWeaponName.contains("cyclone", ignoreCase = true) ||
+            activeWeaponName.contains("hunter-killer", ignoreCase = true) ||
+            activeWeaponName.contains("havoc launcher", ignoreCase = true) ||
+            activeWeaponName.contains("torpedo", ignoreCase = true)
         )
 
+        if (isPlasma) {
+            sound.play(SoundType.PLASMA)
+            spawnFloatingText(attacker.pos, "⚡ CHARGING PLASMA...", 0xFF32C5FFL)
+            _battleState.update { it.copy(targetPreview = null, isAnimating = true) }
+            delay(SoundEffects.PLASMA_SFX_DURATION_MS)
+            if (!_battleState.value.active || _battleState.value.summary != null) return
+        } else {
+            sound.play(if (isMelee) SoundType.MELEE else SoundType.BOLTER)
+        }
+
         val projColor = when {
-            attacker.faction == Faction.MARINES && (mode == WeaponMode.SKILL || attacker.template.archetype == UnitArchetype.HELLBLASTER) -> 0xFF32C5FFL
+            attacker.faction == Faction.MARINES && isPlasma -> 0xFF32C5FFL
+            isMissile -> 0xFFFFB703L
             attacker.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> 0xFFE04854L
             attacker.faction == Faction.MARINES -> 0xFFFFD166L
-            attacker.faction == Faction.BLACK_LEGION && mode == WeaponMode.SKILL -> 0xFFFF9E2CL
+            attacker.faction == Faction.BLACK_LEGION && isPlasma -> 0xFFFF9E2CL
             attacker.faction == Faction.BLACK_LEGION -> 0xFFE6A832L
             else -> 0xFFC77DFFL
         }
@@ -3730,6 +3806,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             darkPactChoice = darkPactChoice
         )
 
+        val fireTime = System.currentTimeMillis()
         val baseProj = if (outcome.updatedTargets.isNotEmpty()) {
             ProjectileVfx(
                 id = nextIdCounter++,
@@ -3738,11 +3815,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 toX = target.worldX,
                 toY = target.worldY,
                 colorArgb = projColor,
-                isBeam = mode == WeaponMode.SKILL || attacker.template.archetype == UnitArchetype.HELLBLASTER,
+                isBeam = false,
                 isMelee = isMelee,
-                startTimeMs = System.currentTimeMillis()
+                isBolterAmmo = !isMelee && !isPlasma && !isMissile,
+                isPlasmaAmmo = isPlasma,
+                isMissileAmmo = isMissile,
+                startTimeMs = fireTime
             )
         } else null
+
+        var projSpawnedDuringSteps = false
+        if (isPlasma && baseProj != null) {
+            projSpawnedDuringSteps = true
+            _battleState.update { cur ->
+                cur.copy(
+                    projectiles = (cur.projectiles + baseProj).filter { fireTime - it.startTimeMs < 1800 }
+                )
+            }
+            syncCoopHostIfNeeded(_battleState.value)
+        }
 
         val stagedSteps = if (state.stepByStepDiceRoll) {
             buildStagedDiceReveals(
@@ -3754,8 +3845,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 isCounterAttack = false
             )
         } else emptyList()
-
-        var projSpawnedDuringSteps = false
         if (stagedSteps.isNotEmpty()) {
             val stepWaitMs = overheadStepDurationMs.coerceAtLeast(0L)
             stagedSteps.forEachIndexed { idx, staged ->
