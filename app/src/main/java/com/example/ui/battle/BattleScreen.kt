@@ -118,6 +118,7 @@ import com.example.ui.theme.EmeraldSurface
 import com.example.ui.theme.GrimdarkBevelPanel
 import com.example.ui.theme.ImperialGold
 import com.example.ui.theme.InputDark
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MarineBright
 import com.example.ui.theme.MarineText
 import com.example.ui.theme.PanelIronBottom
@@ -2004,7 +2005,7 @@ private fun StatPill(label: String, value: String, valueColor: Color) {
     val shape = remember { CutCornerShape(3.dp) }
     val isSave = label == "SV"
     val actualColor = if (isSave) Color.White else valueColor
-    val actualFont = if (isSave) com.example.ui.theme.SaveTypewriterFontFamily else null
+    val actualFont = if (isSave) JetBrainsMonoFontFamily else null
     Row(
         modifier = Modifier
             .clip(shape)

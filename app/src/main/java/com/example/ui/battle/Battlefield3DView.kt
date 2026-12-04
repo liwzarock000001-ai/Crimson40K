@@ -65,6 +65,7 @@ import com.example.model.UnitArchetype
 import com.example.ui.theme.ColorTokens
 import com.example.ui.theme.EmeraldBuff
 import com.example.ui.theme.ImperialGold
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MarineBright
 import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.WarmAmber
@@ -656,7 +657,7 @@ fun Battlefield3DView(
                     ) {
                         Text(
                             text = "${ods.step.phaseName} • ${ods.step.stepLabel}".uppercase(),
-                            fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                            fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                             color = if (isSaveOrFnp) Color.White else cardBorder,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -665,7 +666,7 @@ fun Battlefield3DView(
                         )
                         Text(
                             text = "[${ods.stepIndex}/${ods.totalSteps}]",
-                            fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                            fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                             color = Color.White.copy(alpha = 0.8f),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
@@ -690,7 +691,7 @@ fun Battlefield3DView(
                             ) {
                                 Text(
                                     text = die.toString(),
-                                    fontFamily = com.example.ui.theme.SaveTypewriterFontFamily,
+                                    fontFamily = JetBrainsMonoFontFamily,
                                     color = if (isSaveOrFnp) Color.White else dieFg,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
@@ -701,7 +702,7 @@ fun Battlefield3DView(
 
                     Text(
                         text = "✓${ods.step.passed} PASS  ✗${ods.step.failed} FAIL",
-                        fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                        fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                         color = Color.White,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold

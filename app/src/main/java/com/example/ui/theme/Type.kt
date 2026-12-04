@@ -26,11 +26,7 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
-val SaveTypewriterFontFamily = FontFamily(
-    Font(R.font.share_tech_mono, FontWeight.Normal),
-    Font(R.font.share_tech_mono, FontWeight.Medium),
-    Font(R.font.share_tech_mono, FontWeight.Bold)
-)
+
 
 val CrimsonTypography = Typography(
     displaySmall = TextStyle(

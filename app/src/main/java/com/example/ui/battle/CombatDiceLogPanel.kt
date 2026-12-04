@@ -58,6 +58,7 @@ import com.example.R
 import com.example.model.CombatLogEntry
 import com.example.model.DiceStepDetail
 import com.example.model.Faction
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CardSlate
 import com.example.ui.theme.ColorTokens
@@ -336,7 +337,7 @@ private fun DiceStepDetailBlock(
             ) {
                 Text(
                     text = step.phaseName,
-                    fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                    fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 9.sp,
                     color = phaseColor,
@@ -346,7 +347,7 @@ private fun DiceStepDetailBlock(
                 )
                 Text(
                     text = step.stepLabel,
-                    fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                    fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
                     color = if (isSaveOrFnp) Color.White else TextPrimary,
