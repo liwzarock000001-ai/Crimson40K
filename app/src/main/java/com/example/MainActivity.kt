@@ -11,8 +11,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,6 +22,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.OnlineCoopRepository
+import com.example.data.ReconnectPromptInfo
 import com.example.model.AppScreen
 import com.example.model.CoopSlotMode
 import com.example.model.CoopState
@@ -28,6 +31,7 @@ import com.example.ui.menu.CoopGoogleAuthScreen
 import com.example.ui.menu.CoopLobbyScreen
 import com.example.ui.menu.LoadGameScreen
 import com.example.ui.menu.MainMenuScreen
+import com.example.ui.menu.ReconnectConfirmDialog
 import com.example.ui.menu.SettingsScreen
 import com.example.ui.menu.authStateFlow
 import com.example.ui.menu.resolveSignedInCommanderName
@@ -61,6 +65,32 @@ class MainActivity : ComponentActivity() {
                 val savedConfig by vm.savedConfig.collectAsStateWithLifecycle()
                 val savedSkirmishBattle by vm.savedSkirmishBattle.collectAsStateWithLifecycle()
 
+                val context = LocalContext.current
+                val menuScope = rememberCoroutineScope()
+                val topAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+                val topUser by remember(topAuth) {
+                    topAuth?.authStateFlow() ?: flowOf(null)
+                }.collectAsStateWithLifecycle(initialValue = topAuth?.currentUser)
+                val menuOnlineRepo = remember(context) { OnlineCoopRepository(context.applicationContext) }
+                var pendingAutoReconnectRoomCode by remember { mutableStateOf<String?>(null) }
+                var declinedRoomCodes by remember { mutableStateOf<Set<String>>(emptySet()) }
+                var menuReconnectPrompt by remember { mutableStateOf<ReconnectPromptInfo?>(null) }
+
+                LaunchedEffect(currentScreen, topUser?.uid, coopState.inRoom, declinedRoomCodes) {
+                    val uid = topUser?.uid
+                    if (currentScreen == AppScreen.MAIN_MENU &&
+                        uid != null &&
+                        !coopState.inRoom &&
+                        pendingAutoReconnectRoomCode == null
+                    ) {
+                        val saved = menuOnlineRepo.loadLocalSession(uid)
+                        val candidate = menuOnlineRepo.findReconnectCandidate(uid, saved)
+                        menuReconnectPrompt = candidate?.takeIf { it.roomCode !in declinedRoomCodes }
+                    } else if (currentScreen != AppScreen.MAIN_MENU) {
+                        menuReconnectPrompt = null
+                    }
+                }
+
                 // Apply screen brightness from Settings to window attributes safely
                 LaunchedEffect(settingsState.screenBrightness) {
                     runCatching {
@@ -78,7 +108,11 @@ class MainActivity : ComponentActivity() {
                         coopState = coopState,
                         battleState = battleState,
                         setupState = setupState,
-                        vm = vm
+                        vm = vm,
+                        pendingAutoReconnectRoomCode = pendingAutoReconnectRoomCode,
+                        onConsumePendingAutoReconnect = { pendingAutoReconnectRoomCode = null },
+                        declinedRoomCodes = declinedRoomCodes,
+                        onDeclineRoomCode = { code -> declinedRoomCodes = declinedRoomCodes + code }
                     )
                 } else {
                     Crossfade(targetState = currentScreen, label = "main_navigation") { screen ->
@@ -151,6 +185,34 @@ class MainActivity : ComponentActivity() {
                             AppScreen.COOP_LOBBY, AppScreen.COOP_BATTLE -> Unit
                         }
                     }
+
+                    val activeMenuPrompt = menuReconnectPrompt
+                    if (currentScreen == AppScreen.MAIN_MENU && activeMenuPrompt != null) {
+                        ReconnectConfirmDialog(
+                            prompt = activeMenuPrompt,
+                            isBusy = false,
+                            onConfirmReconnect = {
+                                pendingAutoReconnectRoomCode = activeMenuPrompt.roomCode
+                                menuReconnectPrompt = null
+                                vm.setScreen(AppScreen.COOP_LOBBY)
+                            },
+                            onDeclineReconnect = {
+                                val declined = activeMenuPrompt
+                                declinedRoomCodes = declinedRoomCodes + declined.roomCode
+                                menuReconnectPrompt = null
+                                topUser?.uid?.let { uid ->
+                                    menuOnlineRepo.clearLocalSession(uid, onlyIfRoomCode = declined.roomCode)
+                                }
+                                menuScope.launch {
+                                    if (declined.isHost) {
+                                        menuOnlineRepo.deleteOnlineRoom(declined.roomCode, isHostOwned = true)
+                                    } else {
+                                        menuOnlineRepo.leaveOnlineRoom(declined.roomCode)
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -163,7 +225,11 @@ private fun CoopFlowHost(
     coopState: CoopState,
     battleState: BattleUiState,
     setupState: SetupUiState,
-    vm: GameViewModel
+    vm: GameViewModel,
+    pendingAutoReconnectRoomCode: String? = null,
+    onConsumePendingAutoReconnect: () -> Unit = {},
+    declinedRoomCodes: Set<String> = emptySet(),
+    onDeclineRoomCode: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val authScope = rememberCoroutineScope()
@@ -219,6 +285,21 @@ private fun CoopFlowHost(
             val onlineError by onlineVm.errorMessage.collectAsStateWithLifecycle()
             val onlineCreateError by onlineVm.createError.collectAsStateWithLifecycle()
             val onlineJoinError by onlineVm.joinError.collectAsStateWithLifecycle()
+            val reconnectPrompt by onlineVm.reconnectPrompt.collectAsStateWithLifecycle()
+            val inRoomReconnectPrompt by onlineVm.inRoomReconnectPrompt.collectAsStateWithLifecycle()
+            val isConnectionLost by onlineVm.isConnectionLost.collectAsStateWithLifecycle()
+
+            LaunchedEffect(declinedRoomCodes) {
+                declinedRoomCodes.forEach { onlineVm.markDeclinedReconnectRoom(it) }
+            }
+
+            LaunchedEffect(pendingAutoReconnectRoomCode, user.uid) {
+                val targetCode = pendingAutoReconnectRoomCode ?: return@LaunchedEffect
+                onConsumePendingAutoReconnect()
+                onlineVm.confirmReconnect(targetRoomCode = targetCode) { roomCode, assignedSlot, isHost ->
+                    vm.enterOnlineRoom(roomCode, assignedSlot, isHost)
+                }
+            }
 
             LaunchedEffect(user.uid, onlineDisplayName) {
                 if (coopState.hostCommanderName == "Commander 1") {
@@ -282,11 +363,25 @@ private fun CoopFlowHost(
                     localSlotId = mySlot,
                     isHost = isHost
                 )
-                if (!isHost) {
-                    val bMap = room.battleMap
-                    if (bMap != null && (room.status == "ACTIVE" || room.status == "FINISHED")) {
-                        val incomingRev = (bMap["syncRevision"] as? Number)?.toLong() ?: 0L
-                        val curBattle = vm.battleState.value
+                val bMap = room.battleMap
+                if (bMap != null && (room.status == "ACTIVE" || room.status == "FINISHED")) {
+                    val incomingRev = (bMap["syncRevision"] as? Number)?.toLong() ?: 0L
+                    val curBattle = vm.battleState.value
+                    if (isHost) {
+                        if (!curBattle.active || !curBattle.isCoopMode) {
+                            val synced = onlineVm.applyRemoteBattleSnapshot(
+                                battleMap = bMap,
+                                current = curBattle,
+                                fallbackTemplates = room.customTemplates ?: setupState.templates
+                            )
+                            if (synced != null) {
+                                vm.restoreOnlineBattleState(synced, room.status, isHost = true)
+                                if (incomingRev > 0L) {
+                                    remoteSyncTracker.lastAppliedRevision = maxOf(remoteSyncTracker.lastAppliedRevision, incomingRev)
+                                }
+                            }
+                        }
+                    } else {
                         val isDuplicateHeartbeat = room.status == "ACTIVE" &&
                             incomingRev > 0L &&
                             incomingRev <= remoteSyncTracker.lastAppliedRevision &&
@@ -300,16 +395,16 @@ private fun CoopFlowHost(
                                 fallbackTemplates = room.customTemplates
                             )
                             if (synced != null) {
-                                vm.applyOnlineBattleState(synced, room.status)
+                                vm.restoreOnlineBattleState(synced, room.status, isHost = false)
                                 if (incomingRev > 0L) {
                                     remoteSyncTracker.lastAppliedRevision = maxOf(remoteSyncTracker.lastAppliedRevision, incomingRev)
                                 }
                             }
                         }
                     }
-                    if (room.status == "FINISHED" && !vm.coopState.value.inRoom) {
-                        onlineVm.stopRoomListeners()
-                    }
+                }
+                if (!isHost && room.status == "FINISHED" && !vm.coopState.value.inRoom) {
+                    onlineVm.stopRoomListeners()
                 }
             }
 
@@ -348,6 +443,8 @@ private fun CoopFlowHost(
                     BattleScreen(
                         state = battleState,
                         networkAlertMessage = onlineError,
+                        showReconnectAction = isConnectionLost || (!onlineError.isNullOrBlank() && coopState.inRoom),
+                        onRequestReconnect = { onlineVm.requestInRoomReconnectConfirm() },
                         onDismissNetworkAlert = { onlineVm.clearError() },
                         onWorldTap = vm::onWorldTapped,
                         onToggleMoveMode = vm::toggleMoveMode,
@@ -377,6 +474,7 @@ private fun CoopFlowHost(
                         onSaveBattle = vm::saveSkirmishBattleToDatabase,
                         onJoinSquad = vm::joinSquad,
                         onExitToSetup = {
+                            coopState.roomCode.takeIf { it.isNotBlank() }?.let(onDeclineRoomCode)
                             val inactiveBattle = battleState.copy(
                                 active = false,
                                 summary = null,
@@ -409,12 +507,14 @@ private fun CoopFlowHost(
                             vm.dismissCoopLobbyError()
                         },
                         onBackToMenu = {
+                            coopState.roomCode.takeIf { it.isNotBlank() }?.let(onDeclineRoomCode)
                             onlineVm.clearError()
                             onlineVm.leaveActiveRoom()
                             vm.leaveCoopRoom()
                             vm.setScreen(AppScreen.MAIN_MENU)
                         },
                         onSignOut = {
+                            coopState.roomCode.takeIf { it.isNotBlank() }?.let(onDeclineRoomCode)
                             if (credentialManager != null) {
                                 signOutGoogleAccount(
                                     credentialManager = credentialManager,
@@ -439,6 +539,7 @@ private fun CoopFlowHost(
                             }
                         },
                         onLeaveRoom = {
+                            coopState.roomCode.takeIf { it.isNotBlank() }?.let(onDeclineRoomCode)
                             onlineVm.clearError()
                             onlineVm.leaveActiveRoom()
                             vm.leaveCoopRoom()
@@ -525,6 +626,49 @@ private fun CoopFlowHost(
                         onStartCoopMatch = vm::startCoopMatch
                     )
                 }
+            }
+
+            val activeReconnectPrompt = inRoomReconnectPrompt
+                ?: reconnectPrompt.takeIf { !coopState.inRoom && pendingAutoReconnectRoomCode == null }
+            if (activeReconnectPrompt != null) {
+                ReconnectConfirmDialog(
+                    prompt = activeReconnectPrompt,
+                    isBusy = isOnlineBusy,
+                    onConfirmReconnect = {
+                        remoteSyncTracker.lastAppliedRevision = 0L
+                        onlineVm.confirmReconnect(targetRoomCode = activeReconnectPrompt.roomCode) { roomCode, slot, isHost ->
+                            vm.enterOnlineRoom(roomCode, slot, isHost)
+                            if (isHost && vm.battleState.value.active && vm.battleState.value.isCoopMode) {
+                                vm.republishActiveCoopBattleState()
+                            }
+                        }
+                    },
+                    onDeclineReconnect = {
+                        onDeclineRoomCode(activeReconnectPrompt.roomCode)
+                        if (inRoomReconnectPrompt != null) {
+                            val inactiveBattle = if (currentScreen == AppScreen.COOP_BATTLE) {
+                                battleState.copy(
+                                    active = false,
+                                    summary = null,
+                                    isAiThinking = false,
+                                    isAnimating = false
+                                )
+                            } else null
+                            onlineVm.dismissInRoomReconnectPrompt(
+                                leaveRoomInstead = true,
+                                finalInactiveBattle = inactiveBattle,
+                                templates = activeCoopTemplates
+                            )
+                            if (currentScreen == AppScreen.COOP_BATTLE) {
+                                vm.returnToSetup()
+                            } else {
+                                vm.leaveCoopRoom()
+                            }
+                        } else {
+                            onlineVm.declineReconnect(leaveRemoteRoom = true)
+                        }
+                    }
+                )
             }
         }
     }

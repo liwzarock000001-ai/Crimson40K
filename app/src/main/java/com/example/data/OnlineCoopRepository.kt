@@ -21,6 +21,7 @@ import com.example.model.Facing
 import com.example.model.Faction
 import com.example.model.GridPos
 import com.example.model.MovePreview
+import com.example.model.OverheadDiceStep
 import com.example.model.PowerSwordProfile
 import com.example.model.SectorMap
 import com.example.model.TargetPreview
@@ -149,6 +150,137 @@ data class OnlineClientAction(
     val left: Boolean? = null
 )
 
+data class ReconnectPromptInfo(
+    val roomCode: String = "",
+    val hostName: String = "",
+    val status: String = "LOBBY",
+    val assignedSlotId: String = "p1",
+    val isHost: Boolean = false,
+    val aliveMembersCount: Int = 1,
+    val totalMembersCount: Int = 1,
+    val round: Int = 0
+)
+
+data class SavedOnlineSession(
+    val roomCode: String,
+    val userId: String,
+    val slotId: String,
+    val isHost: Boolean,
+    val hostName: String = "",
+    val status: String = "LOBBY",
+    val savedAtMs: Long = System.currentTimeMillis()
+) {
+    fun toJsonString(): String = org.json.JSONObject().apply {
+        put("roomCode", roomCode)
+        put("userId", userId)
+        put("slotId", slotId)
+        put("isHost", isHost)
+        put("hostName", hostName)
+        put("status", status)
+        put("savedAtMs", savedAtMs)
+    }.toString()
+
+    companion object {
+        const val MAX_AGE_MS = 12L * 60L * 60L * 1000L
+
+        fun fromJsonString(raw: String?, nowMs: Long = System.currentTimeMillis()): SavedOnlineSession? {
+            if (raw.isNullOrBlank()) return null
+            return runCatching {
+                val obj = org.json.JSONObject(raw)
+                val code = obj.optString("roomCode").trim()
+                val uid = obj.optString("userId").trim()
+                val slot = obj.optString("slotId").trim().ifBlank { "p1" }
+                val savedAt = obj.optLong("savedAtMs", 0L)
+                if (code.isBlank() || uid.isBlank()) return@runCatching null
+                if (savedAt > 0L && (nowMs - savedAt) > MAX_AGE_MS) return@runCatching null
+                SavedOnlineSession(
+                    roomCode = code,
+                    userId = uid,
+                    slotId = slot,
+                    isHost = obj.optBoolean("isHost", slot == "p1"),
+                    hostName = obj.optString("hostName"),
+                    status = obj.optString("status").ifBlank { "LOBBY" },
+                    savedAtMs = savedAt
+                )
+            }.getOrNull()
+        }
+    }
+}
+
+object OnlineReconnectStore {
+    private const val PREFS_NAME = "online_reconnect_session"
+    private const val KEY_PREFIX = "session_"
+
+    fun save(context: Context?, session: SavedOnlineSession) {
+        val ctx = context?.applicationContext ?: return
+        if (session.userId.isBlank() || session.roomCode.isBlank()) return
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PREFIX + session.userId, session.toJsonString())
+            .apply()
+    }
+
+    fun load(context: Context?, userId: String, nowMs: Long = System.currentTimeMillis()): SavedOnlineSession? {
+        val ctx = context?.applicationContext ?: return null
+        if (userId.isBlank()) return null
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PREFIX + userId, null) ?: return null
+        val parsed = SavedOnlineSession.fromJsonString(raw, nowMs)
+        if (parsed == null) {
+            prefs.edit().remove(KEY_PREFIX + userId).apply()
+        }
+        return parsed
+    }
+
+    fun clear(context: Context?, userId: String, onlyIfRoomCode: String? = null) {
+        val ctx = context?.applicationContext ?: return
+        if (userId.isBlank()) return
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (onlyIfRoomCode != null) {
+            val current = load(ctx, userId)
+            if (current != null && current.roomCode != onlyIfRoomCode) return
+        }
+        prefs.edit().remove(KEY_PREFIX + userId).apply()
+    }
+}
+
+fun buildReconnectPromptFromSnapshot(
+    userId: String,
+    snap: OnlineRoomSnapshot,
+    fallbackSlotId: String? = null,
+    nowSeconds: Long = System.currentTimeMillis() / 1000L
+): ReconnectPromptInfo? {
+    if (userId.isBlank() || snap.roomCode.isBlank()) return null
+    if (snap.status == "FINISHED") return null
+    val slotOwner = snap.playerUids.entries.firstOrNull { it.value == userId }?.key
+    val isMember = snap.hostUid == userId || userId in snap.memberUids || slotOwner != null
+    if (!isMember) return null
+    val isHost = snap.hostUid == userId
+    val resolvedSlot = slotOwner ?: if (isHost) "p1" else (fallbackSlotId?.takeIf { it.isNotBlank() } ?: "p2")
+    val summary = OnlineRoomSummary(
+        roomCode = snap.roomCode,
+        hostUid = snap.hostUid,
+        hostName = snap.hostName,
+        status = snap.status,
+        memberCount = snap.memberUids.size,
+        openForJoin = snap.openForJoin,
+        updatedAtMs = 0L,
+        memberUids = snap.memberUids,
+        heartbeatsSeconds = snap.heartbeatsSeconds
+    )
+    val round = (snap.battleMap?.get("round") as? Number)?.toInt() ?: 0
+    return ReconnectPromptInfo(
+        roomCode = snap.roomCode,
+        hostName = snap.hostName.ifBlank { "Host" },
+        status = snap.status,
+        assignedSlotId = resolvedSlot,
+        isHost = isHost,
+        aliveMembersCount = summary.aliveMembersCount(nowSeconds),
+        totalMembersCount = snap.memberUids.size.coerceAtLeast(1),
+        round = round
+    )
+}
+
 data class OnlineRoomSnapshot(
     val roomCode: String = "",
     val hostUid: String = "",
@@ -269,7 +401,8 @@ object RtdbBattleCodec {
         "titusXenosBaneActive" to u.titusXenosBaneActive,
         "titusBlackshieldAuraActive" to u.titusBlackshieldAuraActive,
         "titusBlackshieldMeleeStacks" to u.titusBlackshieldMeleeStacks,
-        "titusBlackshieldStacksThisTurn" to u.titusBlackshieldStacksThisTurn
+        "titusBlackshieldStacksThisTurn" to u.titusBlackshieldStacksThisTurn,
+        "deathwatchXenosBuffActive" to u.deathwatchXenosBuffActive
     )
 
     fun weaponProfileToMap(p: WeaponProfile?): Map<String, Any> {
@@ -605,7 +738,8 @@ object RtdbBattleCodec {
             titusXenosBaneActive = (row["titusXenosBaneActive"] as? Boolean) ?: false,
             titusBlackshieldAuraActive = (row["titusBlackshieldAuraActive"] as? Boolean) ?: false,
             titusBlackshieldMeleeStacks = ((row["titusBlackshieldMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 5),
-            titusBlackshieldStacksThisTurn = ((row["titusBlackshieldStacksThisTurn"] as? Number)?.toInt() ?: 0).coerceIn(0, 2)
+            titusBlackshieldStacksThisTurn = ((row["titusBlackshieldStacksThisTurn"] as? Number)?.toInt() ?: 0).coerceIn(0, 2),
+            deathwatchXenosBuffActive = (row["deathwatchXenosBuffActive"] as? Boolean) ?: false
         )
     }
 
@@ -806,7 +940,39 @@ object RtdbBattleCodec {
             if (includeTemplates && templates.isNotEmpty()) {
                 put("templates", templatesToMapList(templates))
             }
+            val overheadDiceStepMap = state.overheadDiceStep?.let { ods ->
+                mapOf(
+                    "id" to ods.id,
+                    "worldX" to safeDouble(ods.worldX),
+                    "worldY" to safeDouble(ods.worldY),
+                    "unitName" to ods.unitName,
+                    "isDefenderRoll" to ods.isDefenderRoll,
+                    "stepIndex" to ods.stepIndex,
+                    "totalSteps" to ods.totalSteps,
+                    "isCounterAttack" to ods.isCounterAttack,
+                    "durationMs" to ods.durationMs,
+                    "step" to mapOf(
+                        "phaseName" to ods.step.phaseName,
+                        "stepLabel" to ods.step.stepLabel,
+                        "targetNeeded" to ods.step.targetNeeded,
+                        "rolled" to ods.step.rolled,
+                        "passed" to ods.step.passed,
+                        "failed" to ods.step.failed,
+                        "diceValues" to ods.step.diceValues.take(30),
+                        "note" to ods.step.note,
+                        "rerolls" to ods.step.rerolls.take(30).map { rr ->
+                            mapOf(
+                                "dieIndex" to rr.dieIndex,
+                                "originalValue" to rr.originalValue,
+                                "newValue" to rr.newValue,
+                                "passed" to rr.passed
+                            )
+                        }
+                    )
+                )
+            }
             put("combatLogs", combatLogsToMapList(state.combatLogs.take(15)))
+            overheadDiceStepMap?.let { put("overheadDiceStep", it) }
             movePreviewMap?.let { put("movePreview", it) }
             chargePreviewMap?.let { put("chargePreview", it) }
             targetPreviewMap?.let { put("targetPreview", it) }
@@ -975,6 +1141,43 @@ object RtdbBattleCodec {
                 )
             }
 
+            val parsedOverheadDiceStep = (battleMap["overheadDiceStep"] as? Map<*, *>)?.let { om ->
+                val sm = om["step"] as? Map<*, *>
+                if (sm == null) null else {
+                    val dice = asListSafe(sm["diceValues"]).mapNotNull { (it as? Number)?.toInt() }
+                    val rerolls = asListSafe(sm["rerolls"]).mapNotNull { it as? Map<*, *> }.map { rr ->
+                        DiceRerollDetail(
+                            dieIndex = (rr["dieIndex"] as? Number)?.toInt() ?: 0,
+                            originalValue = (rr["originalValue"] as? Number)?.toInt() ?: 1,
+                            newValue = (rr["newValue"] as? Number)?.toInt() ?: 1,
+                            passed = (rr["passed"] as? Boolean) ?: false
+                        )
+                    }
+                    OverheadDiceStep(
+                        id = (om["id"] as? Number)?.toLong() ?: 0L,
+                        worldX = (om["worldX"] as? Number)?.toFloat() ?: 0f,
+                        worldY = (om["worldY"] as? Number)?.toFloat() ?: 0f,
+                        unitName = (om["unitName"] as? String) ?: "",
+                        isDefenderRoll = (om["isDefenderRoll"] as? Boolean) ?: false,
+                        step = DiceStepDetail(
+                            phaseName = (sm["phaseName"] as? String) ?: "ROLL",
+                            stepLabel = (sm["stepLabel"] as? String) ?: "",
+                            targetNeeded = (sm["targetNeeded"] as? Number)?.toInt() ?: 1,
+                            rolled = (sm["rolled"] as? Number)?.toInt() ?: 0,
+                            passed = (sm["passed"] as? Number)?.toInt() ?: 0,
+                            failed = (sm["failed"] as? Number)?.toInt() ?: 0,
+                            diceValues = dice,
+                            note = (sm["note"] as? String) ?: "",
+                            rerolls = rerolls
+                        ),
+                        stepIndex = (om["stepIndex"] as? Number)?.toInt() ?: 1,
+                        totalSteps = (om["totalSteps"] as? Number)?.toInt() ?: 1,
+                        isCounterAttack = (om["isCounterAttack"] as? Boolean) ?: false,
+                        durationMs = (om["durationMs"] as? Number)?.toLong() ?: 3000L
+                    )
+                }
+            }
+
             current.copy(
                 active = (battleMap["active"] as? Boolean) ?: true,
                 round = (battleMap["round"] as? Number)?.toInt() ?: 1,
@@ -1005,6 +1208,7 @@ object RtdbBattleCodec {
                 coopTurnOrder = turnOrder,
                 summary = parsedSummary,
                 combatLogs = parsedLogs,
+                overheadDiceStep = parsedOverheadDiceStep,
                 focusGridPos = when {
                     isDeploy && (!current.isDeploymentPhase || current.deploymentTeamIndex != deployTeam) -> deployFocus
                     current.autoFocusCamera && selPos != null -> selPos
@@ -1295,6 +1499,108 @@ class OnlineCoopRepository private constructor(
         connRef.addValueEventListener(listener)
     }
 
+    fun saveLocalSession(session: SavedOnlineSession) {
+        OnlineReconnectStore.save(appContext, session)
+    }
+
+    fun loadLocalSession(userId: String): SavedOnlineSession? =
+        OnlineReconnectStore.load(appContext, userId)
+
+    fun clearLocalSession(userId: String, onlyIfRoomCode: String? = null) {
+        OnlineReconnectStore.clear(appContext, userId, onlyIfRoomCode)
+    }
+
+    fun observeConnectionStatus(): Flow<Boolean> = callbackFlow {
+        var ref: DatabaseReference? = null
+        var listener: ValueEventListener? = null
+        val initJob = launch {
+            val db = try {
+                ensureDatabase()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                trySend(false)
+                return@launch
+            }
+            val connRef = db.getReference(".info/connected")
+            ref = connRef
+            val vListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    trySend(snapshot.getValue(Boolean::class.java) ?: false)
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    trySend(false)
+                }
+            }
+            listener = vListener
+            connRef.addValueEventListener(vListener)
+        }
+        awaitClose {
+            initJob.cancel()
+            listener?.let { l -> ref?.removeEventListener(l) }
+        }
+    }
+
+    suspend fun findReconnectCandidate(
+        userId: String,
+        savedSession: SavedOnlineSession? = loadLocalSession(userId)
+    ): ReconnectPromptInfo? {
+        if (userId.isBlank()) return null
+        return try {
+            val db = ensureDatabase()
+            val candidateCodes = linkedSetOf<String>()
+            savedSession?.takeIf { it.userId == userId && it.roomCode.isNotBlank() }?.let {
+                candidateCodes.add(it.roomCode)
+            }
+            val userSnap = runCatching { userRoomsRoot(db).child(userId).get().await() }.getOrNull()
+            if (userSnap != null) {
+                for (child in userSnap.children) {
+                    child.key?.takeIf { it.isNotBlank() }?.let { candidateCodes.add(it) }
+                }
+            }
+            val nowSec = System.currentTimeMillis() / 1000L
+            val candidates = mutableListOf<Pair<Long, ReconnectPromptInfo>>()
+            for (code in candidateCodes) {
+                val roomSnap = runCatching { roomRef(db, code).get().await() }.getOrNull() ?: continue
+                if (!roomSnap.exists()) {
+                    runCatching { userRoomRef(db, userId, code).removeValue() }
+                    clearLocalSession(userId, onlyIfRoomCode = code)
+                    continue
+                }
+                val parsed = parseRoomSnapshot(roomSnap) ?: continue
+                val fallbackSlot = savedSession?.takeIf { it.roomCode == code }?.slotId
+                val prompt = buildReconnectPromptFromSnapshot(
+                    userId = userId,
+                    snap = parsed,
+                    fallbackSlotId = fallbackSlot,
+                    nowSeconds = nowSec
+                )
+                if (prompt == null) {
+                    if (parsed.status == "FINISHED" ||
+                        (parsed.hostUid != userId && userId !in parsed.memberUids && parsed.playerUids.values.none { it == userId })
+                    ) {
+                        clearLocalSession(userId, onlyIfRoomCode = code)
+                    }
+                    continue
+                }
+                val updatedMs = RtdbBattleCodec.parseEpochMillis(roomSnap.child("updatedAt").value)
+                candidates.add(updatedMs to prompt)
+            }
+            // Prefer ACTIVE battles first, then saved room code, then most recently updated
+            candidates.sortedWith(
+                compareByDescending<Pair<Long, ReconnectPromptInfo>> { it.second.status == "ACTIVE" }
+                    .thenByDescending { savedSession != null && it.second.roomCode == savedSession.roomCode }
+                    .thenByDescending { it.first }
+            ).firstOrNull()?.second
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "findReconnectCandidate skipped: ${e.message}")
+            null
+        }
+    }
+
     private fun registerOnDisconnectHandlers(
         db: FirebaseDatabase,
         roomCode: String,
@@ -1305,37 +1611,37 @@ class OnlineCoopRepository private constructor(
     ) {
         val rRef = roomRef(db, roomCode)
         val uRef = userRoomRef(db, uid, roomCode)
-        if (isHost) {
-            rRef.onDisconnect().removeValue()
-            uRef.onDisconnect().removeValue()
-        } else {
-            rRef.child("members").child(uid).onDisconnect().removeValue()
-            rRef.child("memberUids").child(uid).onDisconnect().removeValue()
-            rRef.child("heartbeats").child(uid).onDisconnect().removeValue()
-            uRef.onDisconnect().removeValue()
-            if (slotId.isNotBlank() && slotId != "p1") {
-                rRef.child("players").child(slotId).child("connectedClient").onDisconnect().setValue(false)
-                if (isLobby) {
-                    rRef.child("players").child(slotId).child("uid").onDisconnect().setValue("")
-                } else {
-                    rRef.child("players").child(slotId).child("uid").onDisconnect().cancel()
-                }
-            }
-            // Refresh live online marker when socket reconnects
-            rRef.child("members").child(uid).updateChildren(
-                mapOf(
-                    "uid" to uid,
-                    "playerId" to slotId,
-                    "isHost" to false,
-                    "online" to true,
-                    "lastSeen" to ServerValue.TIMESTAMP
-                )
+        // Cancel any destructive whole-room / userRooms removals so players can always reconnect after unexpected drops.
+        rRef.onDisconnect().cancel()
+        uRef.onDisconnect().cancel()
+        rRef.child("members").child(uid).onDisconnect().cancel()
+        rRef.child("memberUids").child(uid).onDisconnect().cancel()
+        if (slotId.isNotBlank()) {
+            rRef.child("players").child(slotId).child("uid").onDisconnect().cancel()
+        }
+
+        // On unexpected socket disconnect, mark player offline & clear heartbeat while keeping slot/room intact for Reconnect.
+        rRef.child("members").child(uid).child("online").onDisconnect().setValue(false)
+        rRef.child("heartbeats").child(uid).onDisconnect().removeValue()
+        if (slotId.isNotBlank()) {
+            rRef.child("players").child(slotId).child("connectedClient").onDisconnect().setValue(false)
+        }
+
+        // Refresh live online markers immediately when socket connects / reconnects.
+        rRef.child("members").child(uid).updateChildren(
+            mapOf(
+                "uid" to uid,
+                "playerId" to slotId.ifBlank { if (isHost) "p1" else "p2" },
+                "isHost" to isHost,
+                "online" to true,
+                "lastSeen" to ServerValue.TIMESTAMP
             )
-            rRef.child("memberUids").child(uid).setValue(true)
-            rRef.child("heartbeats").child(uid).setValue(ServerValue.TIMESTAMP)
-            if (slotId.isNotBlank() && slotId != "p1") {
-                rRef.child("players").child(slotId).child("connectedClient").setValue(true)
-            }
+        )
+        rRef.child("memberUids").child(uid).setValue(true)
+        rRef.child("heartbeats").child(uid).setValue(ServerValue.TIMESTAMP)
+        uRef.setValue(true)
+        if (slotId.isNotBlank()) {
+            rRef.child("players").child(slotId).child("connectedClient").setValue(true)
         }
     }
 
@@ -1351,7 +1657,6 @@ class OnlineCoopRepository private constructor(
         val code = activeDisconnectCode
         val uid = activeDisconnectUid
         val slot = activeDisconnectSlot
-        val isHost = activeDisconnectHost
         activeDisconnectCode = null
         activeDisconnectUid = null
         activeDisconnectSlot = null
@@ -1360,18 +1665,15 @@ class OnlineCoopRepository private constructor(
         if (cancelRemote && db != null && !code.isNullOrBlank() && !uid.isNullOrBlank()) {
             val rRef = roomRef(db, code)
             val uRef = userRoomRef(db, uid, code)
-            if (isHost) {
-                runCatching { rRef.onDisconnect().cancel() }
-                runCatching { uRef.onDisconnect().cancel() }
-            } else {
-                runCatching { rRef.child("members").child(uid).onDisconnect().cancel() }
-                runCatching { rRef.child("memberUids").child(uid).onDisconnect().cancel() }
-                runCatching { rRef.child("heartbeats").child(uid).onDisconnect().cancel() }
-                runCatching { uRef.onDisconnect().cancel() }
-                if (!slot.isNullOrBlank() && slot != "p1") {
-                    runCatching { rRef.child("players").child(slot).child("connectedClient").onDisconnect().cancel() }
-                    runCatching { rRef.child("players").child(slot).child("uid").onDisconnect().cancel() }
-                }
+            runCatching { rRef.onDisconnect().cancel() }
+            runCatching { uRef.onDisconnect().cancel() }
+            runCatching { rRef.child("members").child(uid).onDisconnect().cancel() }
+            runCatching { rRef.child("members").child(uid).child("online").onDisconnect().cancel() }
+            runCatching { rRef.child("memberUids").child(uid).onDisconnect().cancel() }
+            runCatching { rRef.child("heartbeats").child(uid).onDisconnect().cancel() }
+            if (!slot.isNullOrBlank()) {
+                runCatching { rRef.child("players").child(slot).child("connectedClient").onDisconnect().cancel() }
+                runCatching { rRef.child("players").child(slot).child("uid").onDisconnect().cancel() }
             }
         }
     }
@@ -1702,6 +2004,7 @@ class OnlineCoopRepository private constructor(
                 }
                 val summary = parseRoomSummary(roomSnap) ?: continue
                 if (summary.hostUid == uid &&
+                    summary.status != "ACTIVE" &&
                     (summary.status == "FINISHED" || summary.otherAliveMembersCount(uid, nowSec) == 0)
                 ) {
                     deleteOnlineRoomInternal(db, summary.roomCode, isHostOwned = true, uid = uid)
@@ -1736,9 +2039,9 @@ class OnlineCoopRepository private constructor(
             val parsed = parseRoomSnapshot(roomSnap)
                 ?: throw IllegalStateException("Room #$cleanCode data is empty.")
 
-            // Rejoin case if already a member or owner of an assigned slot
+            // Rejoin case if host, already a member, or owner of an assigned slot
             val existingSlot = parsed.playerUids.entries.firstOrNull { it.value == uid }?.key
-            if (uid in parsed.memberUids || existingSlot != null) {
+            if (parsed.hostUid == uid || uid in parsed.memberUids || existingSlot != null) {
                 if (parsed.status == "FINISHED") {
                     throw IllegalStateException("Room #$cleanCode has already finished.")
                 }
@@ -1759,8 +2062,9 @@ class OnlineCoopRepository private constructor(
                     )
                     put("/$ROOT_ROOMS/$cleanCode/heartbeats/$uid", ServerValue.TIMESTAMP)
                     put("/$ROOT_ROOMS/$cleanCode/updatedAt", ServerValue.TIMESTAMP)
-                    if (!isHost && resolvedSlot != "p1") {
-                        put("/$ROOT_ROOMS/$cleanCode/players/$resolvedSlot/connectedClient", true)
+                    put("/$ROOT_ROOMS/$cleanCode/players/$resolvedSlot/connectedClient", true)
+                    if (existingSlot == null) {
+                        put("/$ROOT_ROOMS/$cleanCode/players/$resolvedSlot/uid", uid)
                     }
                     put("/$ROOT_USER_ROOMS/$uid/$cleanCode", true)
                 }

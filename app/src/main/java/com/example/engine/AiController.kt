@@ -86,12 +86,13 @@ object AiController {
                     UnitArchetype.POSSESSED_CHAMPION -> false // Auto passive on Dark Pact
                     UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> false // Always-active passive
                     UnitArchetype.TITUS_BLACKSHIELD -> false // Auto passive & Xenos Slayer
+                    UnitArchetype.DEATHWATCH_BLACKSHIELD -> false // Auto passive on attacking Xenos
                     else -> distToNearest > 2
                 }
                 if (selfSkill != null && shouldTriggerSelf) {
                     return AiDecision.SelfSkill(unit.uid)
                 }
-                if (!isEngaged && (unit.template.archetype == UnitArchetype.TERMINATOR || unit.template.archetype == UnitArchetype.CHAOS_TERMINATOR) && distToNearest > 4) {
+                if (!isEngaged && (unit.template.archetype == UnitArchetype.TERMINATOR || unit.template.archetype == UnitArchetype.CHAOS_TERMINATOR) && unit.moveCmLeft > 0f && distToNearest > 4) {
                     val tTiles = TacticalRules.computeTeleportTiles(unit, map, units)
                     if (tTiles.isNotEmpty()) {
                         val bestTile = tTiles.minByOrNull { tPos ->
@@ -115,8 +116,8 @@ object AiController {
                 }
             }
 
-            // 2. Check best attack from current position
-            val bestAttack = findBestAttackFrom(unit, unit.x, unit.y, enemies, units, map)
+            // 2. Check best attack from current world position (matches TacticalRules.resolveAttack)
+            val bestAttack = findBestAttackFromWorld(unit, unit.worldX, unit.worldY, enemies, units, map)
             if (bestAttack != null) {
                 return AiDecision.Attack(unit.uid, bestAttack.first.uid, bestAttack.second, bestAttack.third)
             }
@@ -237,8 +238,18 @@ object AiController {
         enemies: List<BattleUnit>,
         allUnits: List<BattleUnit>,
         map: Array<Array<TerrainType>>
+    ): Triple<BattleUnit, WeaponMode, DarkPactChoice>? =
+        findBestAttackFromWorld(unit, atkX.toFloat(), atkY.toFloat(), enemies, allUnits, map)
+
+    private fun findBestAttackFromWorld(
+        unit: BattleUnit,
+        atkX: Float,
+        atkY: Float,
+        enemies: List<BattleUnit>,
+        allUnits: List<BattleUnit>,
+        map: Array<Array<TerrainType>>
     ): Triple<BattleUnit, WeaponMode, DarkPactChoice>? {
-        val engagedAtPos = TacticalRules.isEngagedInMeleeAt(unit, atkX.toFloat(), atkY.toFloat(), allUnits)
+        val engagedAtPos = TacticalRules.isEngagedInMeleeAt(unit, atkX, atkY, allUnits)
         if (!unit.canShoot && !unit.canFight && !engagedAtPos) return null
         var best: Triple<BattleUnit, WeaponMode, DarkPactChoice>? = null
         var bestScore = Float.NEGATIVE_INFINITY
@@ -271,13 +282,13 @@ object AiController {
             for (eIdx in enemies.indices) {
                 val enemy = enemies[eIdx]
                 // Fast distance early-exit before LOS/cover math
-                if (maxOf(abs(atkX - enemy.x), abs(atkY - enemy.y)) > range + 1) continue
-                val basePreview = TacticalRules.canTargetFrom(unit, atkX, atkY, enemy, mode, map, allUnits) ?: continue
+                if (maxOf(abs(atkX - enemy.worldX), abs(atkY - enemy.worldY)) > range + 1.5f) continue
+                val basePreview = TacticalRules.canTargetFromWorld(unit, atkX, atkY, enemy, mode, map, allUnits) ?: continue
                 if (!basePreview.inRange || !basePreview.hasLos) continue
 
                 val pactChoice = chooseAiDarkPact(unit, enemy, mode, basePreview.isMelee, allUnits)
                 val preview = if (pactChoice != DarkPactChoice.NONE) {
-                    TacticalRules.canTargetFrom(unit, atkX, atkY, enemy, mode, map, allUnits, pactChoice) ?: basePreview
+                    TacticalRules.canTargetFromWorld(unit, atkX, atkY, enemy, mode, map, allUnits, pactChoice) ?: basePreview
                 } else basePreview
 
                 var score = preview.expectedTotalDamage.toFloat()

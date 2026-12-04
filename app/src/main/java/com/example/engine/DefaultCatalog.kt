@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 23
+    const val CATALOG_EDITION = 24
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
@@ -305,7 +305,7 @@ object DefaultCatalog {
             skillDesc = "Auto Passive (No Cooldown): Each Xenos model slain permanently grants +1 Attack (A) to all melee weapons (Max 5 stacks total, max +2 stacks gained per turn).",
             skillCooldown = 0,
             passiveName = "Blackshield Vigil • 12cm Aura • FNP 5+ (4+ vs Xenos)",
-            passiveDesc = "Main Passive: Fighting against Xenos permanently grants +1 S & AP-1 and projects a 12cm friendly aura (+1 S & AP-1). Secondary Passive: Feel No Pain 5+ (4+ against attacks from Xenos). Leader (Max 1 Hero): Joins Intercessors, Assault Intercessors, Hellblasters, or Bladeguard Veterans.",
+            passiveDesc = "Main Passive: Fighting against Xenos permanently grants +1 S & AP-1 and projects a 12cm friendly aura (+1 S & AP-1). Secondary Passive: Feel No Pain 5+ (4+ against attacks from Xenos). Leader (Max 1 Hero): Joins Intercessors, Assault Intercessors, Hellblasters, Bladeguard Veterans, or Deathwatch Blackshield.",
             mainWeaponName = "Chainsword",
             mainWeaponAssault = false,
             mainCleave = 2,
@@ -325,7 +325,7 @@ object DefaultCatalog {
             pistolRange = 3,
             pistolCooldown = 1,
             pistolIsPistol = true,
-            leadableIds = listOf("intercessors", "assault_intercessors", "hellblasters", "bladeguard_veterans")
+            leadableIds = listOf("intercessors", "assault_intercessors", "hellblasters", "bladeguard_veterans", "deathwatch_blackshield")
         ),
         UnitTemplate(
             id = "malum_caedo",
@@ -600,6 +600,51 @@ object DefaultCatalog {
             passiveDesc = "32mm Base • Chainsword (4A WS3+ S5 AP-1 D1) & Close-quarters Bolt Pistol (12\" 1A BS3+ S5 AP-1 D1) • An Honourable Death in Combat: [SUSTAINED HITS 1] under Starting Strength, [SUSTAINED HITS 2] Below Half-strength • Auto Passive: Feel No Pain 6+.",
             mainWeaponName = "Chainsword",
             mainWeaponAssault = false,
+            pistolWeaponName = "Bolt Pistol",
+            pistolAttacks = 1,
+            pistolDamage = 1,
+            pistolStrength = 5,
+            pistolArmorPen = 1,
+            pistolRange = 3, // 12"
+            pistolCooldown = 1,
+            pistolIsPistol = true
+        ),
+        UnitTemplate(
+            id = "deathwatch_blackshield",
+            name = "Deathwatch Blackshield",
+            faction = Faction.MARINES,
+            archetype = UnitArchetype.DEATHWATCH_BLACKSHIELD,
+            role = "Alliance Imperium • Deathwatch Blackshield",
+            points = 110,
+            squadSize = 5,
+            woundsPerModel = 2,
+            toughness = 5,
+            save = 3,
+            invulnSave = 6,
+            armorPen = 2,
+            moveCm = 15, // 6"
+            strength = 5,
+            damage = 1,
+            attacksPerModel = 4,
+            range = 1, // Melee
+            ballisticSkill = 3,
+            weaponSkill = 3,
+            leadership = 6,
+            objectiveControl = 1,
+            baseDiameterMm = 32,
+            skillName = "Xenos Purge (Auto)",
+            skillDesc = "Auto Passive (No Cooldown): When attacking Xenos, rolls a 2D6 Leadership test (Ld 6+). If passed, gains +1 Attack and +1 Damage to ALL weapons for the rest of the turn against Xenos.",
+            skillCooldown = 0,
+            passiveName = "Xenos Purge • 6++ Invulnerable",
+            passiveDesc = "32mm Base, T5, Sv 3+, 6++ Invuln. Power Sword (Melee A4 WS3+ S5 AP-2 D1) & Bolt Pistol (12\" A1 BS3+ S5 AP-1 D1). Auto Skill: On attacking Xenos, passes 2D6 Ld test (6+) to gain +1 Attack & +1 Damage to all weapons for the turn vs Xenos. Leader: Can be led by Titus with Blackshield.",
+            mainWeaponName = "Power Sword",
+            mainWeaponAssault = false,
+            meleeWeaponName = "Power Sword",
+            meleeAttacks = 4,
+            meleeWeaponSkill = 3,
+            meleeStrength = 5,
+            meleeArmorPen = 2,
+            meleeDamage = 1,
             pistolWeaponName = "Bolt Pistol",
             pistolAttacks = 1,
             pistolDamage = 1,

@@ -296,11 +296,12 @@ private fun DiceStepDetailBlock(
 ) {
     var rollTrigger by remember { mutableIntStateOf(0) }
     val blockShape = remember { CutCornerShape(4.dp) }
+    val isSaveOrFnp = step.phaseName == "SAVE" || step.phaseName == "FNP"
     val phaseColor = when (step.phaseName) {
         "HIT" -> TacticalCyan
         "WOUND" -> WarmAmber
-        "SAVE" -> ImperialGold
-        "FNP" -> EmeraldBuff
+        "SAVE" -> Color.White
+        "FNP" -> Color.White
         "DARK PACT", "CHARGE" -> CrimsonSoft
         else -> EmeraldBuff
     }
@@ -335,6 +336,7 @@ private fun DiceStepDetailBlock(
             ) {
                 Text(
                     text = step.phaseName,
+                    fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 9.sp,
                     color = phaseColor,
@@ -344,9 +346,10 @@ private fun DiceStepDetailBlock(
                 )
                 Text(
                     text = step.stepLabel,
+                    fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
-                    color = TextPrimary,
+                    color = if (isSaveOrFnp) Color.White else TextPrimary,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

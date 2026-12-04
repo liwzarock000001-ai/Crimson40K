@@ -245,7 +245,58 @@ fun SettingsScreen(
                     }
                 }
 
-                // 3. Screen Lighting & Brightness
+                // 3. Tactical Dice Display (3s Step-by-Step)
+                GrimdarkBevelPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    cut = 8.dp,
+                    borderColor = TacticalCyan.copy(alpha = 0.7f),
+                    topColor = CardSlate,
+                    bottomColor = VoidObsidian,
+                    accentBarColor = TacticalCyan
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "TACTICAL DICE DISPLAY",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    "Overhead Step-by-Step Rolls (3s)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Show Hit & Wound dice over the attacker and Save dice over the defender for 3 seconds each.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                            }
+                            Switch(
+                                checked = state.stepByStepDiceRoll,
+                                onCheckedChange = { onUpdateSettings(state.copy(stepByStepDiceRoll = it)) },
+                                colors = SwitchDefaults.colors(checkedThumbColor = TacticalCyan)
+                            )
+                        }
+                    }
+                }
+
+                // 4. Screen Lighting & Brightness
                 GrimdarkBevelPanel(
                     modifier = Modifier.fillMaxWidth(),
                     cut = 8.dp,

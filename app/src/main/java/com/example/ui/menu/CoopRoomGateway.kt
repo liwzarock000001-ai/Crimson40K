@@ -832,9 +832,11 @@ private fun JoinOnlineRoomPanel(
                                         contentColor = EmeraldBuff
                                     ),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(30.dp)
+                                    modifier = Modifier
+                                        .height(30.dp)
+                                        .testTag("rejoin_room_${room.roomCode}")
                                 ) {
-                                    Text("OPEN", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Text("RECONNECT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                                 IconButton(
                                     onClick = { onDeleteRoom(room) },

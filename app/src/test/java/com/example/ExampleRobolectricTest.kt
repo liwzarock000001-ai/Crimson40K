@@ -387,4 +387,145 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertTrue(restored[0].hasUsedExtraMelee)
     assertEquals(com.example.model.PowerSwordProfile.SWEEP, restored[0].powerSwordProfile)
   }
+
+  @Test
+  fun `online reconnect store saves loads clears and GameViewModel restores Host and Client battles`() {
+    val context = ApplicationProvider.getApplicationContext<Context>() as android.app.Application
+    val session = com.example.data.SavedOnlineSession(
+      roomCode = "912345",
+      userId = "user_alpha",
+      slotId = "p2",
+      isHost = false,
+      hostName = "Commander Rex",
+      status = "ACTIVE"
+    )
+    com.example.data.OnlineReconnectStore.save(context, session)
+    val loaded = com.example.data.OnlineReconnectStore.load(context, "user_alpha")
+    org.junit.Assert.assertNotNull(loaded)
+    assertEquals("912345", loaded!!.roomCode)
+    assertEquals("p2", loaded.slotId)
+    org.junit.Assert.assertFalse(loaded.isHost)
+
+    // Mismatched roomCode clear should NOT remove the saved session
+    com.example.data.OnlineReconnectStore.clear(context, "user_alpha", onlyIfRoomCode = "000000")
+    org.junit.Assert.assertNotNull(com.example.data.OnlineReconnectStore.load(context, "user_alpha"))
+
+    // Matching roomCode clear removes it
+    com.example.data.OnlineReconnectStore.clear(context, "user_alpha", onlyIfRoomCode = "912345")
+    org.junit.Assert.assertNull(com.example.data.OnlineReconnectStore.load(context, "user_alpha"))
+
+    // 12-hour expiry check
+    val nowMs = 1_700_000_000_000L
+    val agedSession = session.copy(savedAtMs = nowMs)
+    val rawJson = agedSession.toJsonString()
+    org.junit.Assert.assertNotNull(com.example.data.SavedOnlineSession.fromJsonString(rawJson, nowMs + 60_000L))
+    org.junit.Assert.assertNull(
+      com.example.data.SavedOnlineSession.fromJsonString(
+        rawJson,
+        nowMs + com.example.data.SavedOnlineSession.MAX_AGE_MS + 1000L
+      )
+    )
+
+    val templates = com.example.engine.DefaultCatalog.defaultTemplates.associateBy { it.id }
+    val marineTpl = templates.getValue("intercessors")
+    val xenosTpl = templates.getValue("warriors")
+    val map = com.example.model.SectorMap(77L, com.example.engine.MapGenerator.generateSectorMap(77L))
+    val p1 = com.example.model.CoopPlayer("p1", "Host", com.example.model.Faction.MARINES, com.example.model.CoopSlotMode.HOST, connectedClient = true)
+    val p2 = com.example.model.CoopPlayer("p2", "Guest", com.example.model.Faction.MARINES, com.example.model.CoopSlotMode.LAN_CLIENT, connectedClient = true)
+    val p3 = com.example.model.CoopPlayer("p3", "Enemy", com.example.model.Faction.XENOS, com.example.model.CoopSlotMode.AI_BOT)
+
+    val u1 = com.example.model.BattleUnit("COOP_p1_250", marineTpl, com.example.model.Faction.MARINES, 2, 4, com.example.model.Facing.EAST, 8, 10, 12f, ownerPlayerId = "p1", ownerPlayerName = "Host")
+    val u2 = com.example.model.BattleUnit("COOP_p2_251", marineTpl, com.example.model.Faction.MARINES, 3, 5, com.example.model.Facing.EAST, 10, 10, 15f, ownerPlayerId = "p2", ownerPlayerName = "Guest")
+    val u3 = com.example.model.BattleUnit("COOP_p3_252", xenosTpl, com.example.model.Faction.XENOS, 12, 5, com.example.model.Facing.WEST, 18, 18, 15f, ownerPlayerId = "p3", ownerPlayerName = "Enemy")
+
+    val syncedBattle = com.example.viewmodel.BattleUiState(
+      active = true,
+      round = 3,
+      activeFaction = com.example.model.Faction.MARINES,
+      playerFaction = com.example.model.Faction.MARINES,
+      enemyFaction = com.example.model.Faction.XENOS,
+      map = map,
+      units = listOf(u1, u2, u3),
+      selectedUnitUid = u1.uid,
+      isCoopMode = true,
+      coopTurnOrder = listOf(p1, p2, p3),
+      coopTurnIndex = 0,
+      activeCoopPlayerId = "p1",
+      activeCoopPlayerName = "Host",
+      syncRevision = 42L
+    )
+
+    // 1. Host reconnect restoration
+    val hostVm = com.example.viewmodel.GameViewModel(context)
+    var publishedRevision = 0L
+    hostVm.onlineHostStatePublisher = { st, _ -> publishedRevision = st.syncRevision }
+    hostVm.enterOnlineRoom("912345", "p1", isHost = true)
+    hostVm.restoreOnlineBattleState(syncedBattle, roomStatus = "ACTIVE", isHost = true)
+
+    assertEquals(com.example.model.AppScreen.COOP_BATTLE, hostVm.currentScreen.value)
+    assertEquals("p1", hostVm.battleState.value.localControlledPlayerId)
+    assertEquals(3, hostVm.battleState.value.round)
+    assertEquals(3, hostVm.battleState.value.units.size)
+    org.junit.Assert.assertTrue("Host syncRevision must bump past restored 42L (got $publishedRevision)", publishedRevision >= 43L)
+
+    // 2. Client reconnect restoration
+    val clientVm = com.example.viewmodel.GameViewModel(context)
+    clientVm.enterOnlineRoom("912345", "p2", isHost = false)
+    clientVm.restoreOnlineBattleState(syncedBattle, roomStatus = "ACTIVE", isHost = false)
+
+    assertEquals(com.example.model.AppScreen.COOP_BATTLE, clientVm.currentScreen.value)
+    assertEquals("p2", clientVm.battleState.value.localControlledPlayerId)
+    assertEquals(3, clientVm.battleState.value.round)
+    assertEquals(3, clientVm.battleState.value.units.size)
+  }
+
+  @Test
+  fun `endPlayerTurn clears targetPreview prevents duplicate strikes and skips eliminated coop player`() {
+    val context = ApplicationProvider.getApplicationContext<Context>() as android.app.Application
+    val templates = com.example.engine.DefaultCatalog.defaultTemplates.associateBy { it.id }
+    val marineTpl = templates.getValue("intercessors")
+    val xenosTpl = templates.getValue("warriors")
+    val map = com.example.model.SectorMap(88L, com.example.engine.MapGenerator.generateSectorMap(88L))
+
+    val p1 = com.example.model.CoopPlayer("p1", "Host", com.example.model.Faction.MARINES, com.example.model.CoopSlotMode.HOST, connectedClient = true)
+    val p2 = com.example.model.CoopPlayer("p2", "Fallen Ally", com.example.model.Faction.MARINES, com.example.model.CoopSlotMode.LAN_CLIENT, connectedClient = true)
+    val p3 = com.example.model.CoopPlayer("p3", "Rival", com.example.model.Faction.XENOS, com.example.model.CoopSlotMode.LAN_CLIENT, connectedClient = true)
+
+    val u1 = com.example.model.BattleUnit("u_p1", marineTpl, com.example.model.Faction.MARINES, 2, 5, com.example.model.Facing.EAST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f, ownerPlayerId = "p1", ownerPlayerName = "Host")
+    // u2 belongs to p2 but is already eliminated (totalWounds = 0), so ending p1's turn should skip p2 and go straight to p3
+    val u2Dead = u1.copy(uid = "u_p2", totalWounds = 0, ownerPlayerId = "p2", ownerPlayerName = "Fallen Ally")
+    val u3 = com.example.model.BattleUnit("u_p3", xenosTpl, com.example.model.Faction.XENOS, 12, 5, com.example.model.Facing.WEST, xenosTpl.maxTotalWounds, xenosTpl.maxTotalWounds, 15f, ownerPlayerId = "p3", ownerPlayerName = "Rival")
+
+    val vm = com.example.viewmodel.GameViewModel(context)
+    val initialBattle = com.example.viewmodel.BattleUiState(
+      active = true,
+      round = 1,
+      activeFaction = com.example.model.Faction.MARINES,
+      playerFaction = com.example.model.Faction.MARINES,
+      enemyFaction = com.example.model.Faction.XENOS,
+      map = map,
+      units = listOf(u1, u2Dead, u3),
+      selectedUnitUid = u1.uid,
+      isCoopMode = true,
+      coopTurnOrder = listOf(p1, p2, p3),
+      coopTurnIndex = 0,
+      activeCoopPlayerId = "p1",
+      activeCoopPlayerName = "Host",
+      localControlledPlayerId = "p1",
+      syncRevision = 10L
+    )
+
+    vm.enterOnlineRoom("881122", "p1", isHost = true)
+    vm.restoreOnlineBattleState(initialBattle, roomStatus = "ACTIVE", isHost = true)
+
+    // Out-of-range strike attempt should clear targetPreview without triggering a dice-roll animation
+    vm.onWorldTapped(u3.worldX, u3.worldY)
+    vm.confirmStrike()
+    org.junit.Assert.assertNull(vm.battleState.value.targetPreview)
+    org.junit.Assert.assertFalse(vm.battleState.value.isAnimating)
+
+    // Ending p1's turn must skip eliminated p2 and advance directly to p3
+    vm.endPlayerTurn()
+    assertEquals("p3", vm.battleState.value.activeCoopPlayerId)
+  }
 }

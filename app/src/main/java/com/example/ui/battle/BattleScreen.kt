@@ -140,6 +140,8 @@ import kotlin.math.roundToInt
 fun BattleScreen(
     state: BattleUiState,
     networkAlertMessage: String? = null,
+    showReconnectAction: Boolean = false,
+    onRequestReconnect: () -> Unit = {},
     onDismissNetworkAlert: () -> Unit = {},
     onWorldTap: (Float, Float) -> Unit,
     onToggleMoveMode: () -> Unit,
@@ -376,12 +378,14 @@ fun BattleScreen(
                         }
                     }
 
+                    val bannerAlert = networkAlertMessage?.takeIf { it.isNotBlank() }
+                        ?: if (showReconnectAction) "Connection interrupted — tap RECONNECT" else null
                     AnimatedVisibility(
-                        visible = !networkAlertMessage.isNullOrBlank(),
+                        visible = bannerAlert != null,
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {
-                        networkAlertMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                        bannerAlert?.let { err ->
                             GrimdarkBevelPanel(
                                 cut = 6.dp,
                                 borderColor = CrimsonSoft,
@@ -391,7 +395,7 @@ fun BattleScreen(
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .widthIn(max = 300.dp)
+                                        .widthIn(max = 360.dp)
                                         .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -410,6 +414,26 @@ fun BattleScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    if (showReconnectAction) {
+                                        OutlinedButton(
+                                            onClick = onRequestReconnect,
+                                            shape = grimdarkBevelShape(4.dp),
+                                            border = BorderStroke(1.dp, EmeraldBorder),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = EmeraldSurface,
+                                                contentColor = EmeraldBuff
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.testTag("battle_reconnect_button")
+                                        ) {
+                                            Text(
+                                                text = "RECONNECT",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                     IconButton(
                                         onClick = onDismissNetworkAlert,
                                         modifier = Modifier
@@ -607,18 +631,20 @@ fun BattleScreen(
                         onToggleCollapse = onToggleUnitCard,
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .widthIn(min = 240.dp, max = 355.dp)
+                            .widthIn(min = 160.dp, max = 320.dp)
                     )
                 } ?: Spacer(Modifier.width(1.dp))
 
                 Spacer(Modifier.width(10.dp))
 
                 ActionDock(
+                    modifier = Modifier.weight(1.4f, fill = false),
                     selected = selectedUnit,
                     canCommandSelected = selectedUnit != null && state.canCommandUnit(selectedUnit),
                     allUnits = state.units,
                     activeFaction = state.activeFaction,
-                    isPlayerTurn = state.isPlayerTurn && !state.isAnimating,
+                    isPlayerTurn = state.isPlayerTurn,
+                    isAnimating = state.isAnimating,
                     isCoopMode = state.isCoopMode,
                     weaponMode = state.weaponMode,
                     moveModeActive = state.moveModeActive,
@@ -1453,6 +1479,11 @@ private fun UnitStatusCard(
                             if (slayerStacks > 0) EmeraldBuff else TextPrimary
                         )
                     }
+                    if (TacticalRules.effectiveDeathwatchXenosBuff(unit, allUnits)) {
+                        StatPill("XENOS PURGE", "+1A +1D ALL", WarmAmber)
+                    } else if (TacticalRules.hasEffectivePassive(unit, "deathwatch_blackshield", allUnits)) {
+                        StatPill("XENOS PURGE", "LD 6+ AUTO", TacticalCyan)
+                    }
                     if (unit.template.archetype == UnitArchetype.CHAOS_SPAWN) {
                         StatPill(
                             "MUTATION",
@@ -1971,17 +2002,20 @@ private fun ProgressStatBar(
 @Composable
 private fun StatPill(label: String, value: String, valueColor: Color) {
     val shape = remember { CutCornerShape(3.dp) }
+    val isSave = label == "SV"
+    val actualColor = if (isSave) Color.White else valueColor
+    val actualFont = if (isSave) com.example.ui.theme.SaveTypewriterFontFamily else null
     Row(
         modifier = Modifier
             .clip(shape)
             .background(InputDark)
-            .border(1.dp, DividerIron, shape)
+            .border(1.dp, if (isSave) Color.White.copy(alpha = 0.4f) else DividerIron, shape)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, softWrap = false)
-        Text(value, style = MaterialTheme.typography.labelSmall, color = valueColor, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(value, style = MaterialTheme.typography.labelSmall, fontFamily = actualFont, color = actualColor, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -2212,11 +2246,13 @@ private fun CmStepChip(
 
 @Composable
 private fun ActionDock(
+    modifier: Modifier = Modifier,
     selected: BattleUnit?,
     canCommandSelected: Boolean,
     allUnits: List<BattleUnit>,
     activeFaction: Faction,
     isPlayerTurn: Boolean,
+    isAnimating: Boolean,
     isCoopMode: Boolean,
     weaponMode: WeaponMode,
     moveModeActive: Boolean,
@@ -2234,12 +2270,20 @@ private fun ActionDock(
     onJoinSquad: (String, String) -> Unit,
     onInspectSkill: (UnitTemplate) -> Unit
 ) {
-    val enabled = isPlayerTurn && canCommandSelected && selected != null
+    val enabled = isPlayerTurn && !isAnimating && canCommandSelected && selected != null
     val isEngaged = selected != null && TacticalRules.isEngagedInMelee(selected, allUnits)
     val pal = factionPalette(selected?.faction ?: activeFaction)
     var dockExpanded by remember { mutableStateOf(true) }
+    val attachedPartner = remember(selected, allUnits) {
+        selected?.let { s ->
+            (s.attachedLeaderUid ?: s.bodyguardUid)?.let { pid ->
+                allUnits.firstOrNull { it.uid == pid && it.isAlive }
+            }
+        }
+    }
 
     Column(
+        modifier = modifier,
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -2280,13 +2324,6 @@ private fun ActionDock(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                val attachedPartner = remember(selected, allUnits) {
-                    selected?.let { s ->
-                        (s.attachedLeaderUid ?: s.bodyguardUid)?.let { pid ->
-                            allUnits.firstOrNull { it.uid == pid && it.isAlive }
-                        }
-                    }
-                }
                 if (selected != null) {
                     val passiveBannerText = buildString {
                         append("💡 ${selected.template.passiveName}: ${selected.template.passiveDesc}")
@@ -2651,15 +2688,24 @@ private fun ActionDock(
                     onClick = onToggleChargeMode,
                     testTag = "charge_button"
                 )
+                }
             }
         }
+        }
 
-        // Row 2: Combat Modes & End Turn (Pistol shown ONLY when unit has a pistol)
+        // Row 2: Scrollable Combat Modes (when expanded) + Pinned Always-Visible End Turn
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (dockExpanded) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
             if (selected != null && selected.isMonsterOrVehicle && selected.template.isRangedMain) {
                 val mainReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.MAIN, allUnits)
                 val isMainOn = weaponMode == WeaponMode.MAIN
@@ -2928,7 +2974,8 @@ private fun ActionDock(
                 selected.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
                 selected.template.archetype != UnitArchetype.BLADEGUARD &&
                 selected.template.archetype != UnitArchetype.MALUM_CAEDO &&
-                selected.template.archetype != UnitArchetype.TITUS_BLACKSHIELD
+                selected.template.archetype != UnitArchetype.TITUS_BLACKSHIELD &&
+                selected.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD
             ) {
                 val isTerminator = selected.template.archetype == UnitArchetype.TERMINATOR || selected.template.archetype == UnitArchetype.CHAOS_TERMINATOR
                 val isBiovore = selected.template.archetype == UnitArchetype.BIOVORE
@@ -3091,6 +3138,8 @@ private fun ActionDock(
                 } else if (attachedPartner.template.archetype != UnitArchetype.BRUTALIS_DREADNOUGHT &&
                     attachedPartner.template.archetype != UnitArchetype.CHAOS_SPAWN &&
                     attachedPartner.template.archetype != UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR &&
+                    attachedPartner.template.archetype != UnitArchetype.TITUS_BLACKSHIELD &&
+                    attachedPartner.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD &&
                     attachedPartner.template.archetype != UnitArchetype.BLADEGUARD &&
                     attachedPartner.template.archetype != UnitArchetype.POSSESSED_CHAMPION
                 ) {
@@ -3120,6 +3169,8 @@ private fun ActionDock(
                     )
                 }
             }
+            }
+            }
 
             ActionDockButton(
                 title = "End",
@@ -3134,9 +3185,7 @@ private fun ActionDock(
                 testTag = "end_turn_button"
             )
         }
-      }
     }
-  }
 }
 
 @Composable

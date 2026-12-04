@@ -7,7 +7,10 @@ import com.example.data.OnlineClientAction
 import com.example.data.OnlineCoopRepository
 import com.example.data.OnlineRoomSnapshot
 import com.example.data.OnlineRoomSummary
+import com.example.data.ReconnectPromptInfo
 import com.example.data.RoomPresencePolicy
+import com.example.data.SavedOnlineSession
+import com.example.data.buildReconnectPromptFromSnapshot
 import com.example.data.extractDatabaseRootError
 import com.example.data.isAbandonedEmptyRoom
 import com.example.data.isDatabasePermissionDenied
@@ -52,11 +55,23 @@ class OnlineCoopViewModel(
 
     private var currentRoomCode: String? = null
     private val deletingRoomCodes = HashSet<String>()
+    private var declinedReconnectCode: String? = null
+    private var initialReconnectCheckDone = false
+
+    private val _reconnectPrompt = MutableStateFlow<ReconnectPromptInfo?>(null)
+    val reconnectPrompt: StateFlow<ReconnectPromptInfo?> = _reconnectPrompt.asStateFlow()
+
+    private val _inRoomReconnectPrompt = MutableStateFlow<ReconnectPromptInfo?>(null)
+    val inRoomReconnectPrompt: StateFlow<ReconnectPromptInfo?> = _inRoomReconnectPrompt.asStateFlow()
+
+    private val _isConnectionLost = MutableStateFlow(false)
+    val isConnectionLost: StateFlow<Boolean> = _isConnectionLost.asStateFlow()
 
     val myRoomsState: StateFlow<UiState<List<OnlineRoomSummary>>> = repository.observeMyRooms(currentUserId)
         .onEach { rooms ->
             if (currentRoomCode == null) {
                 sweepAbandonedRooms(rooms)
+                maybeProposeReconnectFromRooms(rooms)
             }
         }
         .map<List<OnlineRoomSummary>, UiState<List<OnlineRoomSummary>>> { UiState.Success(it) }
@@ -104,6 +119,7 @@ class OnlineCoopViewModel(
     private var roomObserverJob: Job? = null
     private var actionsObserverJob: Job? = null
     private var heartbeatJob: Job? = null
+    private var connectionObserverJob: Job? = null
     private var currentPlayerSlotId: String = "p1"
     private val processedActionIds = HashSet<String>()
     private val battlePublishChannel = Channel<BattlePublishRequest>(Channel.CONFLATED)
@@ -111,6 +127,9 @@ class OnlineCoopViewModel(
     private var publishedTemplatesHash: Int = 0
 
     init {
+        viewModelScope.launch {
+            checkReconnectOnEntry()
+        }
         viewModelScope.launch {
             for (initialReq in battlePublishChannel) {
                 var currentReq = initialReq
@@ -213,6 +232,20 @@ class OnlineCoopViewModel(
 
                 res.onSuccess { code ->
                     currentPlayerSlotId = "p1"
+                    declinedReconnectCode = null
+                    _reconnectPrompt.value = null
+                    _inRoomReconnectPrompt.value = null
+                    _isConnectionLost.value = false
+                    repository.saveLocalSession(
+                        SavedOnlineSession(
+                            roomCode = code,
+                            userId = currentUserId,
+                            slotId = "p1",
+                            isHost = true,
+                            hostName = hostName.ifBlank { displayName },
+                            status = "LOBBY"
+                        )
+                    )
                     startObservingRoom(code, asHost = true)
                     onRoomReady(code, "p1", true)
                 }.onFailure { err ->
@@ -254,6 +287,20 @@ class OnlineCoopViewModel(
                 res.onSuccess { assignedSlot ->
                     currentPlayerSlotId = assignedSlot
                     val isHost = assignedSlot == "p1"
+                    declinedReconnectCode = null
+                    _reconnectPrompt.value = null
+                    _inRoomReconnectPrompt.value = null
+                    _isConnectionLost.value = false
+                    repository.saveLocalSession(
+                        SavedOnlineSession(
+                            roomCode = cleanCode,
+                            userId = currentUserId,
+                            slotId = assignedSlot,
+                            isHost = isHost,
+                            hostName = displayName,
+                            status = "LOBBY"
+                        )
+                    )
                     startObservingRoom(cleanCode, asHost = isHost)
                     onRoomReady(cleanCode, assignedSlot, isHost)
                 }.onFailure { err ->
@@ -280,6 +327,173 @@ class OnlineCoopViewModel(
         )
     }
 
+    fun markDeclinedReconnectRoom(roomCode: String) {
+        declinedReconnectCode = roomCode
+        if (_reconnectPrompt.value?.roomCode == roomCode) {
+            _reconnectPrompt.value = null
+        }
+    }
+
+    fun refreshReconnectCandidateIfIdle() {
+        if (currentRoomCode != null) return
+        viewModelScope.launch {
+            checkReconnectOnEntry()
+        }
+    }
+
+    private suspend fun checkReconnectOnEntry() {
+        if (currentRoomCode != null) return
+        val saved = repository.loadLocalSession(currentUserId)
+        val candidate = repository.findReconnectCandidate(currentUserId, saved)
+        initialReconnectCheckDone = true
+        if (candidate != null &&
+            currentRoomCode == null &&
+            candidate.roomCode != declinedReconnectCode &&
+            candidate.roomCode !in deletingRoomCodes
+        ) {
+            _reconnectPrompt.value = candidate
+        }
+    }
+
+    private fun maybeProposeReconnectFromRooms(rooms: List<OnlineRoomSummary>) {
+        if (currentRoomCode != null || _reconnectPrompt.value != null) return
+        if (!initialReconnectCheckDone) return
+        val savedCode = repository.loadLocalSession(currentUserId)?.roomCode
+        val candidateSummary = rooms
+            .filter { room ->
+                room.status != "FINISHED" &&
+                    room.roomCode != declinedReconnectCode &&
+                    room.roomCode !in deletingRoomCodes &&
+                    (room.status == "ACTIVE" || room.roomCode == savedCode)
+            }
+            .sortedWith(
+                compareByDescending<OnlineRoomSummary> { it.status == "ACTIVE" }
+                    .thenByDescending { it.roomCode == savedCode }
+                    .thenByDescending { it.updatedAtMs }
+            )
+            .firstOrNull() ?: return
+
+        viewModelScope.launch {
+            val found = repository.findReconnectCandidate(
+                userId = currentUserId,
+                savedSession = SavedOnlineSession(
+                    roomCode = candidateSummary.roomCode,
+                    userId = currentUserId,
+                    slotId = if (candidateSummary.hostUid == currentUserId) "p1" else "p2",
+                    isHost = candidateSummary.hostUid == currentUserId,
+                    hostName = candidateSummary.hostName,
+                    status = candidateSummary.status
+                )
+            )
+            if (found != null &&
+                currentRoomCode == null &&
+                found.roomCode != declinedReconnectCode &&
+                found.roomCode !in deletingRoomCodes
+            ) {
+                _reconnectPrompt.value = found
+            }
+        }
+    }
+
+    fun confirmReconnect(
+        targetRoomCode: String? = null,
+        onRoomReady: (roomCode: String, assignedSlot: String, isHost: Boolean) -> Unit
+    ) {
+        val activePrompt = _inRoomReconnectPrompt.value ?: _reconnectPrompt.value
+        val code = targetRoomCode?.trim()?.takeIf { it.isNotBlank() }
+            ?: activePrompt?.roomCode
+            ?: currentRoomCode
+            ?: repository.loadLocalSession(currentUserId)?.roomCode
+            ?: return
+        val preferredSlot = activePrompt?.takeIf { it.roomCode == code }?.assignedSlotId
+            ?: repository.loadLocalSession(currentUserId)?.takeIf { it.roomCode == code }?.slotId
+            ?: currentPlayerSlotId.ifBlank { "p2" }
+
+        if (currentRoomCode == code) {
+            if (_isBusy.value) return
+            viewModelScope.launch {
+                _isBusy.value = true
+                _errorMessage.value = null
+                _inRoomReconnectPrompt.value = null
+                try {
+                    val res = kotlinx.coroutines.withTimeoutOrNull(25000L) {
+                        repository.joinOnlineRoomByCode(
+                            roomCode = code,
+                            preferredSlotId = preferredSlot,
+                            joinerName = displayName
+                        )
+                    } ?: Result.failure(Exception("Reconnect timed out. Please check your network connection."))
+
+                    res.onSuccess { assignedSlot ->
+                        currentPlayerSlotId = assignedSlot
+                        val isHost = assignedSlot == "p1"
+                        _isConnectionLost.value = false
+                        startObservingRoom(code, asHost = isHost)
+                        onRoomReady(code, assignedSlot, isHost)
+                    }.onFailure { err ->
+                        _errorMessage.value = err.message ?: "Reconnect to Room #$code failed."
+                    }
+                } finally {
+                    _isBusy.value = false
+                }
+            }
+        } else {
+            _reconnectPrompt.value = null
+            _inRoomReconnectPrompt.value = null
+            joinRoomByCode(
+                roomCode = code,
+                preferredSlotId = preferredSlot,
+                joinerName = displayName,
+                onRoomReady = onRoomReady
+            )
+        }
+    }
+
+    fun requestInRoomReconnectConfirm() {
+        val code = currentRoomCode ?: return
+        val snap = _activeRoom.value
+        val saved = repository.loadLocalSession(currentUserId)
+        val isHost = snap?.hostUid == currentUserId || (saved?.isHost == true)
+        val round = (snap?.battleMap?.get("round") as? Number)?.toInt() ?: 0
+        _inRoomReconnectPrompt.value = ReconnectPromptInfo(
+            roomCode = code,
+            hostName = snap?.hostName ?: saved?.hostName.orEmpty(),
+            status = snap?.status ?: saved?.status ?: "ACTIVE",
+            assignedSlotId = currentPlayerSlotId,
+            isHost = isHost,
+            aliveMembersCount = snap?.memberUids?.size ?: 1,
+            totalMembersCount = snap?.memberUids?.size ?: 1,
+            round = round
+        )
+    }
+
+    fun declineReconnect(leaveRemoteRoom: Boolean = true) {
+        val prompt = _reconnectPrompt.value ?: return
+        declinedReconnectCode = prompt.roomCode
+        _reconnectPrompt.value = null
+        repository.clearLocalSession(currentUserId, onlyIfRoomCode = prompt.roomCode)
+        if (leaveRemoteRoom) {
+            viewModelScope.launch {
+                if (prompt.isHost) {
+                    repository.deleteOnlineRoom(prompt.roomCode, isHostOwned = true)
+                } else {
+                    repository.leaveOnlineRoom(prompt.roomCode)
+                }
+            }
+        }
+    }
+
+    fun dismissInRoomReconnectPrompt(
+        leaveRoomInstead: Boolean = false,
+        finalInactiveBattle: BattleUiState? = null,
+        templates: Map<String, UnitTemplate> = emptyMap()
+    ) {
+        _inRoomReconnectPrompt.value = null
+        if (leaveRoomInstead) {
+            leaveActiveRoom(finalInactiveBattle = finalInactiveBattle, templates = templates)
+        }
+    }
+
     fun sweepAbandonedRoomsIfNeeded() {
         val rooms = (myRoomsState.value as? UiState.Success)?.data ?: return
         sweepAbandonedRooms(rooms)
@@ -287,9 +501,14 @@ class OnlineCoopViewModel(
 
     private fun sweepAbandonedRooms(rooms: List<OnlineRoomSummary>) {
         if (currentRoomCode != null) return
+        val protectedPromptCode = _reconnectPrompt.value?.roomCode
+        val protectedSavedCode = repository.loadLocalSession(currentUserId)?.roomCode
         val nowSec = System.currentTimeMillis() / 1000L
         val targets = rooms.filter { summary ->
             summary.roomCode !in deletingRoomCodes &&
+                summary.roomCode != protectedPromptCode &&
+                summary.roomCode != protectedSavedCode &&
+                !(summary.status == "ACTIVE" && summary.roomCode != declinedReconnectCode) &&
                 isAbandonedEmptyRoom(
                     summary = summary,
                     currentUid = currentUserId,
@@ -424,7 +643,20 @@ class OnlineCoopViewModel(
                         val resolvedIsHost = snap.hostUid == currentUserId
                         if (snap.status == "FINISHED") {
                             repository.detachDisconnectCleanup(cancelRemote = true)
+                            repository.clearLocalSession(currentUserId, onlyIfRoomCode = roomCode)
+                            _inRoomReconnectPrompt.value = null
+                            _isConnectionLost.value = false
                         } else {
+                            repository.saveLocalSession(
+                                SavedOnlineSession(
+                                    roomCode = roomCode,
+                                    userId = currentUserId,
+                                    slotId = currentPlayerSlotId,
+                                    isHost = resolvedIsHost,
+                                    hostName = snap.hostName,
+                                    status = snap.status
+                                )
+                            )
                             repository.attachDisconnectCleanup(
                                 roomCode = roomCode,
                                 slotId = currentPlayerSlotId,
@@ -436,6 +668,7 @@ class OnlineCoopViewModel(
                             startObservingHostActions(roomCode)
                         }
                     } else if (sawNonNullSnapshot && currentRoomCode == roomCode) {
+                        repository.clearLocalSession(currentUserId, onlyIfRoomCode = roomCode)
                         stopRoomListeners()
                         roomClosedChannel.trySend("Room #$roomCode was closed.")
                     }
@@ -445,6 +678,41 @@ class OnlineCoopViewModel(
             startObservingHostActions(roomCode)
         }
         startRoomHeartbeat(roomCode, asHost)
+        startConnectionMonitor(roomCode)
+    }
+
+    private fun startConnectionMonitor(roomCode: String) {
+        connectionObserverJob?.cancel()
+        connectionObserverJob = viewModelScope.launch {
+            var sawConnected = false
+            var pendingDisconnectJob: Job? = null
+            repository.observeConnectionStatus().collect { connected ->
+                if (currentRoomCode != roomCode) return@collect
+                if (connected) {
+                    pendingDisconnectJob?.cancel()
+                    pendingDisconnectJob = null
+                    if (!sawConnected) {
+                        sawConnected = true
+                    } else if (_isConnectionLost.value) {
+                        _isConnectionLost.value = false
+                        val snap = _activeRoom.value
+                        if (snap == null || snap.status != "FINISHED") {
+                            requestInRoomReconnectConfirm()
+                        }
+                    }
+                } else if (sawConnected && _activeRoom.value?.status != "FINISHED") {
+                    if (pendingDisconnectJob?.isActive != true && !_isConnectionLost.value) {
+                        pendingDisconnectJob = launch {
+                            delay(2500L)
+                            if (currentRoomCode == roomCode && _activeRoom.value?.status != "FINISHED") {
+                                _isConnectionLost.value = true
+                                _errorMessage.value = "Connection lost to Room #$roomCode — waiting to reconnect..."
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun startRoomHeartbeat(roomCode: String, asHost: Boolean) {
@@ -603,6 +871,9 @@ class OnlineCoopViewModel(
 
         stopRoomListeners()
         if (!code.isNullOrBlank()) {
+            declinedReconnectCode = code
+            repository.clearLocalSession(currentUserId, onlyIfRoomCode = code)
+            _reconnectPrompt.value = null
             viewModelScope.launch {
                 when {
                     isHost && (alreadyFinished || finalInactiveBattle == null || otherAlivePeers == 0) -> {
@@ -626,6 +897,8 @@ class OnlineCoopViewModel(
     ): BattleUiState? = repository.applyBattleMapToState(battleMap, current, fallbackTemplates)
 
     fun stopRoomListeners() {
+        connectionObserverJob?.cancel()
+        connectionObserverJob = null
         heartbeatJob?.cancel()
         heartbeatJob = null
         roomObserverJob?.cancel()
@@ -637,6 +910,8 @@ class OnlineCoopViewModel(
         publishedTemplatesForRoom = null
         publishedTemplatesHash = 0
         _activeRoom.value = null
+        _inRoomReconnectPrompt.value = null
+        _isConnectionLost.value = false
         processedActionIds.clear()
     }
 

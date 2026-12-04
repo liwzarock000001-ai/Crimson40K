@@ -838,6 +838,7 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.ASSAULT_INTERCESSOR to "")
                 archetypeMeshes.remove(UnitArchetype.CHAOS_SPAWN to "")
                 archetypeMeshes.remove(UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR to "")
+                archetypeMeshes.remove(UnitArchetype.DEATHWATCH_BLACKSHIELD to "")
             }
             synchronized(archetypeLodMeshes) {
                 archetypeLodMeshes.clear()
@@ -1038,6 +1039,20 @@ object MeshCatalog3D {
                             targetHeight = 0.85f,
                             rotateYPlus90 = false,
                             rotationYDeg = 0f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.DEATHWATCH_BLACKSHIELD) {
+                    loadGlbSafe(
+                        "deathwatch_blackshields.glb",
+                        "deathwatch_.blackshields.glb",
+                        "deathwatch_blackshield.glb",
+                        "Deathwatch_Blackshield.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.ASSAULT_MARINE || archetype == UnitArchetype.ASSAULT_INTERCESSOR) {

@@ -110,6 +110,7 @@ enum class UnitArchetype {
     TITUS_BLACKSHIELD,
     MALUM_CAEDO,
     DEATH_COMPANY_ASSAULT_INTERCESSOR,
+    DEATHWATCH_BLACKSHIELD,
     ASSAULT_INTERCESSOR,
     LEGIONARY,
     TERMAGANT,
@@ -566,7 +567,10 @@ data class UnitTemplate(
 
     val category: UnitRoleCategory
         get() = when {
-            archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR || role.contains("Alliance", ignoreCase = true) || role.contains("Death Company", ignoreCase = true) ->
+            archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR ||
+                archetype == UnitArchetype.DEATHWATCH_BLACKSHIELD ||
+                role.contains("Alliance", ignoreCase = true) ||
+                role.contains("Death Company", ignoreCase = true) ->
                 UnitRoleCategory.ALLIANCE_IMPERIUM
 
             archetype == UnitArchetype.CHAOS_LORD || archetype == UnitArchetype.POSSESSED_CHAMPION || role.contains("Character", ignoreCase = true) ->
@@ -697,12 +701,15 @@ data class BattleUnit(
     val titusXenosBaneActive: Boolean = false,
     val titusBlackshieldAuraActive: Boolean = false,
     val titusBlackshieldMeleeStacks: Int = 0,
-    val titusBlackshieldStacksThisTurn: Int = 0
+    val titusBlackshieldStacksThisTurn: Int = 0,
+    val deathwatchXenosBuffActive: Boolean = false
 ) {
     val isCaptainTitus: Boolean
         get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
     val isTitusBlackshield: Boolean
         get() = template.archetype == UnitArchetype.TITUS_BLACKSHIELD || template.id == "titus_blackshield"
+    val isDeathwatchBlackshield: Boolean
+        get() = template.archetype == UnitArchetype.DEATHWATCH_BLACKSHIELD || template.id == "deathwatch_blackshield"
     val isMalumCaedo: Boolean
         get() = template.archetype == UnitArchetype.MALUM_CAEDO || template.id == "malum_caedo"
     val isChaosLord: Boolean
@@ -1070,7 +1077,8 @@ data class SettingsState(
     val bgmVolume: Float = 0.8f,
     val bgmEnabled: Boolean = true,
     val graphicsLevel: Int = 3, // 1 = Low, 2 = Medium, 3 = High, 4 = Ultra
-    val screenBrightness: Float = 1.0f
+    val screenBrightness: Float = 1.0f,
+    val stepByStepDiceRoll: Boolean = true
 )
 
 @Immutable
@@ -1092,6 +1100,20 @@ data class DiceStepDetail(
     val diceValues: List<Int> = emptyList(),
     val note: String = "",
     val rerolls: List<DiceRerollDetail> = emptyList()
+)
+
+@Immutable
+data class OverheadDiceStep(
+    val id: Long,
+    val worldX: Float,
+    val worldY: Float,
+    val unitName: String,
+    val isDefenderRoll: Boolean,
+    val step: DiceStepDetail,
+    val stepIndex: Int,
+    val totalSteps: Int,
+    val isCounterAttack: Boolean = false,
+    val durationMs: Long = 3000L
 )
 
 @Immutable

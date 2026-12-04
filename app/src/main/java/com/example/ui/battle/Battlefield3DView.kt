@@ -8,10 +8,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -48,15 +52,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import com.example.engine.MapGenerator
 import com.example.engine.TacticalRules
 import com.example.model.Faction
 import com.example.model.GridPos
 import com.example.model.UnitArchetype
 import com.example.ui.theme.ColorTokens
+import com.example.ui.theme.EmeraldBuff
 import com.example.ui.theme.ImperialGold
 import com.example.ui.theme.MarineBright
 import com.example.ui.theme.TacticalCyan
+import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.XenosViolet
 import com.example.viewmodel.BattleUiState
 import kotlinx.coroutines.channels.Channel
@@ -589,6 +600,113 @@ fun Battlefield3DView(
                     maxLines = 1,
                     softWrap = false
                 )
+            }
+        }
+
+        // 5. Staged Step-by-Step Overhead Dice Display Card (~3s per step over rolling unit head)
+        state.overheadDiceStep?.let { ods ->
+            val isSaveOrFnp = ods.step.phaseName == "SAVE" || ods.step.phaseName == "FNP"
+            val cardBorder = when (ods.step.phaseName) {
+                "HIT" -> TacticalCyan
+                "WOUND" -> WarmAmber
+                "SAVE" -> Color.White
+                "FNP" -> EmeraldBuff
+                else -> ImperialGold
+            }
+            Box(
+                modifier = Modifier
+                    .offset {
+                        @Suppress("UNUSED_VARIABLE")
+                        val tick = overlayDrawTick
+                        val cam = cameraRig.snapshot()
+                        cam.buildVpMatrixInto(btnVpScratch, btnProjScratch, btnViewScratch, btnEyeScratch, viewW, viewH)
+                        val visible = cam.projectWorldToOut(
+                            ods.worldX, 1.48f, ods.worldY,
+                            btnVpScratch, viewW, viewH,
+                            btnVecScratch, btnClipScratch, btnOutXY
+                        )
+                        if (!visible) {
+                            IntOffset(-5000, -5000)
+                        } else {
+                            val cardW = (180f * density).roundToInt()
+                            val cardH = (72f * density).roundToInt()
+                            val px = (btnOutXY[0] - cardW * 0.5f).roundToInt()
+                            val py = (btnOutXY[1] - cardH - 16f * density).roundToInt()
+                            if (px < -200 || px > viewW.roundToInt() + 200 || py < -200 || py > viewH.roundToInt() + 200) {
+                                IntOffset(-5000, -5000)
+                            } else {
+                                IntOffset(px, py)
+                            }
+                        }
+                    }
+                    .clip(CutCornerShape(6.dp))
+                    .background(Color(0xF00D1117))
+                    .border(1.3.dp, cardBorder, CutCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("overhead_dice_card_${ods.step.phaseName.lowercase()}")
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${ods.step.phaseName} • ${ods.step.stepLabel}".uppercase(),
+                            fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                            color = if (isSaveOrFnp) Color.White else cardBorder,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "[${ods.stepIndex}/${ods.totalSteps}]",
+                            fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ods.step.diceValues.take(8).forEach { die ->
+                            val isPass = die >= ods.step.targetNeeded || (ods.step.phaseName == "SAVE" && die >= ods.step.targetNeeded)
+                            val dieBg = if (isPass) Color(0xFF133824) else Color(0xFF381318)
+                            val dieFg = if (isPass) Color(0xFF4ADE80) else Color(0xFFF87171)
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 18.dp, height = 20.dp)
+                                    .clip(CutCornerShape(3.dp))
+                                    .background(dieBg)
+                                    .border(0.8.dp, dieFg.copy(alpha = 0.7f), CutCornerShape(3.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = die.toString(),
+                                    fontFamily = com.example.ui.theme.SaveTypewriterFontFamily,
+                                    color = if (isSaveOrFnp) Color.White else dieFg,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "✓${ods.step.passed} PASS  ✗${ods.step.failed} FAIL",
+                        fontFamily = if (isSaveOrFnp) com.example.ui.theme.SaveTypewriterFontFamily else null,
+                        color = Color.White,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

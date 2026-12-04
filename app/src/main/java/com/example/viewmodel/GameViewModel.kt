@@ -37,6 +37,7 @@ import com.example.model.Faction
 import com.example.model.FloatingTextVfx
 import com.example.model.GridPos
 import com.example.model.MovePreview
+import com.example.model.OverheadDiceStep
 import com.example.model.ProjectileVfx
 import com.example.model.RosterSlot
 import com.example.model.SectorMap
@@ -193,6 +194,8 @@ data class BattleUiState(
     val enemyKills: Int = 0,
     val graphicsLevel: Int = 3,
     val screenBrightness: Float = 1.0f,
+    val stepByStepDiceRoll: Boolean = true,
+    val overheadDiceStep: OverheadDiceStep? = null,
     val isCoopMode: Boolean = false,
     val coopTurnOrder: List<CoopPlayer> = emptyList(),
     val coopTurnIndex: Int = 0,
@@ -283,7 +286,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             bgmVolume = prefs.getFloat("bgm_volume", 0.8f).coerceIn(0f, 1f),
             bgmEnabled = prefs.getBoolean("bgm_enabled", true),
             graphicsLevel = prefs.getInt("graphics_level", 3).coerceIn(1, 4),
-            screenBrightness = prefs.getFloat("screen_brightness", 1.0f).coerceIn(0.5f, 1.5f)
+            screenBrightness = prefs.getFloat("screen_brightness", 1.0f).coerceIn(0.5f, 1.5f),
+            stepByStepDiceRoll = prefs.getBoolean("step_by_step_dice_roll", true)
         )
     )
     val settingsState: StateFlow<SettingsState> = _settingsState.asStateFlow()
@@ -291,6 +295,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val savedConfig: StateFlow<SavedConfigEntity?>
     val savedSkirmishBattle: StateFlow<SavedSkirmishBattleEntity?>
 
+    internal var overheadStepDurationMs: Long = 3000L
     private var nextIdCounter = 100L
     private var nextSyncRevision = 1L
     private var lastAppliedRemoteSyncRevision = 0L
@@ -365,7 +370,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 soundEnabled = initialSettings.sfxEnabled,
                 graphicsLevel = initialSettings.graphicsLevel,
-                screenBrightness = initialSettings.screenBrightness
+                screenBrightness = initialSettings.screenBrightness,
+                stepByStepDiceRoll = initialSettings.stepByStepDiceRoll
             )
         }
         loadSavedSetup()
@@ -483,6 +489,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 soundEnabled = settings.sfxEnabled,
                 graphicsLevel = settings.graphicsLevel,
                 screenBrightness = settings.screenBrightness,
+                stepByStepDiceRoll = settings.stepByStepDiceRoll,
                 playerKills = saved.playerKills,
                 enemyKills = saved.enemyKills,
                 isCoopMode = false,
@@ -1072,6 +1079,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             soundEnabled = settings.sfxEnabled,
             graphicsLevel = settings.graphicsLevel,
             screenBrightness = settings.screenBrightness,
+            stepByStepDiceRoll = settings.stepByStepDiceRoll,
             isCoopMode = true,
             coopTurnOrder = activePlayers,
             coopTurnIndex = firstPlayerIndex,
@@ -1129,7 +1137,148 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun applyOnlineBattleState(syncedBattle: BattleUiState, roomStatus: String) {
+    fun republishActiveCoopBattleState() {
+        val state = _battleState.value
+        if (!state.active || !state.isCoopMode) return
+        syncCoopHostIfNeeded(state)
+    }
+
+    fun restoreOnlineBattleState(
+        syncedBattle: BattleUiState,
+        roomStatus: String,
+        isHost: Boolean,
+        forceApply: Boolean = false
+    ) {
+        if (!isHost) {
+            applyOnlineBattleState(syncedBattle, roomStatus, forceApply = forceApply)
+            return
+        }
+        if (roomStatus != "ACTIVE" && roomStatus != "FINISHED") return
+        val current = _battleState.value
+        if (current.isCoopMode && current.active) {
+            if (_currentScreen.value != AppScreen.COOP_BATTLE) {
+                _currentScreen.value = AppScreen.COOP_BATTLE
+            }
+            if (roomStatus == "ACTIVE") {
+                nextSyncRevision = maxOf(nextSyncRevision, syncedBattle.syncRevision + 1L)
+                syncCoopHostIfNeeded(current)
+            }
+            return
+        }
+        if (roomStatus == "FINISHED" && syncedBattle.summary == null && !syncedBattle.active) {
+            return
+        }
+
+        aiJob?.cancel()
+        actionJob?.cancel()
+        splashDismissJob?.cancel()
+        saveBannerJob?.cancel()
+
+        nextSyncRevision = maxOf(nextSyncRevision, syncedBattle.syncRevision + 1L)
+        val maxParsedUidNum = (syncedBattle.units + syncedBattle.reserveUnits)
+            .mapNotNull { it.uid.substringAfterLast('_').toLongOrNull() }
+            .maxOrNull() ?: 0L
+        nextIdCounter = maxOf(nextIdCounter, maxParsedUidNum + 1L)
+
+        val cleanUnits = TacticalRules.applyAuras(syncedBattle.units.filter { it.isAlive })
+        val localId = "p1"
+        val settings = _settingsState.value
+        val activeIsAi = !syncedBattle.isDeploymentPhase && (
+            syncedBattle.activeCoopPlayerId == "AI" ||
+                syncedBattle.coopTurnOrder.firstOrNull { it.id == syncedBattle.activeCoopPlayerId }?.isAi == true
+            )
+        val resolvedSelUid = if (!syncedBattle.isDeploymentPhase && !activeIsAi && syncedBattle.activeCoopPlayerId == localId) {
+            val curSel = syncedBattle.selectedUnitUid
+            if (curSel != null && cleanUnits.any { it.uid == curSel && it.ownerPlayerId == localId }) {
+                curSel
+            } else {
+                cleanUnits.firstOrNull { it.ownerPlayerId == localId }?.uid
+            }
+        } else {
+            syncedBattle.selectedUnitUid
+        }
+        val activeName = if (syncedBattle.isDeploymentPhase) {
+            syncedBattle.deploymentTurnPlayerName.ifBlank { "DEPLOYMENT" }
+        } else {
+            syncedBattle.activeCoopPlayerName.ifBlank { syncedBattle.activeFaction.displayName }
+        }
+        val isLocalTurn = if (syncedBattle.isDeploymentPhase) {
+            syncedBattle.deploymentTurnPlayerId == localId
+        } else {
+            !activeIsAi && syncedBattle.activeCoopPlayerId == localId
+        }
+        val restoreSplash = if (syncedBattle.summary != null) {
+            null
+        } else {
+            buildCoopTurnSplash(
+                round = if (syncedBattle.isDeploymentPhase) 0 else syncedBattle.round,
+                activeFaction = syncedBattle.activeFaction,
+                isPlayerTurn = isLocalTurn,
+                units = if (syncedBattle.isDeploymentPhase) cleanUnits + syncedBattle.reserveUnits else cleanUnits,
+                playerFaction = syncedBattle.playerFaction,
+                enemyFaction = syncedBattle.enemyFaction,
+                playerKills = syncedBattle.playerKills,
+                enemyKills = syncedBattle.enemyKills,
+                commanderLabel = if (syncedBattle.isDeploymentPhase) {
+                    "RECONNECTED • DEPLOY: ${activeName.uppercase()}"
+                } else {
+                    "RECONNECTED • ${activeName.uppercase()}"
+                }
+            )
+        }
+        lastDeployTeam0Idx = 0
+        lastDeployTeam1Idx = 0
+
+        val baseRestored = syncedBattle.copy(
+            active = syncedBattle.active || syncedBattle.summary != null,
+            units = cleanUnits,
+            selectedUnitUid = resolvedSelUid,
+            localControlledPlayerId = localId,
+            isAnimating = false,
+            isAiThinking = syncedBattle.summary == null && activeIsAi,
+            turnSplash = restoreSplash,
+            movePreview = null,
+            chargePreview = null,
+            targetPreview = null,
+            graphicsLevel = settings.graphicsLevel,
+            screenBrightness = settings.screenBrightness,
+            soundEnabled = settings.sfxEnabled,
+            stepByStepDiceRoll = settings.stepByStepDiceRoll
+        )
+
+        val resolvedDeploymentState = if (
+            baseRestored.isDeploymentPhase &&
+            baseRestored.summary == null &&
+            isAiDeployOwner(baseRestored.deploymentTurnPlayerId, baseRestored.coopTurnOrder)
+        ) {
+            val afterAi = resolveAiDeploymentTurns(baseRestored)
+            if (afterAi.reserveUnits.isEmpty()) {
+                transitionDeploymentToCombat(afterAi, afterAi.units)
+            } else {
+                recomputeSelectionOverlays(afterAi)
+            }
+        } else {
+            recomputeSelectionOverlays(baseRestored)
+        }
+
+        _battleState.value = resolvedDeploymentState
+        _currentScreen.value = AppScreen.COOP_BATTLE
+        if (resolvedDeploymentState.turnSplash != null) {
+            scheduleSplashAutoDismiss()
+        }
+        syncCoopHostIfNeeded(resolvedDeploymentState)
+
+        val finalActiveIsAi = !resolvedDeploymentState.isDeploymentPhase &&
+            resolvedDeploymentState.active &&
+            resolvedDeploymentState.summary == null &&
+            (resolvedDeploymentState.activeCoopPlayerId == "AI" ||
+                resolvedDeploymentState.coopTurnOrder.firstOrNull { it.id == resolvedDeploymentState.activeCoopPlayerId }?.isAi == true)
+        if (finalActiveIsAi) {
+            runAiTurnLoop(resolvedDeploymentState.activeFaction, aiOwnerId = resolvedDeploymentState.activeCoopPlayerId)
+        }
+    }
+
+    fun applyOnlineBattleState(syncedBattle: BattleUiState, roomStatus: String, forceApply: Boolean = false) {
         if (_coopState.value.networkRole != CoopNetworkRole.CLIENT) return
         if (roomStatus == "FINISHED" && syncedBattle.summary == null && !syncedBattle.active) {
             lastAppliedRemoteSyncRevision = 0L
@@ -1152,7 +1301,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val prev = _battleState.value
-        if (prev.isCoopMode &&
+        if (!forceApply &&
+            prev.isCoopMode &&
             prev.active &&
             syncedBattle.active &&
             roomStatus == "ACTIVE" &&
@@ -1254,7 +1404,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             targetPreview = if (selectionReplaced) null else syncedBattle.targetPreview,
             graphicsLevel = _settingsState.value.graphicsLevel,
             screenBrightness = _settingsState.value.screenBrightness,
-            soundEnabled = _settingsState.value.sfxEnabled
+            soundEnabled = _settingsState.value.sfxEnabled,
+            stepByStepDiceRoll = _settingsState.value.stepByStepDiceRoll
         )
         _battleState.value = recomputeSelectionOverlays(configured)
         if (enteredDeployment || combatTurnChanged) {
@@ -1445,12 +1596,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             putBoolean("bgm_enabled", clamped.bgmEnabled)
             putInt("graphics_level", clamped.graphicsLevel)
             putFloat("screen_brightness", clamped.screenBrightness)
+            putBoolean("step_by_step_dice_roll", clamped.stepByStepDiceRoll)
         }
         _battleState.update {
             it.copy(
                 soundEnabled = clamped.sfxEnabled,
                 graphicsLevel = clamped.graphicsLevel,
-                screenBrightness = clamped.screenBrightness
+                screenBrightness = clamped.screenBrightness,
+                stepByStepDiceRoll = clamped.stepByStepDiceRoll
             )
         }
     }
@@ -1952,6 +2105,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             soundEnabled = settings.sfxEnabled,
             graphicsLevel = settings.graphicsLevel,
             screenBrightness = settings.screenBrightness,
+            stepByStepDiceRoll = settings.stepByStepDiceRoll,
             isCoopMode = true,
             coopTurnOrder = allPlayers,
             coopTurnIndex = firstPlayerIndex,
@@ -3365,6 +3519,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.canAcceptInput(fromLanClient) || state.isDeploymentPhase) return
         if (shouldForwardToLanHost(fromLanClient)) {
             val preview = state.targetPreview
+            if (preview != null) {
+                _battleState.update { it.copy(targetPreview = null) }
+            }
             forwardClientAction("STRIKE") {
                 it.put("cm", state.selectedDarkPact.ordinal.toDouble())
                 if (preview != null) {
@@ -3377,10 +3534,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val attacker = state.selectedUnit ?: return
         if (!state.canCommandUnit(attacker, fromLanClient)) return
         val preview = state.targetPreview ?: return
-        val target = state.units.firstOrNull { it.uid == preview.targetUid && it.isAlive } ?: return
+        val target = state.units.firstOrNull { it.uid == preview.targetUid && it.isAlive } ?: run {
+            _battleState.update { recomputeSelectionOverlays(it.copy(targetPreview = null)) }
+            return
+        }
         val pactChoice = if (TacticalRules.hasDarkPactPassive(attacker, state.units)) {
             darkPactOverride ?: preview.darkPactChoice
         } else DarkPactChoice.NONE
+        val verified = TacticalRules.canTarget(attacker, target, preview.weaponMode, state.map.rows, state.units, pactChoice)
+        if (verified == null || !verified.inRange || !verified.hasLos) {
+            _battleState.update { recomputeSelectionOverlays(it.copy(targetPreview = null)) }
+            return
+        }
+        _battleState.update { it.copy(targetPreview = null) }
         launchAction {
             executeAttack(attacker.uid, target.uid, preview.weaponMode, darkPactChoice = pactChoice)
         }
@@ -3426,6 +3592,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var target = state.units.firstOrNull { it.uid == targetUid && it.isAlive } ?: return
 
         try {
+            val initialCheck = TacticalRules.canTarget(attacker, target, mode, state.map.rows, state.units, darkPactChoice)
+            if (initialCheck == null || !initialCheck.inRange || !initialCheck.hasLos) {
+                _battleState.update { st ->
+                    if (!st.active) st else recomputeSelectionOverlays(st.copy(targetPreview = null, isAnimating = false))
+                }
+                return
+            }
             val distTiles = hypot(attacker.worldX - target.worldX, attacker.worldY - target.worldY)
             val isMelee = TacticalRules.effectiveIsMelee(attacker, mode, distTiles)
 
@@ -3505,9 +3678,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             state = _battleState.value
             val nextAttacker = state.units.firstOrNull { it.uid == attackerUid && it.isAlive }
             val nextTarget = state.units.firstOrNull { it.uid == targetUid && it.isAlive }
-            if (!state.active || state.summary != null || nextAttacker == null || nextTarget == null) {
+            val stillValidAfterPre = if (nextAttacker != null && nextTarget != null) {
+                TacticalRules.canTarget(nextAttacker, nextTarget, mode, state.map.rows, state.units, darkPactChoice)
+                    ?.let { it.inRange && it.hasLos } == true
+            } else false
+            if (!state.active || state.summary != null || nextAttacker == null || nextTarget == null || !stillValidAfterPre) {
                 _battleState.update { st ->
-                    if (!st.active) st else recomputeSelectionOverlays(st.copy(isAnimating = false))
+                    if (!st.active) st else recomputeSelectionOverlays(st.copy(targetPreview = null, isAnimating = false))
                 }
                 syncCoopHostIfNeeded(_battleState.value)
                 return
@@ -3535,9 +3712,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         )
 
-        spawnFloatingText(target.pos, "🎲 TABLETOP ROLL (2s)...", 0xFFFFD166L)
-        _battleState.update { it.copy(isAnimating = true) }
-        delay(2000L)
+        val projColor = when {
+            attacker.faction == Faction.MARINES && (mode == WeaponMode.SKILL || attacker.template.archetype == UnitArchetype.HELLBLASTER) -> 0xFF32C5FFL
+            attacker.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> 0xFFE04854L
+            attacker.faction == Faction.MARINES -> 0xFFFFD166L
+            attacker.faction == Faction.BLACK_LEGION && mode == WeaponMode.SKILL -> 0xFFFF9E2CL
+            attacker.faction == Faction.BLACK_LEGION -> 0xFFE6A832L
+            else -> 0xFFC77DFFL
+        }
 
         val outcome = TacticalRules.resolveAttack(
             attacker = attacker,
@@ -3547,17 +3729,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             map = state.map.rows,
             darkPactChoice = darkPactChoice
         )
-        val now = System.currentTimeMillis()
 
-        val projColor = when {
-            attacker.faction == Faction.MARINES && (mode == WeaponMode.SKILL || attacker.template.archetype == UnitArchetype.HELLBLASTER) -> 0xFF32C5FFL
-            attacker.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> 0xFFE04854L
-            attacker.faction == Faction.MARINES -> 0xFFFFD166L
-            attacker.faction == Faction.BLACK_LEGION && mode == WeaponMode.SKILL -> 0xFFFF9E2CL
-            attacker.faction == Faction.BLACK_LEGION -> 0xFFE6A832L
-            else -> 0xFFC77DFFL
-        }
-        val proj = if (outcome.updatedTargets.isNotEmpty()) {
+        val baseProj = if (outcome.updatedTargets.isNotEmpty()) {
             ProjectileVfx(
                 id = nextIdCounter++,
                 fromX = attacker.worldX,
@@ -3567,9 +3740,71 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 colorArgb = projColor,
                 isBeam = mode == WeaponMode.SKILL || attacker.template.archetype == UnitArchetype.HELLBLASTER,
                 isMelee = isMelee,
-                startTimeMs = now
+                startTimeMs = System.currentTimeMillis()
             )
         } else null
+
+        val stagedSteps = if (state.stepByStepDiceRoll) {
+            buildStagedDiceReveals(
+                entries = outcome.logEntries,
+                primaryAttacker = attacker,
+                primaryTarget = target,
+                allUnits = state.units,
+                updatedTargets = outcome.updatedTargets,
+                isCounterAttack = false
+            )
+        } else emptyList()
+
+        var projSpawnedDuringSteps = false
+        if (stagedSteps.isNotEmpty()) {
+            val stepWaitMs = overheadStepDurationMs.coerceAtLeast(0L)
+            stagedSteps.forEachIndexed { idx, staged ->
+                val cur = _battleState.value
+                if (!cur.active || cur.summary != null) return
+                val spawnImpactVfx = staged.step.phaseName == "WOUND" || staged.step.phaseName == "SAVE" || idx == stagedSteps.lastIndex
+                val nextProjectiles = if (!projSpawnedDuringSteps && baseProj != null && spawnImpactVfx) {
+                    projSpawnedDuringSteps = true
+                    val pNow = System.currentTimeMillis()
+                    (cur.projectiles + baseProj.copy(startTimeMs = pNow)).filter { pNow - it.startTimeMs < 1800 }
+                } else cur.projectiles
+                val overhead = OverheadDiceStep(
+                    id = nextIdCounter++,
+                    worldX = staged.worldX,
+                    worldY = staged.worldY,
+                    unitName = staged.unitName,
+                    isDefenderRoll = staged.isDefenderRoll,
+                    step = staged.step,
+                    stepIndex = idx + 1,
+                    totalSteps = stagedSteps.size,
+                    isCounterAttack = staged.isCounterAttack,
+                    durationMs = stepWaitMs.coerceAtLeast(1L)
+                )
+                val focusTile = if (cur.autoFocusCamera) {
+                    GridPos(
+                        staged.worldX.roundToInt().coerceIn(0, MapGenerator.GRID_W - 1),
+                        staged.worldY.roundToInt().coerceIn(0, MapGenerator.GRID_H - 1)
+                    )
+                } else cur.focusGridPos
+                val stepSnapshot = cur.copy(
+                    targetPreview = null,
+                    isAnimating = true,
+                    overheadDiceStep = overhead,
+                    focusGridPos = focusTile,
+                    projectiles = nextProjectiles
+                )
+                _battleState.value = stepSnapshot
+                syncCoopHostIfNeeded(stepSnapshot)
+                if (stepWaitMs > 0L) delay(stepWaitMs)
+            }
+            _battleState.update { it.copy(overheadDiceStep = null) }
+        } else {
+            spawnFloatingText(target.pos, "🎲 TABLETOP ROLL (2s)...", 0xFFFFD166L)
+            _battleState.update { it.copy(targetPreview = null, isAnimating = true) }
+            delay(2000L)
+        }
+
+        val now = System.currentTimeMillis()
+        val proj = if (!projSpawnedDuringSteps) baseProj?.copy(startTimeMs = now) else null
         val floats = outcome.floatingTexts.mapIndexed { idx, pair ->
             FloatingTextVfx(
                 id = nextIdCounter++,
@@ -3678,8 +3913,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     ?: break
                 val liveDefBefore = preCheck.units.firstOrNull { it.uid == survivingDefender.uid && it.isAlive } ?: continue
 
-                spawnFloatingText(liveDefBefore.pos, "⚔️ COUNTER-ATTACK (2s)", 0xFFFFD166L)
-                delay(2000L)
+                if (!preCheck.stepByStepDiceRoll) {
+                    spawnFloatingText(liveDefBefore.pos, "⚔️ COUNTER-ATTACK (2s)", 0xFFFFD166L)
+                    delay(2000L)
+                }
 
                 val currentState = _battleState.value
                 if (!currentState.active || currentState.summary != null) return
@@ -3699,24 +3936,92 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         allUnits = currentState.units
                     )
                     if (counterOutcome != null) {
-                        val counterNow = System.currentTimeMillis()
                         val counterProjColor = when {
                             liveDefender.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> 0xFFE04854L
                             liveDefender.faction == Faction.MARINES -> 0xFFFFD166L
                             liveDefender.faction == Faction.BLACK_LEGION -> 0xFFE6A832L
                             else -> 0xFFC77DFFL
                         }
-                        val counterProj = ProjectileVfx(
-                            id = nextIdCounter++,
-                            fromX = liveDefender.worldX,
-                            fromY = liveDefender.worldY,
-                            toX = liveAttacker.worldX,
-                            toY = liveAttacker.worldY,
-                            colorArgb = counterProjColor,
-                            isBeam = false,
-                            isMelee = true,
-                            startTimeMs = counterNow
-                        )
+                        val counterStaged = if (currentState.stepByStepDiceRoll && counterOutcome.logEntry != null) {
+                            buildStagedDiceReveals(
+                                entries = listOf(counterOutcome.logEntry),
+                                primaryAttacker = rotatedDefender,
+                                primaryTarget = liveAttacker,
+                                allUnits = currentState.units,
+                                updatedTargets = listOf(counterOutcome.updatedAttacker),
+                                isCounterAttack = true
+                            )
+                        } else emptyList()
+
+                        var counterProjSpawned = false
+                        if (counterStaged.isNotEmpty()) {
+                            val stepWaitMs = overheadStepDurationMs.coerceAtLeast(0L)
+                            counterStaged.forEachIndexed { idx, staged ->
+                                val cur = _battleState.value
+                                if (!cur.active || cur.summary != null) return
+                                val spawnVfx = staged.step.phaseName == "WOUND" || staged.step.phaseName == "SAVE" || idx == counterStaged.lastIndex
+                                val nextProj = if (!counterProjSpawned && spawnVfx) {
+                                    counterProjSpawned = true
+                                    val cNow = System.currentTimeMillis()
+                                    (cur.projectiles + ProjectileVfx(
+                                        id = nextIdCounter++,
+                                        fromX = liveDefender.worldX,
+                                        fromY = liveDefender.worldY,
+                                        toX = liveAttacker.worldX,
+                                        toY = liveAttacker.worldY,
+                                        colorArgb = counterProjColor,
+                                        isBeam = false,
+                                        isMelee = true,
+                                        startTimeMs = cNow
+                                    )).filter { cNow - it.startTimeMs < 1800 }
+                                } else cur.projectiles
+                                val overhead = OverheadDiceStep(
+                                    id = nextIdCounter++,
+                                    worldX = staged.worldX,
+                                    worldY = staged.worldY,
+                                    unitName = staged.unitName,
+                                    isDefenderRoll = staged.isDefenderRoll,
+                                    step = staged.step,
+                                    stepIndex = idx + 1,
+                                    totalSteps = counterStaged.size,
+                                    isCounterAttack = true,
+                                    durationMs = stepWaitMs.coerceAtLeast(1L)
+                                )
+                                val focusTile = if (cur.autoFocusCamera) {
+                                    GridPos(
+                                        staged.worldX.roundToInt().coerceIn(0, MapGenerator.GRID_W - 1),
+                                        staged.worldY.roundToInt().coerceIn(0, MapGenerator.GRID_H - 1)
+                                    )
+                                } else cur.focusGridPos
+                                val stepSnapshot = cur.copy(
+                                    isAnimating = true,
+                                    overheadDiceStep = overhead,
+                                    focusGridPos = focusTile,
+                                    projectiles = nextProj
+                                )
+                                _battleState.value = stepSnapshot
+                                syncCoopHostIfNeeded(stepSnapshot)
+                                if (stepWaitMs > 0L) delay(stepWaitMs)
+                            }
+                            _battleState.update { it.copy(overheadDiceStep = null) }
+                        }
+
+                        val latestBeforeCommit = _battleState.value
+                        if (!latestBeforeCommit.active || latestBeforeCommit.summary != null) return
+                        val counterNow = System.currentTimeMillis()
+                        val counterProj = if (!counterProjSpawned) {
+                            ProjectileVfx(
+                                id = nextIdCounter++,
+                                fromX = liveDefender.worldX,
+                                fromY = liveDefender.worldY,
+                                toX = liveAttacker.worldX,
+                                toY = liveAttacker.worldY,
+                                colorArgb = counterProjColor,
+                                isBeam = false,
+                                isMelee = true,
+                                startTimeMs = counterNow
+                            )
+                        } else null
                         val counterFloats = counterOutcome.floatingTexts.mapIndexed { idx, pair ->
                             FloatingTextVfx(
                                 id = nextIdCounter++,
@@ -3730,7 +4035,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
                         val extraMap = counterOutcome.extraUpdatedUnits.associateBy { it.uid }
                         val afterCounterUnits = TacticalRules.applyAuras(
-                            currentState.units.map { u ->
+                            latestBeforeCommit.units.map { u ->
                                 when (u.uid) {
                                     counterOutcome.updatedDefender.uid -> counterOutcome.updatedDefender
                                     counterOutcome.updatedAttacker.uid -> counterOutcome.updatedAttacker
@@ -3740,20 +4045,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             }.filter { it.isAlive }
                         )
 
-                        val defIsSide0 = if (currentState.isCoopMode) liveDefender.effectiveTeam == 0 else liveDefender.faction == currentState.playerFaction
+                        val defIsSide0 = if (latestBeforeCommit.isCoopMode) liveDefender.effectiveTeam == 0 else liveDefender.faction == latestBeforeCommit.playerFaction
                         val counterKillsPlayer = if (defIsSide0 && counterOutcome.updatedAttacker.totalWounds == 0) 1 else 0
                         val counterKillsEnemy = if (!defIsSide0 && counterOutcome.updatedAttacker.totalWounds == 0) 1 else 0
 
                         val counterLogs = counterOutcome.logEntry?.let {
-                            listOf(it.copy(id = nextIdCounter++, round = currentState.round))
+                            listOf(it.copy(id = nextIdCounter++, round = latestBeforeCommit.round))
                         } ?: emptyList()
-                        val stateAfterCounter = currentState.copy(
+                        val stateAfterCounter = latestBeforeCommit.copy(
                             units = afterCounterUnits,
-                            projectiles = (currentState.projectiles + counterProj).filter { counterNow - it.startTimeMs < 1800 },
-                            floatingTexts = (currentState.floatingTexts + counterFloats).filter { counterNow - it.startTimeMs < 3200 },
-                            playerKills = currentState.playerKills + counterKillsPlayer,
-                            enemyKills = currentState.enemyKills + counterKillsEnemy,
-                            combatLogs = appendCombatLogs(currentState.combatLogs, counterLogs)
+                            overheadDiceStep = null,
+                            projectiles = (if (counterProj != null) latestBeforeCommit.projectiles + counterProj else latestBeforeCommit.projectiles).filter { counterNow - it.startTimeMs < 1800 },
+                            floatingTexts = (latestBeforeCommit.floatingTexts + counterFloats).filter { counterNow - it.startTimeMs < 3200 },
+                            playerKills = latestBeforeCommit.playerKills + counterKillsPlayer,
+                            enemyKills = latestBeforeCommit.enemyKills + counterKillsEnemy,
+                            combatLogs = appendCombatLogs(latestBeforeCommit.combatLogs, counterLogs)
                         )
                         val afterCounter = checkVictoryOrUpdate(recomputeSelectionOverlays(stateAfterCounter))
                         _battleState.value = afterCounter
@@ -3790,6 +4096,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             st.copy(
                                 units = TacticalRules.applyAuras(settledUnits.filter { it.isAlive }),
                                 isAnimating = false,
+                                overheadDiceStep = null,
                                 playerKills = st.playerKills + endKillsPlayer,
                                 enemyKills = st.enemyKills + endKillsEnemy,
                                 floatingTexts = (st.floatingTexts + endFloats).filter { houNow - it.startTimeMs < 3200 }
@@ -3803,9 +4110,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } finally {
             var unlocked = false
             _battleState.update { st ->
-                if (st.isAnimating) {
+                if (st.isAnimating || st.overheadDiceStep != null) {
                     unlocked = true
-                    recomputeSelectionOverlays(st.copy(isAnimating = false))
+                    recomputeSelectionOverlays(st.copy(isAnimating = false, overheadDiceStep = null))
                 } else st
             }
             if (unlocked) {
@@ -3813,6 +4120,56 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             autoAdvanceCoopTurnIfActivePlayerEliminated()
         }
+    }
+
+    private data class StagedDiceReveal(
+        val worldX: Float,
+        val worldY: Float,
+        val unitName: String,
+        val isDefenderRoll: Boolean,
+        val step: DiceStepDetail,
+        val isCounterAttack: Boolean = false
+    )
+
+    private fun buildStagedDiceReveals(
+        entries: List<CombatLogEntry>,
+        primaryAttacker: BattleUnit,
+        primaryTarget: BattleUnit,
+        allUnits: List<BattleUnit>,
+        updatedTargets: List<BattleUnit>,
+        isCounterAttack: Boolean = false
+    ): List<StagedDiceReveal> {
+        val candidateUnits = (allUnits + updatedTargets).associateBy { it.uid }
+        val result = mutableListOf<StagedDiceReveal>()
+        for (entry in entries) {
+            val subtitleParts = entry.subtitle.substringBefore(" •").split(" vs ")
+            val atkName = subtitleParts.getOrNull(0)?.trim().orEmpty()
+            val defName = subtitleParts.getOrNull(1)?.trim().orEmpty()
+            val atkUnit = candidateUnits.values.firstOrNull {
+                it.template.name.equals(atkName, ignoreCase = true) && !it.isAllyOf(primaryTarget)
+            } ?: primaryAttacker
+            val defUnit = candidateUnits.values.firstOrNull {
+                it.template.name.equals(defName, ignoreCase = true) && it.isAllyOf(primaryTarget)
+            } ?: updatedTargets.firstOrNull {
+                it.template.name.equals(defName, ignoreCase = true)
+            } ?: primaryTarget
+
+            for (step in entry.steps) {
+                val isDefStep = step.phaseName == "SAVE" || step.phaseName == "FNP"
+                val anchor = if (isDefStep) defUnit else atkUnit
+                result.add(
+                    StagedDiceReveal(
+                        worldX = anchor.worldX,
+                        worldY = anchor.worldY,
+                        unitName = anchor.template.name,
+                        isDefenderRoll = isDefStep,
+                        step = step,
+                        isCounterAttack = isCounterAttack
+                    )
+                )
+            }
+        }
+        return result
     }
 
     private fun autoAdvanceCoopTurnIfActivePlayerEliminated() {
@@ -4183,6 +4540,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _battleState.update { it.copy(soundEnabled = sound.enabled) }
     }
 
+    fun toggleStepByStepDiceRoll() {
+        val next = !_settingsState.value.stepByStepDiceRoll
+        sound.play(SoundType.CLICK)
+        _settingsState.update { it.copy(stepByStepDiceRoll = next) }
+        prefs.edit { putBoolean("step_by_step_dice_roll", next) }
+        _battleState.update { it.copy(stepByStepDiceRoll = next) }
+    }
+
     fun toggleUnitCardCollapsed() {
         _battleState.update { it.copy(unitCardCollapsed = !it.unitCardCollapsed) }
     }
@@ -4308,6 +4673,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         )
+        if (updated.summary == null && firstUnit == null) {
+            _battleState.value = updated
+            advanceCoopTurnAfter(updated, player.id)
+            return
+        }
         _battleState.value = updated
         syncCoopHostIfNeeded(updated)
         if (updated.summary == null) {
@@ -4397,12 +4767,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         activateCoopTurnForPlayer(state, firstIdx, nextRound)
     }
 
+    private fun aiProgressFingerprint(units: List<BattleUnit>): List<Any> =
+        units.map { u ->
+            listOf(
+                u.uid,
+                u.totalWounds,
+                u.x,
+                u.y,
+                u.worldX,
+                u.worldY,
+                u.moveCmLeft,
+                u.hasShot,
+                u.hasFought,
+                u.hasUsedExtraMelee,
+                u.hasFiredMain,
+                u.hasFiredPistol,
+                u.hasFiredAux,
+                u.hasFiredAux2,
+                u.hasAdvanced,
+                u.hasCharged,
+                u.skillCooldownLeft,
+                u.pistolCooldownLeft,
+                u.buffTurnsLeft,
+                u.stealthTurnsLeft,
+                u.chaosLordGloryBuffActive,
+                u.legionaryWoundRerollBuffActive,
+                u.meleeChargeBuffActive,
+                u.deathwatchXenosBuffActive,
+                u.titusXenosBaneActive
+            )
+        }
+
     private fun runAiTurnLoop(aiFaction: Faction, aiOwnerId: String? = null) {
         aiJob?.cancel()
         aiJob = viewModelScope.launch {
             try {
                 delay(1400)
                 var guard = 0
+                var consecutiveNoOps = 0
+                var lastNoOpDecision: AiDecision? = null
                 while (guard < 40) {
                     guard++
                     val current = _battleState.value
@@ -4419,6 +4822,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             aiOwnerId = aiOwnerId
                         )
                     }
+                    val beforeSnap = aiProgressFingerprint(current.units)
                 when (decision) {
                     is AiDecision.SelfSkill -> {
                         val aiUnit = current.units.firstOrNull { it.uid == decision.unitUid }
@@ -4529,6 +4933,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     AiDecision.TurnComplete -> break
                 }
+                val afterSnap = aiProgressFingerprint(_battleState.value.units)
+                if (afterSnap == beforeSnap) {
+                    consecutiveNoOps++
+                    if (decision == lastNoOpDecision || consecutiveNoOps >= 2) break
+                    lastNoOpDecision = decision
+                } else {
+                    consecutiveNoOps = 0
+                    lastNoOpDecision = null
+                }
             }
 
             // Transition to next Co-op player/bot or back to Skirmish player turn
@@ -4631,6 +5044,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     u.copy(
                         attachedLeaderUid = null,
                         hasFeelNoPain = preservedFnp,
+                        deathwatchXenosBuffActive = u.deathwatchXenosBuffActive || (depLeader?.deathwatchXenosBuffActive == true),
                         inheritedPassiveIds = newInherited
                     )
                 }
@@ -4680,7 +5094,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         brutalisChargeBuffActive = false,
                         brutalisStackEarnedThisTurn = false,
                         chaosSpawnStackEarnedThisTurn = false,
-                        titusBlackshieldStacksThisTurn = 0
+                        titusBlackshieldStacksThisTurn = 0,
+                        deathwatchXenosBuffActive = false
                     )
                 }
             }
@@ -4689,7 +5104,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun clearTurnScopedMeleeBuffs(units: List<BattleUnit>): List<BattleUnit> =
         units.map { u ->
-            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.chaosLordGloryBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn && !u.chaosSpawnStackEarnedThisTurn && u.titusBlackshieldStacksThisTurn == 0 && !u.unholyBloodshedActive && !u.darkPactApBuffActive && !u.darkPactRerollUsed) u
+            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.chaosLordGloryBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn && !u.chaosSpawnStackEarnedThisTurn && u.titusBlackshieldStacksThisTurn == 0 && !u.unholyBloodshedActive && !u.darkPactApBuffActive && !u.darkPactRerollUsed && !u.deathwatchXenosBuffActive) u
             else u.copy(
                 meleeChargeBuffActive = false,
                 bladeguardRerollBuffActive = false,
@@ -4698,6 +5113,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 brutalisStackEarnedThisTurn = false,
                 chaosSpawnStackEarnedThisTurn = false,
                 titusBlackshieldStacksThisTurn = 0,
+                deathwatchXenosBuffActive = false,
                 unholyBloodshedActive = false,
                 darkPactApBuffActive = false,
                 darkPactRerollUsed = false,
@@ -4707,6 +5123,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     u.activeBuffLabel == "UNHOLY BLOODSHED (DEV WOUNDS)" ||
                     u.activeBuffLabel == "DARK PACT: AP-1 ALL" ||
                     u.activeBuffLabel == "UNHOLY BLOODSHED + AP-1" ||
+                    u.activeBuffLabel == "+1A +1D vs XENOS" ||
                     u.activeBuffLabel?.startsWith("BRUTALIS") == true
                 ) null else u.activeBuffLabel
             )
@@ -4753,7 +5170,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         brutalisChargeBuffActive = false,
                         brutalisStackEarnedThisTurn = false,
                         chaosSpawnStackEarnedThisTurn = false,
-                        titusBlackshieldStacksThisTurn = 0
+                        titusBlackshieldStacksThisTurn = 0,
+                        deathwatchXenosBuffActive = false
                     )
                 }
             }

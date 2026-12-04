@@ -1281,7 +1281,7 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(27, byId.size)
+        assertEquals(28, byId.size)
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -5274,4 +5274,403 @@ class TacticalEngineTest {
         assertEquals("Team 2 can have at most 2 Chaos Lord units.", threeChaosLordsSplit.validationWarning)
         assertFalse(threeChaosLordsSplit.canDeploy)
     }
+
+    @Test
+    fun deathwatchBlackshieldCatalogStatsMeshXenosPurgeAndLeaderSharing() {
+        val tpl = DefaultCatalog.defaultTemplates.first { it.id == "deathwatch_blackshield" }
+        assertEquals("Deathwatch Blackshield", tpl.name)
+        assertEquals(Faction.MARINES, tpl.faction)
+        assertEquals(UnitArchetype.DEATHWATCH_BLACKSHIELD, tpl.archetype)
+        assertEquals(com.example.model.UnitRoleCategory.ALLIANCE_IMPERIUM, tpl.category)
+        assertEquals(15, tpl.moveCm) // M6"
+        assertEquals(5, tpl.toughness)
+        assertEquals(3, tpl.save)
+        assertEquals(6, tpl.leadership)
+        assertEquals(1, tpl.objectiveControl)
+        assertEquals(6, tpl.invulnSave)
+        assertEquals(0, tpl.skillCooldown)
+        assertFalse(tpl.isHero)
+
+        // Weapons: Power Sword A4 WS3+ S5 AP-2 D1 & Bolt Pistol A1 BS3+ S5 AP-1 D1
+        assertEquals("Power Sword", tpl.mainWeaponName)
+        assertEquals(4, tpl.attacksPerModel)
+        assertEquals(3, tpl.weaponSkill)
+        assertEquals(5, tpl.strength)
+        assertEquals(2, tpl.armorPen)
+        assertEquals(1, tpl.damage)
+        assertEquals("Bolt Pistol", tpl.pistolWeaponName)
+        assertEquals(1, tpl.pistolAttacks)
+        assertEquals(3, tpl.ballisticSkill)
+        assertEquals(5, tpl.pistolStrength)
+        assertEquals(1, tpl.pistolArmorPen)
+        assertEquals(1, tpl.pistolDamage)
+
+        // Sculpted fallback mesh + GLB asset via MeshCatalog3D
+        val sculpted = UnitMeshSculptor3D.build(UnitArchetype.DEATHWATCH_BLACKSHIELD)
+        assertTrue(sculpted.vertexCount > 0)
+        val glbMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.DEATHWATCH_BLACKSHIELD, "")
+        assertTrue("deathwatch_blackshields.glb should load > 50k vertices (got ${glbMesh.vertexCount})", glbMesh.vertexCount > 50_000)
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var idx = 0
+        while (idx < glbMesh.data.size) {
+            val x = glbMesh.data[idx]
+            val y = glbMesh.data[idx + 1]
+            val z = glbMesh.data[idx + 2]
+            assertTrue(x.isFinite() && y.isFinite() && z.isFinite())
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            idx += 10
+        }
+        assertEquals(0f, minY, 0.005f)
+        assertEquals(0.85f, maxY - minY, 0.03f)
+        assertTrue("deathwatch_blackshields.glb should span forward +X ($maxX) and back -X ($minX)", maxX > 0.18f && minX < -0.18f)
+
+        // Leader eligibility: Titus with Blackshield CAN lead Deathwatch Blackshield; Captain Titus & Malum Caedo CANNOT
+        val titusBsTpl = DefaultCatalog.defaultTemplates.first { it.id == "titus_blackshield" }
+        val capTitusTpl = DefaultCatalog.defaultTemplates.first { it.id == "captain_titus" }
+        val malumTpl = DefaultCatalog.defaultTemplates.first { it.id == "malum_caedo" }
+        val dwUnit = BattleUnit(
+            uid = "dw1",
+            template = tpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = tpl.maxTotalWounds,
+            maxTotalWounds = tpl.maxTotalWounds,
+            moveCmLeft = tpl.moveCm.toFloat(),
+            ownerPlayerId = "p1"
+        )
+        val titusBsUnit = BattleUnit(
+            uid = "tbs1",
+            template = titusBsTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = titusBsTpl.maxTotalWounds,
+            maxTotalWounds = titusBsTpl.maxTotalWounds,
+            moveCmLeft = titusBsTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1",
+            isHero = true
+        )
+        val capTitusUnit = BattleUnit(
+            uid = "ct1",
+            template = capTitusTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = capTitusTpl.maxTotalWounds,
+            maxTotalWounds = capTitusTpl.maxTotalWounds,
+            moveCmLeft = capTitusTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1",
+            isHero = true
+        )
+        val malumUnit = BattleUnit(
+            uid = "mc1",
+            template = malumTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = malumTpl.maxTotalWounds,
+            maxTotalWounds = malumTpl.maxTotalWounds,
+            moveCmLeft = malumTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1",
+            isHero = true
+        )
+        assertTrue(TacticalRules.canLeadSquad(titusBsUnit, dwUnit))
+        assertFalse(TacticalRules.canLeadSquad(capTitusUnit, dwUnit))
+        assertFalse(TacticalRules.canLeadSquad(malumUnit, dwUnit))
+
+        // Auto Leadership test vs Xenos (solo, Ld 6+)
+        val map = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val gauntTpl = DefaultCatalog.defaultTemplates.first { it.id == "hormagaunts" }
+        val legTpl = DefaultCatalog.defaultTemplates.first { it.id == "legionaries" }
+        val xenosEnemy = BattleUnit(
+            uid = "x1",
+            template = gauntTpl,
+            faction = Faction.XENOS,
+            x = 6,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = 20,
+            maxTotalWounds = 20,
+            moveCmLeft = 18f,
+            ownerPlayerId = "AI"
+        )
+        val chaosEnemy = BattleUnit(
+            uid = "c1",
+            template = legTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 6,
+            facing = Facing.NORTH,
+            totalWounds = 10,
+            maxTotalWounds = 10,
+            moveCmLeft = 15f,
+            ownerPlayerId = "AI"
+        )
+
+        // Failed LD roll (2 + 2 = 4 < 6): buff stays false
+        val failLdRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = from + 1 // rolls 2
+        }
+        val failedOutcome = TacticalRules.resolveAttack(
+            attacker = dwUnit,
+            primaryTarget = xenosEnemy,
+            allUnits = listOf(dwUnit, xenosEnemy),
+            mode = WeaponMode.PISTOL,
+            map = map,
+            rng = failLdRng
+        )
+        assertFalse(failedOutcome.updatedAttacker.deathwatchXenosBuffActive)
+
+        // Passed LD roll (6 + 6 = 12 >= 6): buff activates (+1A +1D to ALL weapons vs Xenos ONLY)
+        val passLdRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = until - 1 // rolls 6
+        }
+        val passOutcome = TacticalRules.resolveAttack(
+            attacker = dwUnit,
+            primaryTarget = xenosEnemy,
+            allUnits = listOf(dwUnit, xenosEnemy, chaosEnemy),
+            mode = WeaponMode.PISTOL,
+            map = map,
+            rng = passLdRng
+        )
+        val buffedDw = passOutcome.updatedAttacker
+        assertTrue(buffedDw.deathwatchXenosBuffActive)
+        // Bolt Pistol had A2 (1 base + 1) and D2 (1 base + 1) on that attack
+        assertEquals(2 * buffedDw.aliveModels, TacticalRules.attacksCount(buffedDw, WeaponMode.PISTOL, isMelee = false, defender = xenosEnemy, allUnits = listOf(buffedDw, xenosEnemy, chaosEnemy)))
+        assertEquals(5 * buffedDw.aliveModels, TacticalRules.attacksCount(buffedDw, WeaponMode.MAIN, isMelee = true, defender = xenosEnemy, allUnits = listOf(buffedDw, xenosEnemy, chaosEnemy)))
+        val xenosPreview = TacticalRules.canTarget(buffedDw, xenosEnemy, WeaponMode.MAIN, map, listOf(buffedDw, xenosEnemy, chaosEnemy))!!
+        assertEquals(5 * buffedDw.aliveModels, xenosPreview.attacksCount)
+        // Non-Xenos target does NOT receive +1A or +1D bonus
+        assertEquals(4 * buffedDw.aliveModels, TacticalRules.attacksCount(buffedDw, WeaponMode.MAIN, isMelee = true, defender = chaosEnemy, allUnits = listOf(buffedDw, xenosEnemy, chaosEnemy)))
+        val chaosPreview = TacticalRules.canTarget(buffedDw, chaosEnemy, WeaponMode.MAIN, map, listOf(buffedDw, xenosEnemy, chaosEnemy))!!
+        assertEquals(4 * buffedDw.aliveModels, chaosPreview.attacksCount)
+
+        // Mutual sharing when Titus with Blackshield leads Deathwatch Blackshield
+        val pair = TacticalRules.syncPartnerSharedState(
+            titusBsUnit.copy(bodyguardUid = buffedDw.uid, hasFeelNoPain = true),
+            buffedDw.copy(attachedLeaderUid = titusBsUnit.uid)
+        )
+        val sharedTitus = pair.first
+        val sharedDw = pair.second
+        val teamList = listOf(sharedTitus, sharedDw, xenosEnemy)
+        assertTrue(sharedTitus.deathwatchXenosBuffActive)
+        assertEquals(4, TacticalRules.feelNoPainTarget(sharedDw, teamList, attacker = xenosEnemy))
+        assertEquals(5, TacticalRules.feelNoPainTarget(sharedDw, teamList, attacker = chaosEnemy))
+        // Titus's Chainsword gets +1A from Deathwatch Xenos Purge vs Xenos (plus Cleave 2 vs 10 Hormagaunts = 7 + 1 + 4 = 12)
+        val titusCleaveBonus = (xenosEnemy.aliveModels / 5) * titusBsTpl.mainCleave
+        assertEquals(titusBsTpl.attacksPerModel + 1 + titusCleaveBonus, TacticalRules.attacksCount(sharedTitus, WeaponMode.MAIN, isMelee = true, defender = xenosEnemy, allUnits = teamList))
+        val chaosCleaveBonus = (chaosEnemy.aliveModels / 5) * titusBsTpl.mainCleave
+        assertEquals(titusBsTpl.attacksPerModel + chaosCleaveBonus, TacticalRules.attacksCount(sharedTitus, WeaponMode.MAIN, isMelee = true, defender = chaosEnemy, allUnits = teamList + chaosEnemy))
+        // Titus's Bolt Pistol also gets +1A vs Xenos
+        assertEquals(titusBsTpl.pistolAttacks + 1, TacticalRules.attacksCount(sharedTitus, WeaponMode.PISTOL, isMelee = false, defender = xenosEnemy, allUnits = teamList))
+        assertEquals(titusBsTpl.pistolAttacks, TacticalRules.attacksCount(sharedTitus, WeaponMode.PISTOL, isMelee = false, defender = chaosEnemy, allUnits = teamList + chaosEnemy))
+
+        // RTDB serialization round-trip preserves deathwatchXenosBuffActive
+        val templates = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val hostState = com.example.viewmodel.BattleUiState(
+            active = true,
+            round = 2,
+            activeFaction = Faction.MARINES,
+            playerFaction = Faction.MARINES,
+            enemyFaction = Faction.XENOS,
+            map = com.example.model.SectorMap(13L, map),
+            units = listOf(sharedDw)
+        )
+        val rtdbMap = com.example.data.RtdbBattleCodec.serializeBattleToNativeMap(hostState, templates, includeTemplates = true)
+        val restored = com.example.data.RtdbBattleCodec.applyBattleMapToState(rtdbMap, com.example.viewmodel.BattleUiState(), templates)!!
+        assertTrue(restored.units.first().deathwatchXenosBuffActive)
+    }
+
+    @Test
+    fun reconnectPromptBuilderTest() {
+        val nowSec = 1_700_000_000L
+        val activeSnap = com.example.data.OnlineRoomSnapshot(
+            roomCode = "482915",
+            hostUid = "uid_host",
+            hostName = "Titus",
+            status = "ACTIVE",
+            memberUids = listOf("uid_host", "uid_guest"),
+            heartbeatsSeconds = mapOf("uid_host" to nowSec - 10, "uid_guest" to nowSec - 300),
+            playerUids = mapOf("p1" to "uid_host", "p2" to "uid_guest"),
+            battleMap = mapOf("round" to 4)
+        )
+
+        val hostPrompt = com.example.data.buildReconnectPromptFromSnapshot("uid_host", activeSnap, nowSeconds = nowSec)
+        assertNotNull(hostPrompt)
+        assertEquals("482915", hostPrompt!!.roomCode)
+        assertEquals("p1", hostPrompt.assignedSlotId)
+        assertTrue(hostPrompt.isHost)
+        assertEquals("ACTIVE", hostPrompt.status)
+        assertEquals(4, hostPrompt.round)
+        assertEquals(1, hostPrompt.aliveMembersCount)
+        assertEquals(2, hostPrompt.totalMembersCount)
+
+        val guestPrompt = com.example.data.buildReconnectPromptFromSnapshot("uid_guest", activeSnap, nowSeconds = nowSec)
+        assertNotNull(guestPrompt)
+        assertEquals("p2", guestPrompt!!.assignedSlotId)
+        assertFalse(guestPrompt.isHost)
+        assertEquals(4, guestPrompt.round)
+
+        // Non-member cannot reconnect
+        assertNull(com.example.data.buildReconnectPromptFromSnapshot("uid_stranger", activeSnap, nowSeconds = nowSec))
+
+        // FINISHED room never triggers reconnect prompt
+        val finishedSnap = activeSnap.copy(status = "FINISHED")
+        assertNull(com.example.data.buildReconnectPromptFromSnapshot("uid_host", finishedSnap, nowSeconds = nowSec))
+        assertNull(com.example.data.buildReconnectPromptFromSnapshot("uid_guest", finishedSnap, nowSeconds = nowSec))
+    }
+
+    @Test
+    fun pistolMainInMeleeDoesNotLoopAfterShootingOrAdvancing() {
+        val map = MapGenerator.generateSectorMap(12L)
+        val baseTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+        val pistolAssaultTpl = baseTpl.copy(
+            range = 6,
+            mainWeaponPistol = true,
+            mainWeaponAssault = true,
+            pistolIsPistol = false,
+            pistolAttacks = 0
+        )
+        val enemyTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+
+        val attacker = BattleUnit(
+            uid = "m_pistol",
+            template = pistolAssaultTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = pistolAssaultTpl.maxTotalWounds,
+            maxTotalWounds = pistolAssaultTpl.maxTotalWounds,
+            moveCmLeft = 15f
+        )
+        val adjacentEnemy = BattleUnit(
+            uid = "x_adj",
+            template = enemyTpl,
+            faction = Faction.XENOS,
+            x = 6,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = enemyTpl.maxTotalWounds * 3,
+            maxTotalWounds = enemyTpl.maxTotalWounds * 3,
+            moveCmLeft = 15f
+        )
+        val distantEnemy = adjacentEnemy.copy(uid = "x_far", x = 9, y = 5, worldX = 9f, worldY = 5f)
+        val units = listOf(attacker, adjacentEnemy, distantEnemy)
+
+        // 1. Fresh unit in melee fires MAIN as pistol (ranged)
+        assertTrue(TacticalRules.canUseMode(attacker, WeaponMode.MAIN, units))
+        val firstShotPreview = TacticalRules.canTarget(attacker, adjacentEnemy, WeaponMode.MAIN, map, units)
+        assertNotNull(firstShotPreview)
+        assertFalse(firstShotPreview!!.isMelee)
+
+        val shotOutcome = TacticalRules.resolveAttack(attacker, adjacentEnemy, units, WeaponMode.MAIN, map, Random(1))
+        val afterShot = shotOutcome.updatedAttacker
+        assertTrue(afterShot.hasFiredMain)
+        assertTrue(afterShot.hasShot)
+        assertFalse(afterShot.hasFought)
+
+        // 2. Distant target must now be rejected (cannot abuse hasFought == false for ranged shots)
+        val unitsAfterShot = listOf(afterShot, shotOutcome.updatedTargets.first(), distantEnemy)
+        assertNull(TacticalRules.canTarget(afterShot, distantEnemy, WeaponMode.MAIN, map, unitsAfterShot))
+
+        // 3. Adjacent target switches cleanly to melee once, then canUseMode(MAIN) becomes false
+        val meleePreview = TacticalRules.canTarget(afterShot, unitsAfterShot[1], WeaponMode.MAIN, map, unitsAfterShot)
+        assertNotNull(meleePreview)
+        assertTrue(meleePreview!!.isMelee)
+        val meleeOutcome = TacticalRules.resolveAttack(afterShot, unitsAfterShot[1], unitsAfterShot, WeaponMode.MAIN, map, Random(2))
+        val afterFight = meleeOutcome.updatedAttacker
+        assertTrue(afterFight.hasFought)
+        assertFalse(TacticalRules.canUseMode(afterFight, WeaponMode.MAIN, listOf(afterFight, meleeOutcome.updatedTargets.first(), distantEnemy)))
+
+        // 4. Advanced assault+pistol unit in melee fires once and stops (cannot convert to melee after Advance)
+        val advanced = attacker.copy(hasAdvanced = true)
+        assertTrue(TacticalRules.canUseMode(advanced, WeaponMode.MAIN, units))
+        val advShot = TacticalRules.resolveAttack(advanced, adjacentEnemy, units, WeaponMode.MAIN, map, Random(3)).updatedAttacker
+        assertTrue(advShot.hasFiredMain)
+        assertTrue(advShot.hasShot)
+        assertFalse(TacticalRules.canUseMode(advShot, WeaponMode.MAIN, listOf(advShot, adjacentEnemy, distantEnemy)))
+    }
+
+    @Test
+    fun aiControllerFractionalWorldCoordsMatchResolveAttack() {
+        val map = MapGenerator.generateSectorMap(21L)
+        val termagantTpl = DefaultCatalog.defaultTemplates.first { it.id == "termagants" }
+        val marineTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+
+        // Integer distance is within 4.45 tiles (|4 - 8| = 4),
+        // but world distance is 4.90 tiles (8.45 - 3.55 = 4.90 > range 4 + 0.45), so resolveAttack would reject.
+        val aiUnit = BattleUnit(
+            uid = "ai_gaunt",
+            template = termagantTpl.copy(range = 4),
+            faction = Faction.XENOS,
+            x = 4,
+            y = 5,
+            worldX = 3.55f,
+            worldY = 5.0f,
+            facing = Facing.EAST,
+            totalWounds = termagantTpl.maxTotalWounds,
+            maxTotalWounds = termagantTpl.maxTotalWounds,
+            moveCmLeft = 0f
+        )
+        val enemy = BattleUnit(
+            uid = "m_target",
+            template = marineTpl,
+            faction = Faction.MARINES,
+            x = 8,
+            y = 5,
+            worldX = 8.45f,
+            worldY = 5.0f,
+            facing = Facing.WEST,
+            totalWounds = marineTpl.maxTotalWounds,
+            maxTotalWounds = marineTpl.maxTotalWounds,
+            moveCmLeft = 0f
+        )
+        val units = listOf(aiUnit, enemy)
+        val rawPreview = TacticalRules.canTarget(aiUnit, enemy, WeaponMode.MAIN, map, units)
+        assertTrue(rawPreview == null || !rawPreview.inRange || !rawPreview.hasLos)
+
+        val decision = AiController.decideNextAction(Faction.XENOS, units, map)
+        assertFalse("AiController must not emit Attack when worldX/worldY is out of range", decision is AiDecision.Attack)
+    }
+
+    @Test
+    fun selfSkillAndTeleportWithZeroCooldownDoNotLoop() {
+        val map = MapGenerator.generateSectorMap(33L)
+        val hormaTpl = DefaultCatalog.defaultTemplates.first { it.id == "hormagaunts" }.copy(skillCooldown = 0)
+        val geneTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }.copy(skillCooldown = 0)
+        val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }.copy(skillCooldown = 0)
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+
+        val horma = BattleUnit("h1", hormaTpl, Faction.XENOS, 2, 5, Facing.EAST, hormaTpl.maxTotalWounds, hormaTpl.maxTotalWounds, 15f)
+        val hormaAfter = TacticalRules.activateSelfSkillIfApplicable(horma, listOf(horma))
+        assertNotNull(hormaAfter)
+        assertNull("Hormagaunt self skill must not re-trigger in the same turn even if cooldown == 0", TacticalRules.activateSelfSkillIfApplicable(hormaAfter!!, listOf(hormaAfter)))
+
+        val gene = BattleUnit("g1", geneTpl, Faction.XENOS, 2, 6, Facing.EAST, geneTpl.maxTotalWounds, geneTpl.maxTotalWounds, 15f)
+        val geneAfter = TacticalRules.activateSelfSkillIfApplicable(gene, listOf(gene))
+        assertNotNull(geneAfter)
+        assertNull("Genestealer self skill must not re-trigger in the same turn even if cooldown == 0", TacticalRules.activateSelfSkillIfApplicable(geneAfter!!, listOf(geneAfter)))
+
+        val enemy = BattleUnit("e1", warriorTpl, Faction.MARINES, 20, 5, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
+        val termiPostTeleport = BattleUnit("t1", termiTpl, Faction.XENOS, 2, 7, Facing.EAST, termiTpl.maxTotalWounds, termiTpl.maxTotalWounds, moveCmLeft = 0f, skillCooldownLeft = 0)
+        assertFalse(TacticalRules.canUseMode(termiPostTeleport, WeaponMode.SKILL, listOf(termiPostTeleport, enemy)))
+        val nextDecision = AiController.decideNextAction(Faction.XENOS, listOf(termiPostTeleport, enemy), map)
+        assertFalse("Post-teleport Terminator with 0cm left must not loop Teleport", nextDecision is AiDecision.Teleport)
+    }
 }
+
+

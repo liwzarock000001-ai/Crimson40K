@@ -44,6 +44,7 @@ object UnitMeshSculptor3D {
             UnitArchetype.CAPTAIN,
             UnitArchetype.CAPTAIN_TITUS,
             UnitArchetype.TITUS_BLACKSHIELD,
+            UnitArchetype.DEATHWATCH_BLACKSHIELD,
             UnitArchetype.MALUM_CAEDO -> buildPrimarisUltramarine(m, archetype)
             UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> buildDeathCompanyAssaultIntercessor(m)
             UnitArchetype.LEGIONARY -> buildBlackLegionLegionary(m, useChainsword = variant == "CHAINSWORD")
