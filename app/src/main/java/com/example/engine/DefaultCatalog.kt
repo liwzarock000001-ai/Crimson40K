@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 24
+    const val CATALOG_EDITION = 30
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
@@ -27,7 +27,7 @@ object DefaultCatalog {
             points = 85,
             squadSize = 5,
             woundsPerModel = 2,
-            toughness = 4,
+            toughness = 5,
             save = 3,
             invulnSave = null,
             armorPen = 1,
@@ -70,7 +70,7 @@ object DefaultCatalog {
             points = 90,
             squadSize = 5,
             woundsPerModel = 2,
-            toughness = 4,
+            toughness = 5,
             save = 3,
             invulnSave = null,
             armorPen = 1,
@@ -158,12 +158,12 @@ object DefaultCatalog {
             points = 85,
             squadSize = 5,
             woundsPerModel = 2,
-            toughness = 4,
+            toughness = 5,
             save = 3,
             invulnSave = null,
             armorPen = 1,
             moveCm = 15, // 6"
-            strength = 4,
+            strength = 5,
             damage = 1,
             attacksPerModel = 4,
             range = 1,
@@ -172,10 +172,10 @@ object DefaultCatalog {
             leadership = 6,
             objectiveControl = 2,
             skillName = "Targeted Intercession",
-            skillDesc = "Requires completing a Charge into melee this turn. Grants +1 Strength and +1 AP (S5 AP-2) to melee weapons until end of turn.",
+            skillDesc = "Requires completing a Charge into melee this turn. Grants +1 Strength and +1 AP (S6 AP-2) to melee weapons until end of turn.",
             skillCooldown = 1,
             passiveName = "Close Support",
-            passiveDesc = "Fires Heavy Bolt Pistol (18\") then charges with 4x S4 AP-1 Astartes Chainsword strikes.",
+            passiveDesc = "Fires Heavy Bolt Pistol (18\") then charges with 4x S5 AP-1 Astartes Chainsword strikes.",
             mainWeaponName = "Astartes Chainsword",
             mainWeaponAssault = false,
             pistolWeaponName = "Heavy Bolt Pistol",
@@ -195,7 +195,7 @@ object DefaultCatalog {
             points = 90,
             squadSize = 3,
             woundsPerModel = 3,
-            toughness = 4,
+            toughness = 5,
             save = 3,
             invulnSave = 4,
             armorPen = 2,
@@ -210,10 +210,10 @@ object DefaultCatalog {
             objectiveControl = 1,
             baseDiameterMm = 40,
             skillName = "Swords & Shields (Auto)",
-            skillDesc = "Auto Passive (Always active, with or without Leader): Always re-rolls Hit rolls of 1 and Saving Throw rolls of 1 (including vs Enemy Counter-Attacks).",
+            skillDesc = "Auto Passive (Always active, with or without Leader): Always re-rolls Hit rolls of 1 and Saving Throw rolls of 1 (with or without attached Leader), plus Relic Storm Shield 4++ Invulnerable Save.",
             skillCooldown = 0,
             passiveName = "Storm Shield • 4++ • Auto Reroll 1s",
-            passiveDesc = "Auto Passive: Always re-rolls Hit rolls of 1 and Saving Throw rolls of 1 (with or without attached Leader), plus Relic Storm Shield 4++ Invulnerable Save. 3W, T4, 4A WS3+ S5 AP-2 D2 Master-crafted Power Weapons & Heavy Bolt Pistol.",
+            passiveDesc = "Auto Passive: Always re-rolls Hit rolls of 1 and Saving Throw rolls of 1 (with or without attached Leader), plus Relic Storm Shield 4++ Invulnerable Save. 3W, T5, 4A WS3+ S5 AP-2 D2 Master-crafted Power Weapons & Heavy Bolt Pistol.",
             mainWeaponName = "Master-crafted Power Weapon",
             mainWeaponAssault = false,
             pistolWeaponName = "Heavy Bolt Pistol",
@@ -399,7 +399,7 @@ object DefaultCatalog {
             points = 180,
             squadSize = 5,
             woundsPerModel = 4,
-            toughness = 5,
+            toughness = 6,
             save = 2,
             invulnSave = 4,
             armorPen = 2,
@@ -443,6 +443,59 @@ object DefaultCatalog {
                 sustainedHits = 0,
                 twinLinked = true
             )
+        ),
+        UnitTemplate(
+            id = "devastator_centurion",
+            name = "Devastator Centurion",
+            faction = Faction.MARINES,
+            archetype = UnitArchetype.DEVASTATOR_CENTURION,
+            role = "Infantry • Heavy Weapons",
+            points = 175,
+            squadSize = 3,
+            woundsPerModel = 4,
+            toughness = 7,
+            save = 2,
+            invulnSave = null,
+            armorPen = 1,
+            moveCm = 10, // 4"
+            strength = 5,
+            damage = 2,
+            attacksPerModel = 3,
+            range = 6, // 36" Heavy Bolter
+            ballisticSkill = 3,
+            weaponSkill = 3,
+            leadership = 6,
+            objectiveControl = 2,
+            baseDiameterMm = 50,
+            skillName = "Targeting Protocols",
+            skillDesc = "Active Skill (CD 1): Re-roll Hit rolls of 1 for ALL ranged weapons (Heavy Bolter & Centurion Bolters) this turn.",
+            skillCooldown = 1,
+            passiveName = "Centurion Armour Protocol (Ld 6+)",
+            passiveDesc = "MAX 3 per army • 50mm Base • M4\" T7 Sv2+ W4 Ld6+ OC2 • Passive: Whenever an enemy declares an attack targeting this unit, roll 2D6 vs Ld 6+; on pass, reduce incoming Damage by 1 (min 1) AND gain a 5++ Invulnerable Save. Fires BOTH Heavy Bolter & Centurion Bolters.",
+            mainWeaponName = "Heavy Bolter",
+            mainWeaponAssault = false,
+            mainRapidFire = 2,
+            mainSustainedHits = 1,
+            mainTwinLinked = true,
+            pistolDamage = 0,
+            auxRangedProfile = WeaponProfile(
+                name = "Centurion Bolters",
+                range = 5, // 24"
+                attacksPerModel = 4,
+                skill = 3,
+                strength = 5,
+                armorPen = 1,
+                damage = 1,
+                rapidFire = 4,
+                sustainedHits = 2,
+                twinLinked = true
+            ),
+            meleeWeaponName = "Centurion Fists",
+            meleeAttacks = 3,
+            meleeWeaponSkill = 3,
+            meleeStrength = 5,
+            meleeArmorPen = 1,
+            meleeDamage = 2
         ),
         UnitTemplate(
             id = "dreadnought",
@@ -578,7 +631,7 @@ object DefaultCatalog {
             points = 125,
             squadSize = 5,
             woundsPerModel = 2,
-            toughness = 4,
+            toughness = 5,
             save = 3,
             invulnSave = null,
             armorPen = 1,
@@ -721,7 +774,7 @@ object DefaultCatalog {
             points = 90,
             squadSize = 5,
             woundsPerModel = 2,
-            toughness = 4,
+            toughness = 5,
             save = 3,
             invulnSave = null,
             armorPen = 1,
@@ -784,7 +837,7 @@ object DefaultCatalog {
             points = 190,
             squadSize = 5,
             woundsPerModel = 4,
-            toughness = 5,
+            toughness = 6,
             save = 2,
             invulnSave = 4,
             armorPen = 1,
@@ -802,7 +855,7 @@ object DefaultCatalog {
             skillDesc = "Teleports anywhere on the battlefield (> 8 cm from enemies) via Teleport Beacon & Warp Strike.",
             skillCooldown = 4,
             passiveName = "Mark of Chaos • Dark Pacts",
-            passiveDesc = "40mm Base, T5, 2+, 4++ Invuln, 4W. Combi-bolter (24\" A2 BS3+ S5 AP-1 D1 Rapid Fire 2) & Accursed weapon (Melee A4 WS3+ S5 AP-2 D1).",
+            passiveDesc = "40mm Base, T6, 2+, 4++ Invuln, 4W. Combi-bolter (24\" A2 BS3+ S5 AP-1 D1 Rapid Fire 2) & Accursed weapon (Melee A4 WS3+ S5 AP-2 D1).",
             mainWeaponName = "Combi-bolter",
             mainWeaponAssault = false,
             mainRapidFire = 2,
@@ -830,7 +883,7 @@ object DefaultCatalog {
             points = 95,
             squadSize = 1,
             woundsPerModel = 5,
-            toughness = 4,
+            toughness = 5,
             save = 3,
             invulnSave = 4,
             armorPen = 2,
@@ -849,7 +902,7 @@ object DefaultCatalog {
             skillDesc = "Improve melee weapons by +1 Strength, +1 Attacks, +1 AP, and +1 Damage until end of turn (Cooldown: 2 turns).",
             skillCooldown = 2,
             passiveName = "Dark Pacts",
-            passiveDesc = "40mm Base, T4, 3+, 4++ Invuln, 5W, Ld 6+. Dark Pacts (2D6 Ld test for Lethal Hits or Sustained Hits 1; fail = D3 MW). Leads Legionaries & Traitor Guardsmen. Max 2 per army.",
+            passiveDesc = "40mm Base, T5, 3+, 4++ Invuln, 5W, Ld 6+. Dark Pacts (2D6 Ld test for Lethal Hits or Sustained Hits 1; fail = D3 MW). Leads Legionaries & Traitor Guardsmen. Max 2 per army.",
             chaosLordWeaponChoice = ChaosLordWeaponChoice.HAMMER_PISTOL,
             chaosLordWeapons = listOf("daemon_hammer", "plasma_pistol"),
             mainWeaponName = "Daemon hammer",
@@ -1572,7 +1625,7 @@ object DefaultCatalog {
                 val parsedInv = if (rawInv in 2..6) rawInv else null
                 base[id] = existing.copy(
                     points = obj.optInt("points", existing.points),
-                    squadSize = obj.optInt("squadSize", existing.squadSize).coerceIn(1, 10),
+                    squadSize = obj.optInt("squadSize", existing.squadSize).coerceIn(1, 20),
                     woundsPerModel = if (isLegacyTerminator) existing.woundsPerModel else obj.optInt("woundsPerModel", existing.woundsPerModel).coerceIn(1, 30),
                     toughness = obj.optInt("toughness", existing.toughness).coerceIn(1, 14),
                     save = obj.optInt("save", existing.save).coerceIn(2, 6),
@@ -1664,6 +1717,7 @@ object DefaultCatalog {
                 if (slot.weaponOption.isNotBlank()) {
                     put("weaponOption", slot.weaponOption)
                 }
+                slot.squadSizeOverride?.let { put("squadSizeOverride", it) }
             })
         }
         return arr.toString()
@@ -1676,11 +1730,15 @@ object DefaultCatalog {
             val list = mutableListOf<RosterSlot>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                val sqOverride = if (obj.has("squadSizeOverride")) {
+                    obj.optInt("squadSizeOverride", 0).takeIf { it > 0 }
+                } else null
                 list.add(
                     RosterSlot(
                         slotId = obj.getString("slotId"),
                         templateId = obj.getString("templateId"),
-                        weaponOption = obj.optString("weaponOption", "")
+                        weaponOption = obj.optString("weaponOption", ""),
+                        squadSizeOverride = sqOverride
                     )
                 )
             }

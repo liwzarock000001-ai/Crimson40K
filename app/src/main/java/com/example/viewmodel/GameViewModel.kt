@@ -96,7 +96,10 @@ data class SetupUiState(
         "p4" -> p4Roster
         else -> p1Roster
     }
-    fun pointsForPlayer(playerId: String): Int = rosterForPlayer(playerId).sumOf { templates[it.templateId]?.points ?: 0 }
+    fun pointsForPlayer(playerId: String): Int = rosterForPlayer(playerId).sumOf { slot ->
+        val tpl = templates[slot.templateId] ?: return@sumOf 0
+        tpl.pointsForSquadSize(slot.squadSizeOverride ?: tpl.startingSquadSize)
+    }
     val team1Points: Int get() = pointsForPlayer("p1") + (if (p2Enabled) pointsForPlayer("p2") else 0)
     val team2Points: Int get() = pointsForPlayer("p3") + (if (p4Enabled) pointsForPlayer("p4") else 0)
 
@@ -144,6 +147,14 @@ data class SetupUiState(
                 val t = templates[it.templateId]
                 t != null && (t.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || t.id == "inner_circle_companion")
             }
+            val team1DevCenturions = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.DEVASTATOR_CENTURION || t.id == "devastator_centurion")
+            }
+            val team2DevCenturions = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.DEVASTATOR_CENTURION || t.id == "devastator_centurion")
+            }
 
             return when {
                 playerFaction == enemyFaction -> "Team 1 and Team 2 must be different factions."
@@ -161,6 +172,8 @@ data class SetupUiState(
                 team2ChaosLords > 2 -> "Team 2 can have at most 2 Chaos Lord units."
                 team1InnerCircle > 3 -> "Team 1 can have at most 3 Inner Circle Companion units."
                 team2InnerCircle > 3 -> "Team 2 can have at most 3 Inner Circle Companion units."
+                team1DevCenturions > 3 -> "Team 1 can have at most 3 Devastator Centurion units."
+                team2DevCenturions > 3 -> "Team 2 can have at most 3 Devastator Centurion units."
                 else -> null
             }
         }
@@ -846,10 +859,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
-        val unitCost = unitTpl?.points ?: 0
+        if (isDevastatorCenturionTemplate(unitTpl)) {
+            val centCount = current.assignedUnits.count { u ->
+                u.ownerPlayerId == playerId && isDevastatorCenturionTemplate(templates[u.templateId])
+            }
+            if (centCount >= 3) {
+                sound.play(SoundType.CLICK)
+                _coopState.update {
+                    it.copy(lobbyError = "Maximum 3 Devastator Centurion units allowed per army.")
+                }
+                return
+            }
+        }
+        val unitCost = unitTpl?.startingPoints ?: 0
         val currentUsed = current.assignedUnits
             .filter { it.ownerPlayerId == playerId }
-            .sumOf { templates[it.templateId]?.points ?: 0 }
+            .sumOf { u ->
+                val t = templates[u.templateId] ?: return@sumOf 0
+                t.pointsForSquadSize(u.squadSizeOverride ?: t.startingSquadSize)
+            }
         if (currentUsed + unitCost > current.pointLimit) {
             sound.play(SoundType.CLICK)
             val remaining = (current.pointLimit - currentUsed).coerceAtLeast(0)
@@ -874,6 +902,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             st.copy(
                 assignedUnits = st.assignedUnits.map { u ->
                     if (u.entryId == entryId) u.copy(weaponOption = weaponOption) else u
+                },
+                lobbyError = null
+            )
+        }
+        broadcastLobbyUpdate()
+    }
+
+    fun setCoopUnitSquadSize(entryId: String, models: Int) {
+        val current = _coopState.value
+        val targetUnit = current.assignedUnits.firstOrNull { it.entryId == entryId } ?: return
+        if (!canEditCoopSlotInLobby(current, targetUnit.ownerPlayerId)) return
+        val templates = if (current.networkRole == CoopNetworkRole.CLIENT) {
+            current.remoteTemplates ?: _setupState.value.templates
+        } else {
+            _setupState.value.templates
+        }
+        val tpl = templates[targetUnit.templateId] ?: return
+        if (!tpl.supportsReinforcedSquad) return
+        val clamped = models.coerceIn(tpl.startingSquadSize, tpl.maxSquadSize)
+        val newCost = tpl.pointsForSquadSize(clamped)
+        val otherUsed = current.assignedUnits
+            .filter { it.ownerPlayerId == targetUnit.ownerPlayerId && it.entryId != entryId }
+            .sumOf { u ->
+                val t = templates[u.templateId] ?: return@sumOf 0
+                t.pointsForSquadSize(u.squadSizeOverride ?: t.startingSquadSize)
+            }
+        if (otherUsed + newCost > current.pointLimit) {
+            sound.play(SoundType.CLICK)
+            _coopState.update {
+                it.copy(lobbyError = "Cannot reinforce ${tpl.name} to $clamped models ($newCost PT): exceeds ${current.pointLimit} PT limit.")
+            }
+            return
+        }
+        sound.play(SoundType.CLICK)
+        val normalizedOverride = if (clamped == tpl.startingSquadSize) null else clamped
+        _coopState.update { st ->
+            st.copy(
+                assignedUnits = st.assignedUnits.map { u ->
+                    if (u.entryId == entryId) u.copy(squadSizeOverride = normalizedOverride) else u
                 },
                 lobbyError = null
             )
@@ -921,7 +988,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val overPlayer = activePlayers.firstOrNull { p ->
             val pPts = coop.assignedUnits
                 .filter { it.ownerPlayerId == p.id }
-                .sumOf { templates[it.templateId]?.points ?: 0 }
+                .sumOf { u ->
+                    val t = templates[u.templateId] ?: return@sumOf 0
+                    t.pointsForSquadSize(u.squadSizeOverride ?: t.startingSquadSize)
+                }
             pPts > coop.pointLimit
         }
         if (overPlayer != null) {
@@ -975,6 +1045,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        val overDevCenturionPlayer = activePlayers.firstOrNull { p ->
+            coop.assignedUnits.count { it.ownerPlayerId == p.id && isDevastatorCenturionTemplate(templates[it.templateId]) } > 3
+        }
+        if (overDevCenturionPlayer != null) {
+            _coopState.update {
+                it.copy(lobbyError = "${overDevCenturionPlayer.name} has more than 3 Devastator Centurion units. Maximum 3 per army.")
+            }
+            return
+        }
         val team0HasUnits = activePlayers.any { it.id in listOf("p1", "p2") && coop.assignedUnits.any { u -> u.ownerPlayerId == it.id } }
         if (!team0HasUnits) {
             _coopState.update {
@@ -1006,7 +1085,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val facing = if (teamIndex == 0) Facing.EAST else Facing.WEST
             for (slot in playerSlots) {
                 val baseTpl = templates[slot.templateId] ?: continue
-                val tpl = baseTpl.resolveWeaponOption(slot.weaponOption)
+                val tpl = baseTpl.resolveForSlot(slot.weaponOption, slot.squadSizeOverride)
                 val heroFlag = isHeroTemplate(tpl)
                 reserveUnits.add(
                     BattleUnit(
@@ -1809,6 +1888,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun isInnerCircleTemplate(tpl: UnitTemplate?): Boolean =
         tpl != null && (tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion")
 
+    private fun isDevastatorCenturionTemplate(tpl: UnitTemplate?): Boolean =
+        tpl != null && (tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.id == "devastator_centurion")
+
     fun toggleP2Enabled() {
         sound.play(SoundType.CLICK)
         _setupState.update { it.copy(p2Enabled = !it.p2Enabled) }
@@ -1874,7 +1956,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-            val cost = tpl?.points ?: 0
+            if (isDevastatorCenturionTemplate(tpl)) {
+                val existingCent = teamRosters.count { isDevastatorCenturionTemplate(state.templates[it.templateId]) }
+                if (existingCent >= 3) {
+                    return@update state.copy(
+                        statusMessage = "Maximum 3 Devastator Centurion units allowed per team!",
+                        statusIsError = true
+                    )
+                }
+            }
+            val cost = tpl?.startingPoints ?: 0
             val teamPoints = if (isTeam1) state.team1Points else state.team2Points
             if (teamPoints + cost > state.pointLimit) {
                 return@update state.copy(
@@ -1908,6 +1999,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setRosterSlotSquadSize(playerId: String, slotId: String, models: Int) {
+        sound.play(SoundType.CLICK)
+        _setupState.update { state ->
+            val roster = state.rosterForPlayer(playerId)
+            val targetSlot = roster.firstOrNull { it.slotId == slotId } ?: return@update state
+            val tpl = state.templates[targetSlot.templateId] ?: return@update state
+            if (!tpl.supportsReinforcedSquad) return@update state
+            val clamped = models.coerceIn(tpl.startingSquadSize, tpl.maxSquadSize)
+            val currentSlotCost = tpl.pointsForSquadSize(targetSlot.squadSizeOverride ?: tpl.startingSquadSize)
+            val nextSlotCost = tpl.pointsForSquadSize(clamped)
+            val isTeam1 = playerId in listOf("p1", "p2")
+            val teamPoints = if (isTeam1) state.team1Points else state.team2Points
+            if (teamPoints - currentSlotCost + nextSlotCost > state.pointLimit) {
+                return@update state.copy(
+                    statusMessage = "Cannot set ${tpl.name} to $clamped models ($nextSlotCost PT): exceeds ${state.pointLimit} PT team limit!",
+                    statusIsError = true
+                )
+            }
+            val normalizedOverride = if (clamped == tpl.startingSquadSize) null else clamped
+            fun updateList(list: List<RosterSlot>): List<RosterSlot> =
+                list.map { if (it.slotId == slotId) it.copy(squadSizeOverride = normalizedOverride) else it }
+            when (playerId) {
+                "p1" -> state.copy(p1Roster = updateList(state.p1Roster), statusMessage = null, statusIsError = false)
+                "p2" -> state.copy(p2Roster = updateList(state.p2Roster), statusMessage = null, statusIsError = false)
+                "p3" -> state.copy(p3Roster = updateList(state.p3Roster), statusMessage = null, statusIsError = false)
+                "p4" -> state.copy(p4Roster = updateList(state.p4Roster), statusMessage = null, statusIsError = false)
+                else -> state
+            }
+        }
+    }
+
     fun removeRosterSlotForPlayer(playerId: String, slotId: String) {
         sound.play(SoundType.CLICK)
         _setupState.update { state ->
@@ -1934,12 +2056,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 else -> null
             }
             val teammateRoster = teammateId?.let { state.rosterForPlayer(it) } ?: emptyList()
-            val teammatePoints = teammateRoster.sumOf { state.templates[it.templateId]?.points ?: 0 }
+            val teammatePoints = teammateRoster.sumOf { slot ->
+                val t = state.templates[slot.templateId] ?: return@sumOf 0
+                t.pointsForSquadSize(slot.squadSizeOverride ?: t.startingSquadSize)
+            }
             val teammateHasHero = teammateRoster.any { isHeroTemplate(state.templates[it.templateId]) }
             val teammateChaosSpawnCount = teammateRoster.count { isChaosSpawnTemplate(state.templates[it.templateId]) }
             val teammatePossessedChampCount = teammateRoster.count { isPossessedChampionTemplate(state.templates[it.templateId]) }
             val teammateChaosLordCount = teammateRoster.count { isChaosLordTemplate(state.templates[it.templateId]) }
             val teammateInnerCircleCount = teammateRoster.count { isInnerCircleTemplate(state.templates[it.templateId]) }
+            val teammateDevCenturionCount = teammateRoster.count { isDevastatorCenturionTemplate(state.templates[it.templateId]) }
             val availableBudget = (state.pointLimit - teammatePoints).coerceAtLeast(0)
 
             val pool = state.templates.values.filter { it.faction == faction }
@@ -1950,17 +2076,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var possessedChampCount = teammatePossessedChampCount
             var chaosLordCount = teammateChaosLordCount
             var innerCircleCount = teammateInnerCircleCount
+            var devCenturionCount = teammateDevCenturionCount
             val rng = Random(System.nanoTime())
             var guard = 0
             while (guard < 30) {
                 guard++
                 val affordable = pool.filter { tpl ->
-                    spent + tpl.points <= availableBudget &&
+                    spent + tpl.startingPoints <= availableBudget &&
                         (!pickedHero || !isHeroTemplate(tpl)) &&
                         (!isChaosSpawnTemplate(tpl) || chaosSpawnCount < 2) &&
                         (!isPossessedChampionTemplate(tpl) || possessedChampCount < 2) &&
                         (!isChaosLordTemplate(tpl) || chaosLordCount < 2) &&
-                        (!isInnerCircleTemplate(tpl) || innerCircleCount < 3)
+                        (!isInnerCircleTemplate(tpl) || innerCircleCount < 3) &&
+                        (!isDevastatorCenturionTemplate(tpl) || devCenturionCount < 3)
                 }
                 if (affordable.isEmpty()) break
                 val pick = affordable[rng.nextInt(affordable.size)]
@@ -1969,8 +2097,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (isPossessedChampionTemplate(pick)) possessedChampCount++
                 if (isChaosLordTemplate(pick)) chaosLordCount++
                 if (isInnerCircleTemplate(pick)) innerCircleCount++
+                if (isDevastatorCenturionTemplate(pick)) devCenturionCount++
                 chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id, pick.activeWeaponOptionKey()))
-                spent += pick.points
+                spent += pick.startingPoints
                 if (chosen.size >= 4) break
             }
             if (chosen.isEmpty() && pool.isNotEmpty()) {
@@ -1979,9 +2108,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!isChaosSpawnTemplate(it) || chaosSpawnCount < 2) &&
                         (!isPossessedChampionTemplate(it) || possessedChampCount < 2) &&
                         (!isChaosLordTemplate(it) || chaosLordCount < 2) &&
-                        (!isInnerCircleTemplate(it) || innerCircleCount < 3)
-                }.minByOrNull { it.points } ?: pool.minBy { it.points }
-                if (cheapest.points <= availableBudget) {
+                        (!isInnerCircleTemplate(it) || innerCircleCount < 3) &&
+                        (!isDevastatorCenturionTemplate(it) || devCenturionCount < 3)
+                }.minByOrNull { it.startingPoints } ?: pool.minBy { it.startingPoints }
+                if (cheapest.startingPoints <= availableBudget) {
                     chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id, cheapest.activeWeaponOptionKey()))
                 }
             }
@@ -2006,11 +2136,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveEditedTemplate(updated: UnitTemplate) {
         sound.play(SoundType.CLICK)
+        val normalized = updated.copy(baseSquadSize = null, basePoints = null)
+        fun normalizeRoster(list: List<RosterSlot>): List<RosterSlot> = list.map { slot ->
+            if (slot.templateId != normalized.id || slot.squadSizeOverride == null) {
+                slot
+            } else if (!normalized.supportsReinforcedSquad) {
+                slot.copy(squadSizeOverride = null)
+            } else {
+                val clamped = slot.squadSizeOverride.coerceIn(normalized.startingSquadSize, normalized.maxSquadSize)
+                slot.copy(squadSizeOverride = if (clamped == normalized.startingSquadSize) null else clamped)
+            }
+        }
         _setupState.update { state ->
             state.copy(
-                templates = state.templates + (updated.id to updated),
+                templates = state.templates + (normalized.id to normalized),
+                p1Roster = normalizeRoster(state.p1Roster),
+                p2Roster = normalizeRoster(state.p2Roster),
+                p3Roster = normalizeRoster(state.p3Roster),
+                p4Roster = normalizeRoster(state.p4Roster),
                 editingTemplateId = null,
-                statusMessage = "Saved ${updated.name} stats!",
+                statusMessage = "Saved ${normalized.name} stats!",
                 statusIsError = false
             )
         }
@@ -2096,7 +2241,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val facing = if (teamIndex == 0) Facing.EAST else Facing.WEST
             for (slot in slots) {
                 val baseTpl = setup.templates[slot.templateId] ?: continue
-                val tpl = baseTpl.resolveWeaponOption(slot.weaponOption)
+                val tpl = baseTpl.resolveForSlot(slot.weaponOption, slot.squadSizeOverride)
                 val heroFlag = isHeroTemplate(tpl)
                 reserveUnits.add(
                     BattleUnit(
@@ -2994,7 +3139,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(
                 units = updatedUnits,
-                weaponMode = if (unit.isMonsterOrVehicle && unit.template.isRangedMain) WeaponMode.MELEE else WeaponMode.MAIN,
+                weaponMode = if (unit.canFireAllRanged && unit.template.isRangedMain) WeaponMode.MELEE else WeaponMode.MAIN,
                 moveModeActive = false,
                 movePreview = null,
                 chargeModeActive = false,
@@ -3066,7 +3211,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val withAuras = TacticalRules.applyAuras(alignedUnits)
                 val updatedUnit = withAuras.firstOrNull { it.uid == unitUid }
                 val updatedTarget = target?.let { t -> withAuras.firstOrNull { it.uid == t.uid && it.isAlive } }
-                val postChargeMode = if (updatedUnit != null && updatedUnit.isMonsterOrVehicle && updatedUnit.template.isRangedMain) {
+                val postChargeMode = if (updatedUnit != null && updatedUnit.canFireAllRanged && updatedUnit.template.isRangedMain) {
                     WeaponMode.MELEE
                 } else {
                     WeaponMode.MAIN
@@ -4259,7 +4404,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             } ?: primaryTarget
 
             for (step in entry.steps) {
-                val isDefStep = step.phaseName == "SAVE" || step.phaseName == "FNP"
+                val isDefStep = step.phaseName == "SAVE" ||
+                    step.phaseName == "FNP" ||
+                    (step.phaseName == "LEADERSHIP" && step.stepLabel.contains("Centurion", ignoreCase = true))
                 val anchor = if (isDefStep) defUnit else atkUnit
                 result.add(
                     StagedDiceReveal(
@@ -4351,6 +4498,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     UnitArchetype.BLADEGUARD -> spawnFloatingText(selected.pos, "⚔️ REROLL 1s (HIT & SAVE 1T)", 0xFF4CC9F0L)
                     UnitArchetype.LEGIONARY -> spawnFloatingText(selected.pos, "⛧ VETERANS: REROLL WOUND 1s (1T)", 0xFFFFB703L)
                     UnitArchetype.CHAOS_LORD -> spawnFloatingText(selected.pos, "⚔️ CHANCE FOR GLORY! (+1 A/S/AP/D)", 0xFFFFD166L)
+                    UnitArchetype.DEVASTATOR_CENTURION -> spawnFloatingText(selected.pos, "🎯 TARGETING PROTOCOLS: REROLL HIT 1s (RANGED)", 0xFF4CC9F0L)
                     else -> spawnFloatingText(selected.pos, "BOUNDING LEAP!", 0xFF38D96CL)
                 }
                 val next = recomputeSelectionOverlays(
@@ -4903,7 +5051,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 u.legionaryWoundRerollBuffActive,
                 u.meleeChargeBuffActive,
                 u.deathwatchXenosBuffActive,
-                u.titusXenosBaneActive
+                u.titusXenosBaneActive,
+                u.centurionRerollHit1sActive
             )
         }
 
@@ -4958,6 +5107,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 UnitArchetype.BLADEGUARD -> spawnFloatingText(u.pos, "⚔️ REROLL 1s (HIT & SAVE)", 0xFF4CC9F0L)
                                 UnitArchetype.LEGIONARY -> spawnFloatingText(u.pos, "⛧ VETERANS: REROLL WOUND 1s!", 0xFFFFB703L)
                                 UnitArchetype.CHAOS_LORD -> spawnFloatingText(u.pos, "⚔️ CHANCE FOR GLORY! (+1 A/S/AP/D)", 0xFFFFD166L)
+                                UnitArchetype.DEVASTATOR_CENTURION -> spawnFloatingText(u.pos, "🎯 TARGETING: REROLL HIT 1s (RANGED)", 0xFF4CC9F0L)
                                 else -> spawnFloatingText(u.pos, "LEAP!", 0xFFC77DFFL)
                             }
                         }
@@ -5204,7 +5354,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         brutalisStackEarnedThisTurn = false,
                         chaosSpawnStackEarnedThisTurn = false,
                         titusBlackshieldStacksThisTurn = 0,
-                        deathwatchXenosBuffActive = false
+                        deathwatchXenosBuffActive = false,
+                        centurionRerollHit1sActive = false
                     )
                 }
             }
@@ -5213,7 +5364,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun clearTurnScopedMeleeBuffs(units: List<BattleUnit>): List<BattleUnit> =
         units.map { u ->
-            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.chaosLordGloryBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn && !u.chaosSpawnStackEarnedThisTurn && u.titusBlackshieldStacksThisTurn == 0 && !u.unholyBloodshedActive && !u.darkPactApBuffActive && !u.darkPactRerollUsed && !u.deathwatchXenosBuffActive) u
+            if (!u.meleeChargeBuffActive && !u.bladeguardRerollBuffActive && !u.chaosLordGloryBuffActive && !u.brutalisChargeBuffActive && !u.brutalisStackEarnedThisTurn && !u.chaosSpawnStackEarnedThisTurn && u.titusBlackshieldStacksThisTurn == 0 && !u.unholyBloodshedActive && !u.darkPactApBuffActive && !u.darkPactRerollUsed && !u.deathwatchXenosBuffActive && !u.centurionRerollHit1sActive) u
             else u.copy(
                 meleeChargeBuffActive = false,
                 bladeguardRerollBuffActive = false,
@@ -5223,6 +5374,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 chaosSpawnStackEarnedThisTurn = false,
                 titusBlackshieldStacksThisTurn = 0,
                 deathwatchXenosBuffActive = false,
+                centurionRerollHit1sActive = false,
                 unholyBloodshedActive = false,
                 darkPactApBuffActive = false,
                 darkPactRerollUsed = false,
@@ -5233,6 +5385,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     u.activeBuffLabel == "DARK PACT: AP-1 ALL" ||
                     u.activeBuffLabel == "UNHOLY BLOODSHED + AP-1" ||
                     u.activeBuffLabel == "+1A +1D vs XENOS" ||
+                    u.activeBuffLabel == "REROLL HIT 1s (RANGED)" ||
                     u.activeBuffLabel?.startsWith("BRUTALIS") == true
                 ) null else u.activeBuffLabel
             )
@@ -5280,7 +5433,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         brutalisStackEarnedThisTurn = false,
                         chaosSpawnStackEarnedThisTurn = false,
                         titusBlackshieldStacksThisTurn = 0,
-                        deathwatchXenosBuffActive = false
+                        deathwatchXenosBuffActive = false,
+                        centurionRerollHit1sActive = false
                     )
                 }
             }
@@ -5289,14 +5443,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun defaultWeaponModeFor(unit: BattleUnit?, allUnits: List<BattleUnit>): WeaponMode {
         if (unit == null) return WeaponMode.MAIN
-        if (!unit.isMonsterOrVehicle || !unit.template.isRangedMain) return WeaponMode.MAIN
-        if (unit.hasCharged) return WeaponMode.MELEE
+        if (!unit.canFireAllRanged || !unit.template.isRangedMain) return WeaponMode.MAIN
+        if (unit.hasCharged) return if (unit.isMonsterOrVehicle) WeaponMode.MELEE else WeaponMode.MAIN
         val candidates = listOf(
             WeaponMode.MAIN,
             WeaponMode.PISTOL,
             WeaponMode.AUX_RANGED,
             WeaponMode.AUX_RANGED_2,
-            WeaponMode.MELEE
+            if (unit.isMonsterOrVehicle) WeaponMode.MELEE else WeaponMode.MAIN
         )
         return candidates.firstOrNull { TacticalRules.canUseMode(unit, it, allUnits) } ?: WeaponMode.MAIN
     }

@@ -102,10 +102,10 @@ fun CombatDiceLogPanel(
     }
 
     GrimdarkBevelPanel(
-        cut = 7.dp,
-        borderColor = if (logs.isNotEmpty()) ImperialGold.copy(alpha = 0.85f) else pal.trimMuted,
-        topColor = PanelIronTop.copy(alpha = 0.94f),
-        bottomColor = PanelIronBottom.copy(alpha = 0.94f),
+        cut = 5.dp,
+        borderColor = if (logs.isNotEmpty()) ImperialGold.copy(alpha = 0.80f) else pal.trimMuted,
+        topColor = PanelIronTop.copy(alpha = 0.86f),
+        bottomColor = PanelIronBottom.copy(alpha = 0.86f),
         accentBarColor = ImperialGold,
         showRivets = false,
         modifier = modifier
@@ -114,27 +114,28 @@ fun CombatDiceLogPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 38.dp)
+                    .heightIn(min = 28.dp)
                     .clickable(onClick = onToggleExpanded)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
                     .testTag("dice_log_toggle_button"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Casino,
                         contentDescription = stringResource(R.string.dice_log_title),
                         tint = ImperialGold,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                     Text(
                         text = "${stringResource(R.string.dice_log_title)} (${logs.size})",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
                         color = ImperialGold,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -145,6 +146,7 @@ fun CombatDiceLogPanel(
                         Text(
                             text = "• ${latest.resultSummary}",
                             style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
                             color = if (latest.isSuccess) EmeraldBuff else TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -159,7 +161,7 @@ fun CombatDiceLogPanel(
                         stringResource(R.string.dice_log_expand)
                     },
                     tint = WarmAmber,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
 
@@ -170,17 +172,18 @@ fun CombatDiceLogPanel(
                         Text(
                             text = stringResource(R.string.dice_log_empty),
                             style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
                             color = TextMuted,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
                         )
                     } else {
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 78.dp, max = maxBodyHeight)
+                                .heightIn(min = 48.dp, max = maxBodyHeight)
                                 .testTag("dice_log_list")
                         ) {
                             items(
@@ -210,11 +213,11 @@ private fun CombatDiceLogEntryCard(entry: CombatLogEntry) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(CardSlate.copy(alpha = 0.92f))
-            .border(1.dp, borderCol, cardShape)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .background(CardSlate.copy(alpha = 0.88f))
+            .border(0.8.dp, borderCol, cardShape)
+            .padding(horizontal = 5.dp, vertical = 4.dp)
             .testTag("dice_log_entry_${entry.id}"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(2.5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -223,20 +226,20 @@ private fun CombatDiceLogEntryCard(entry: CombatLogEntry) {
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(CutCornerShape(3.dp))
+                        .clip(CutCornerShape(2.dp))
                         .background(entryPal.buttonSurface)
-                        .border(0.8.dp, entryPal.trimMuted, CutCornerShape(3.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .border(0.6.dp, entryPal.trimMuted, CutCornerShape(2.dp))
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp)
                 ) {
                     Text(
                         text = "R${entry.round}",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
+                        fontSize = 7.5.sp,
                         color = entryPal.headerText,
                         fontWeight = FontWeight.Bold
                     )
@@ -244,28 +247,29 @@ private fun CombatDiceLogEntryCard(entry: CombatLogEntry) {
                 Text(
                     text = entry.title,
                     style = MaterialTheme.typography.labelSmall,
+                    fontSize = 9.sp,
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(3.dp))
             Box(
                 modifier = Modifier
-                    .clip(CutCornerShape(3.dp))
+                    .clip(CutCornerShape(2.dp))
                     .background(if (entry.isSuccess) EmeraldSurface else CrimsonSurface)
                     .border(
-                        0.8.dp,
+                        0.6.dp,
                         if (entry.isSuccess) EmeraldBorder else CrimsonBright.copy(alpha = 0.7f),
-                        CutCornerShape(3.dp)
+                        CutCornerShape(2.dp)
                     )
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                    .padding(horizontal = 4.dp, vertical = 0.5.dp)
             ) {
                 Text(
                     text = entry.resultSummary,
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 7.5.sp,
                     color = if (entry.isSuccess) EmeraldBuff else CrimsonSoft,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -277,7 +281,7 @@ private fun CombatDiceLogEntryCard(entry: CombatLogEntry) {
         Text(
             text = entry.subtitle,
             style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.sp,
+            fontSize = 8.sp,
             color = if (entry.isCounterOrFightFirst) WarmAmber else TextMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -296,7 +300,7 @@ private fun DiceStepDetailBlock(
     entryId: Long = 0L
 ) {
     var rollTrigger by remember { mutableIntStateOf(0) }
-    val blockShape = remember { CutCornerShape(4.dp) }
+    val blockShape = remember { CutCornerShape(3.dp) }
     val isSaveOrFnp = step.phaseName == "SAVE" || step.phaseName == "FNP"
     val phaseColor = when (step.phaseName) {
         "HIT" -> TacticalCyan
@@ -306,13 +310,9 @@ private fun DiceStepDetailBlock(
         "DARK PACT", "CHARGE" -> CrimsonSoft
         else -> EmeraldBuff
     }
-    val passRuleBadge = when (step.phaseName) {
-        "HIT" -> "PASS ${step.targetNeeded}+ → WOUND"
-        "WOUND" -> "PASS ${step.targetNeeded}+ → SAVE"
-        "SAVE" -> if (step.targetNeeded > 6) "NO SAVE (7+)" else "PASS ${step.targetNeeded}+ → BLOCK"
-        "FNP" -> "PASS ${step.targetNeeded}+ → IGNORE DMG"
-        "CHARGE" -> "NEED ${step.targetNeeded}+ (2D6)"
-        "DARK PACT" -> "PASS ${step.targetNeeded}+ (2D6)"
+    val shortTarget = when (step.phaseName) {
+        "HIT", "WOUND", "FNP", "CHARGE", "DARK PACT" -> "${step.targetNeeded}+"
+        "SAVE" -> if (step.targetNeeded > 6) "7+" else "${step.targetNeeded}+"
         else -> null
     }
 
@@ -321,9 +321,9 @@ private fun DiceStepDetailBlock(
             .fillMaxWidth()
             .clip(blockShape)
             .background(RowSlate)
-            .border(0.8.dp, DividerIron, blockShape)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+            .border(0.6.dp, DividerIron, blockShape)
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -332,24 +332,36 @@ private fun DiceStepDetailBlock(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = step.phaseName,
                     fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     color = phaseColor,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
                 )
+                if (shortTarget != null) {
+                    Text(
+                        text = shortTarget,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 7.5.sp,
+                        color = phaseColor.copy(alpha = 0.85f),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
                 Text(
                     text = step.stepLabel,
                     fontFamily = if (isSaveOrFnp) JetBrainsMonoFontFamily else null,
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
+                    fontSize = 8.sp,
                     color = if (isSaveOrFnp) Color.White else TextPrimary,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -358,20 +370,12 @@ private fun DiceStepDetailBlock(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Text(
-                    text = "Roll ${step.rolled}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
-                    color = TextMuted,
-                    maxLines = 1,
-                    softWrap = false
-                )
                 Text(
                     text = "✓${step.passed}",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     color = EmeraldBuff,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -380,29 +384,9 @@ private fun DiceStepDetailBlock(
                 Text(
                     text = "✗${step.failed}",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     color = if (step.failed > 0) CrimsonSoft else TextMuted,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        if (passRuleBadge != null) {
-            Box(
-                modifier = Modifier
-                    .clip(CutCornerShape(2.5.dp))
-                    .background(InputDark.copy(alpha = 0.85f))
-                    .border(0.6.dp, phaseColor.copy(alpha = 0.45f), CutCornerShape(2.5.dp))
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = passRuleBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 8.5.sp,
-                    color = phaseColor,
-                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -413,21 +397,21 @@ private fun DiceStepDetailBlock(
             Text(
                 text = step.note,
                 style = MaterialTheme.typography.labelSmall,
-                fontSize = 9.sp,
+                fontSize = 7.5.sp,
                 color = WarmAmber,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
         if (step.diceValues.isNotEmpty()) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                verticalArrangement = Arrangement.spacedBy(2.5.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { rollTrigger++ }
-                    .padding(vertical = 2.dp)
+                    .padding(vertical = 1.dp)
                     .testTag("step_dice_row_${step.phaseName}")
             ) {
                 step.diceValues.forEachIndexed { index, die ->
@@ -443,11 +427,11 @@ private fun DiceStepDetailBlock(
 
         if (step.rerolls.isNotEmpty()) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 1.dp)
+                    .padding(top = 0.5.dp)
                     .testTag("step_rerolls_${step.phaseName}")
             ) {
                 step.rerolls.forEach { rr ->
@@ -456,15 +440,15 @@ private fun DiceStepDetailBlock(
                     val chipBorder = if (rr.passed) EmeraldBorder else CrimsonBright.copy(alpha = 0.7f)
                     Box(
                         modifier = Modifier
-                            .clip(CutCornerShape(3.dp))
+                            .clip(CutCornerShape(2.dp))
                             .background(chipBg)
-                            .border(0.7.dp, chipBorder, CutCornerShape(3.dp))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .border(0.5.dp, chipBorder, CutCornerShape(2.dp))
+                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
                     ) {
                         Text(
                             text = "↻#${rr.dieIndex + 1}: ${rr.originalValue}→${rr.newValue} ${if (rr.passed) "✓" else "✗"}",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 8.5.sp,
+                            fontSize = 7.sp,
                             color = chipFg,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -523,9 +507,9 @@ private fun Tumbling3DDice(
         squashX = 1f
         squashY = 1f
     } else if (t < 0.55f) {
-        // Phase 1: Free fall drop under tabletop gravity from 14dp height
+        // Phase 1: Free fall drop under tabletop gravity from 9dp height
         val p = t / 0.55f
-        heightDp = 14f * (1f - p * p)
+        heightDp = 9f * (1f - p * p)
         if (t > 0.48f) {
             val f = (t - 0.48f) / 0.07f
             squashY = 1f - 0.18f * f
@@ -535,9 +519,9 @@ private fun Tumbling3DDice(
             squashX = 0.95f
         }
     } else if (t < 0.82f) {
-        // Phase 2: First rebound bounce (apex 4.2dp)
+        // Phase 2: First rebound bounce (apex 2.8dp)
         val p = (t - 0.55f) / 0.27f
-        heightDp = 4f * 4.2f * p * (1f - p)
+        heightDp = 4f * 2.8f * p * (1f - p)
         if (t < 0.62f) {
             val f = 1f - (t - 0.55f) / 0.07f
             squashY = 1f - 0.18f * f
@@ -551,9 +535,9 @@ private fun Tumbling3DDice(
             squashX = 1f
         }
     } else {
-        // Phase 3: Settle micro-hop (apex 1.2dp)
+        // Phase 3: Settle micro-hop (apex 0.8dp)
         val p = (t - 0.82f) / 0.18f
-        heightDp = 4f * 1.2f * p * (1f - p)
+        heightDp = 4f * 0.8f * p * (1f - p)
         if (t < 0.88f) {
             val f = 1f - (t - 0.82f) / 0.06f
             squashY = 1f - 0.08f * f
@@ -575,7 +559,7 @@ private fun Tumbling3DDice(
     val rotZ = (140f + (index % 2) * 80f) * spinSignZ * decay
 
     // Dynamic contact shadow beneath the die
-    val normHeight = (heightDp / 14f).coerceIn(0f, 1f)
+    val normHeight = (heightDp / 9f).coerceIn(0f, 1f)
     val shadowAlpha = if (t >= 1f) 0.50f else (0.50f - normHeight * 0.35f).coerceIn(0.12f, 0.50f)
     val shadowScaleX = 1.0f + normHeight * 0.35f
     val shadowScaleY = 0.50f + normHeight * 0.20f
@@ -594,7 +578,7 @@ private fun Tumbling3DDice(
 
     Box(
         modifier = Modifier
-            .size(width = 22.dp, height = 24.dp)
+            .size(width = 15.dp, height = 17.dp)
             .clickable { individualTrigger++ }
             .testTag("die_item_${step.phaseName}_$index"),
         contentAlignment = Alignment.BottomCenter
@@ -602,22 +586,22 @@ private fun Tumbling3DDice(
         // Tabletop contact shadow
         Box(
             modifier = Modifier
-                .padding(bottom = 1.dp)
-                .size(width = 16.dp, height = 6.dp)
+                .padding(bottom = 0.5.dp)
+                .size(width = 11.dp, height = 4.dp)
                 .align(Alignment.BottomCenter)
                 .graphicsLayer {
                     this.scaleX = shadowScaleX
                     this.scaleY = shadowScaleY
                     this.alpha = shadowAlpha
                 }
-                .background(Color.Black.copy(alpha = 0.75f), CutCornerShape(3.dp))
+                .background(Color.Black.copy(alpha = 0.75f), CutCornerShape(2.dp))
         )
 
         // 3D physics-tumbling dice cube
         Box(
             modifier = Modifier
-                .padding(bottom = 2.dp)
-                .size(width = 19.dp, height = 19.dp)
+                .padding(bottom = 1.dp)
+                .size(width = 13.dp, height = 13.dp)
                 .align(Alignment.BottomCenter)
                 .graphicsLayer {
                     cameraDistance = 14f * density
@@ -628,16 +612,16 @@ private fun Tumbling3DDice(
                     this.scaleX = squashX
                     this.scaleY = squashY
                 }
-                .clip(CutCornerShape(2.5.dp))
+                .clip(CutCornerShape(2.dp))
                 .background(bg)
-                .border(if (rerollInfo != null && !isTumbling) 1.2.dp else 0.9.dp, border, CutCornerShape(2.5.dp)),
+                .border(if (rerollInfo != null && !isTumbling) 1.dp else 0.7.dp, border, CutCornerShape(2.dp)),
             contentAlignment = Alignment.Center
         ) {
             // Subtle 3D top bevel edge highlight
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.5.dp)
+                    .height(1.dp)
                     .align(Alignment.TopCenter)
                     .background(Color.White.copy(alpha = 0.20f))
             )
@@ -645,7 +629,7 @@ private fun Tumbling3DDice(
             Text(
                 text = displayedValue.toString(),
                 style = MaterialTheme.typography.labelSmall,
-                fontSize = 9.5.sp,
+                fontSize = 7.5.sp,
                 color = fg,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -655,12 +639,12 @@ private fun Tumbling3DDice(
             if (rerollInfo != null && !isTumbling) {
                 Text(
                     text = "↻",
-                    fontSize = 6.5.sp,
+                    fontSize = 5.sp,
                     color = if (rerollInfo.passed) TacticalCyan else CrimsonSoft,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 1.dp)
+                        .padding(end = 0.5.dp)
                 )
             }
         }

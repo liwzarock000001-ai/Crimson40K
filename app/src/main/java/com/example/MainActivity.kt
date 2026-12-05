@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
                                 onAddUnit = vm::addRosterUnitForPlayer,
                                 onRemoveSlot = vm::removeRosterSlotForPlayer,
                                 onSetSlotWeapon = vm::setRosterSlotWeapon,
+                                onSetSlotSquadSize = vm::setRosterSlotSquadSize,
                                 onEditTemplate = vm::openStatEditor,
                                 onCloseEditor = vm::closeStatEditor,
                                 onSaveTemplate = vm::saveEditedTemplate,
@@ -613,6 +614,7 @@ private fun CoopFlowHost(
                         onAddUnitForPlayer = vm::addCoopUnitForPlayer,
                         onRemoveCoopUnit = vm::removeCoopUnit,
                         onSetCoopUnitWeapon = vm::setCoopUnitWeapon,
+                        onSetCoopUnitSquadSize = vm::setCoopUnitSquadSize,
                         onToggleAiOpposition = vm::toggleCoopAiOpposition,
                         onSelectLocalClientSlot = { slot ->
                             onlineVm.clearJoinError()

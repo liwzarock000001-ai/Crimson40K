@@ -34,6 +34,7 @@ object UnitMeshSculptor3D {
             UnitArchetype.DREADNOUGHT,
             UnitArchetype.BRUTALIS_DREADNOUGHT -> buildUltramarineDreadnought(m)
             UnitArchetype.TERMINATOR -> buildAssaultTerminator(m, useLightningClaws = variant == "CLAWS")
+            UnitArchetype.DEVASTATOR_CENTURION -> buildDevastatorCenturion(m)
             UnitArchetype.CHAOS_TERMINATOR -> buildChaosTerminator(m)
             UnitArchetype.INCURSOR -> buildUltramarineIncursor(m)
             UnitArchetype.BLADEGUARD,
@@ -3256,6 +3257,41 @@ object UnitMeshSculptor3D {
         } else {
             m.addOrientedBox(0.035f * s, by + 0.300f * s, 0.065f * s, 0.028f * s, 0.160f * s, 0.025f * s, rotXDeg = 45f, r = leatherR, g = leatherG, b = leatherB)
         }
+    }
+
+    private fun buildDevastatorCenturion(m: MeshAccumulator) {
+        val s = 1.08f
+        m.addCylinder(0f, 0.002f, 0f, 0.235f, 0.225f, 0.030f, 18, 0.22f, 0.24f, 0.28f)
+        m.addCylinder(0f, 0.030f, 0f, 0.225f, 0.218f, 0.006f, 18, 0.28f, 0.26f, 0.22f)
+        val by = 0.036f
+        // Heavy hydraulic Centurion legs
+        for (side in floatArrayOf(-1f, 1f)) {
+            val fz = side * 0.125f * s
+            m.addOrientedBox(0.035f * s, by + 0.025f * s, fz, 0.160f * s, 0.050f * s, 0.110f * s, r = BLUE_DK_R, g = BLUE_DK_G, b = BLUE_DK_B)
+            m.addOrientedCylinder(0.015f * s, by + 0.055f * s, fz, 0.015f * s, by + 0.285f * s, fz, 0.088f * s, 0.078f * s, 10, r = BLUE_R, g = BLUE_G, b = BLUE_B)
+            m.addOrientedBox(0.092f * s, by + 0.185f * s, fz, 0.035f * s, 0.095f * s, 0.076f * s, r = GOLD_R, g = GOLD_G, b = GOLD_B)
+        }
+        // Broad Centurion siege torso + chest bolters
+        m.addOrientedBox(0f, by + 0.445f * s, 0f, 0.260f * s, 0.280f * s, 0.300f * s, r = BLUE_R, g = BLUE_G, b = BLUE_B)
+        m.addOrientedBox(0.138f * s, by + 0.460f * s, 0f, 0.040f * s, 0.120f * s, 0.160f * s, r = GOLD_R, g = GOLD_G, b = GOLD_B)
+        for (bz in floatArrayOf(-0.045f, 0.045f)) {
+            m.addOrientedCylinder(0.145f * s, by + 0.455f * s, bz * s, 0.225f * s, by + 0.455f * s, bz * s, 0.018f * s, 0.016f * s, 8, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+        }
+        // Embedded Centurion helmet
+        m.addOrientedBox(0.020f * s, by + 0.615f * s, 0f, 0.120f * s, 0.105f * s, 0.115f * s, r = BLUE_HI_R, g = BLUE_HI_G, b = BLUE_HI_B)
+        m.addOrientedBox(0.082f * s, by + 0.625f * s, -0.024f * s, 0.015f * s, 0.014f * s, 0.022f * s, r = 0.95f, g = 0.25f, b = 0.20f, a = E)
+        m.addOrientedBox(0.082f * s, by + 0.625f * s, 0.024f * s, 0.015f * s, 0.014f * s, 0.022f * s, r = 0.95f, g = 0.25f, b = 0.20f, a = E)
+        // Massive Centurion pauldrons & twin-linked Heavy Bolter / Siege Drill arms
+        for (side in floatArrayOf(-1f, 1f)) {
+            val pz = side * 0.215f * s
+            m.addOrientedBox(0f, by + 0.540f * s, pz, 0.210f * s, 0.150f * s, 0.140f * s, r = BLUE_R, g = BLUE_G, b = BLUE_B)
+            m.addOrientedBox(0f, by + 0.610f * s, pz, 0.218f * s, 0.026f * s, 0.148f * s, r = GOLD_R, g = GOLD_G, b = GOLD_B)
+            m.addOrientedBox(0.110f * s, by + 0.390f * s, pz, 0.240f * s, 0.110f * s, 0.105f * s, r = IRON_R, g = IRON_G, b = IRON_B)
+            m.addOrientedCylinder(0.220f * s, by + 0.395f * s, pz - 0.020f * s, 0.380f * s, by + 0.395f * s, pz - 0.020f * s, 0.018f * s, 0.016f * s, 8, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+            m.addOrientedCylinder(0.220f * s, by + 0.395f * s, pz + 0.020f * s, 0.380f * s, by + 0.395f * s, pz + 0.020f * s, 0.018f * s, 0.016f * s, 8, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+        }
+        // Heavy ammunition backpack
+        m.addOrientedBox(-0.175f * s, by + 0.495f * s, 0f, 0.145f * s, 0.245f * s, 0.230f * s, r = IRON_R, g = IRON_G, b = IRON_B)
     }
 
     private fun baseYOr(v: Float): Float = v

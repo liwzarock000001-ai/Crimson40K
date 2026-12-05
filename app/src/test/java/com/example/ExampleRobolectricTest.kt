@@ -319,14 +319,16 @@ class ExampleRobolectricTest {
     val roster = listOf(
       com.example.model.RosterSlot("s1", "legionaries", com.example.model.LegionaryWeaponChoice.BOLTGUN.name),
       com.example.model.RosterSlot("s2", "legionaries", com.example.model.LegionaryWeaponChoice.CHAINSWORD.name),
-      com.example.model.RosterSlot("s3", "terminators", com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS.name)
+      com.example.model.RosterSlot("s3", "terminators", com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS.name),
+      com.example.model.RosterSlot("s4", "devastator_centurion", squadSizeOverride = 6)
     )
     val rosterJson = com.example.engine.DefaultCatalog.serializeRoster(roster)
     val restoredRoster = com.example.engine.DefaultCatalog.deserializeRoster(rosterJson, emptyList())
-    assertEquals(3, restoredRoster.size)
+    assertEquals(4, restoredRoster.size)
     assertEquals("BOLTGUN", restoredRoster[0].weaponOption)
     assertEquals("CHAINSWORD", restoredRoster[1].weaponOption)
     assertEquals("LIGHTNING_CLAWS", restoredRoster[2].weaponOption)
+    assertEquals(6, restoredRoster[3].squadSizeOverride)
 
     // 2. Co-op lobby snapshot preserves per-unit weaponOption for Host & Clients
     val lobbyState = com.example.model.CoopState(

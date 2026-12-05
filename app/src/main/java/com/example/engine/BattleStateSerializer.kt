@@ -33,6 +33,7 @@ object BattleStateSerializer {
                 put("uid", u.uid)
                 put("templateId", u.template.id)
                 put("weaponOption", u.template.activeWeaponOptionKey())
+                put("squadSize", u.template.squadSize)
                 put("faction", u.faction.name)
                 put("x", u.x)
                 put("y", u.y)
@@ -94,6 +95,7 @@ object BattleStateSerializer {
                 put("titusBlackshieldStacksThisTurn", u.titusBlackshieldStacksThisTurn)
                 put("deathwatchXenosBuffActive", u.deathwatchXenosBuffActive)
                 put("innerCircleMeleeStacks", u.innerCircleMeleeStacks)
+                put("centurionRerollHit1sActive", u.centurionRerollHit1sActive)
             })
         }
         return arr.toString()
@@ -109,7 +111,8 @@ object BattleStateSerializer {
                 val tplId = o.getString("templateId")
                 val rawTpl = templates[tplId] ?: DefaultCatalog.defaultTemplates.first()
                 val wOpt = o.optString("weaponOption", "")
-                val tpl = if (wOpt.isNotBlank()) rawTpl.resolveWeaponOption(wOpt) else rawTpl
+                val sqOverride = if (o.has("squadSize")) o.optInt("squadSize", rawTpl.squadSize).takeIf { it > 0 } else null
+                val tpl = (if (wOpt.isNotBlank()) rawTpl.resolveWeaponOption(wOpt) else rawTpl).resolveSquadSize(sqOverride)
                 val faction = runCatching { Faction.valueOf(o.getString("faction")) }.getOrDefault(tpl.faction)
                 val facing = runCatching { Facing.valueOf(o.getString("facing")) }.getOrDefault(Facing.EAST)
                 val x = o.getInt("x")
@@ -181,7 +184,8 @@ object BattleStateSerializer {
                         titusBlackshieldMeleeStacks = o.optInt("titusBlackshieldMeleeStacks", 0).coerceIn(0, 5),
                         titusBlackshieldStacksThisTurn = o.optInt("titusBlackshieldStacksThisTurn", 0).coerceIn(0, 2),
                         deathwatchXenosBuffActive = o.optBoolean("deathwatchXenosBuffActive", false),
-                        innerCircleMeleeStacks = o.optInt("innerCircleMeleeStacks", 0).coerceIn(0, 2)
+                        innerCircleMeleeStacks = o.optInt("innerCircleMeleeStacks", 0).coerceIn(0, 2),
+                        centurionRerollHit1sActive = o.optBoolean("centurionRerollHit1sActive", false)
                     )
                 )
             }
@@ -601,6 +605,7 @@ object BattleStateSerializer {
                 if (u.weaponOption.isNotBlank()) {
                     put("weaponOption", u.weaponOption)
                 }
+                u.squadSizeOverride?.let { put("squadSizeOverride", it) }
             })
         }
         obj.put("assignedUnits", unitsArr)
@@ -635,7 +640,8 @@ object BattleStateSerializer {
                         entryId = uo.getString("entryId"),
                         ownerPlayerId = uo.getString("ownerPlayerId"),
                         templateId = uo.getString("templateId"),
-                        weaponOption = uo.optString("weaponOption", "")
+                        weaponOption = uo.optString("weaponOption", ""),
+                        squadSizeOverride = if (uo.has("squadSizeOverride")) uo.optInt("squadSizeOverride", 0).takeIf { it > 0 } else null
                     )
                 )
             }
@@ -701,6 +707,7 @@ object BattleStateSerializer {
                 if (u.weaponOption.isNotBlank()) {
                     put("weaponOption", u.weaponOption)
                 }
+                u.squadSizeOverride?.let { put("squadSizeOverride", it) }
             })
         }
         return arr.toString()
@@ -716,7 +723,8 @@ object BattleStateSerializer {
                     entryId = o.getString("entryId"),
                     ownerPlayerId = o.getString("ownerPlayerId"),
                     templateId = o.getString("templateId"),
-                    weaponOption = o.optString("weaponOption", "")
+                    weaponOption = o.optString("weaponOption", ""),
+                    squadSizeOverride = if (o.has("squadSizeOverride")) o.optInt("squadSizeOverride", 0).takeIf { it > 0 } else null
                 )
             }
         } catch (_: Exception) {

@@ -199,8 +199,8 @@ fun BattleScreen(
             .background(VoidObsidian)
     ) {
         val density = LocalDensity.current
-        val maxLogBodyHeight = (maxHeight * 0.35f).coerceIn(100.dp, 220.dp)
-        val logPanelWidth = (maxWidth * 0.38f).coerceIn(250.dp, 316.dp)
+        val maxLogBodyHeight = (maxHeight * 0.22f).coerceIn(68.dp, 136.dp)
+        val logPanelWidth = (maxWidth * 0.26f).coerceIn(170.dp, 218.dp)
         val maxLeftDragPx = with(density) { (maxWidth - logPanelWidth - 16.dp).coerceAtLeast(0.dp).toPx() }
         val maxDownDragPx = with(density) { (maxHeight - 160.dp).coerceAtLeast(0.dp).toPx() }
         viewingSkillInfoTemplate?.let { template ->
@@ -1405,6 +1405,12 @@ private fun UnitStatusCard(
                     }
                     if (unit.darkPactApBuffActive) {
                         StatPill("DARK PACT", "AP-1 ALL", WarmAmber)
+                    }
+                    if (unit.isDevastatorCenturion) {
+                        StatPill("ARMOUR", "LD6+: -1D & 5++", ImperialGold)
+                    }
+                    if (unit.centurionRerollHit1sActive) {
+                        StatPill("TARGETING", "RR HIT 1s (RANGED)", TacticalCyan)
                     }
                     if (unit.template.baseDiameterMm > 32) {
                         StatPill("BASE", "${unit.template.baseDiameterMm}mm", ImperialGold)
@@ -2769,7 +2775,7 @@ private fun ActionDock(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-            if (selected != null && selected.isMonsterOrVehicle && selected.template.isRangedMain) {
+            if (selected != null && selected.canFireAllRanged && selected.template.isRangedMain) {
                 val mainReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.MAIN, allUnits)
                 val isMainOn = weaponMode == WeaponMode.MAIN
                 val mainTitle = when {
@@ -2808,7 +2814,7 @@ private fun ActionDock(
                     selected.template.pistolMelta > 0 -> "Melta"
                     else -> "Gun"
                 }
-                val pistolFired = if (selected.isMonsterOrVehicle) selected.hasFiredPistol else selected.hasShot
+                val pistolFired = if (selected.canFireAllRanged) selected.hasFiredPistol else selected.hasShot
                 val pistolSubtitle = when {
                     !selected.template.pistolIsPistol && !selected.isMonsterOrVehicle && isEngaged -> "IN MELEE"
                     selected.hasAdvanced -> "NO ADV"
@@ -2837,11 +2843,12 @@ private fun ActionDock(
                 val isAuxOn = weaponMode == WeaponMode.AUX_RANGED
                 val auxTitle = when {
                     aux.name.contains("Icarus", ignoreCase = true) -> "Icarus"
+                    aux.name.contains("Centurion", ignoreCase = true) -> "C.Bolters"
                     aux.name.contains("Melta", ignoreCase = true) -> "Meltagun"
                     aux.name.contains("Plasma", ignoreCase = true) -> "Plasmagun"
                     else -> "Gun 2"
                 }
-                val auxFired = if (selected.isMonsterOrVehicle) selected.hasFiredAux else selected.hasShot
+                val auxFired = if (selected.canFireAllRanged) selected.hasFiredAux else selected.hasShot
                 val auxSubtitle = when {
                     isEngaged && !aux.pistol && !selected.isMonsterOrVehicle -> "IN MELEE"
                     selected.hasAdvanced && !aux.assault -> "NO ADV"
@@ -2873,7 +2880,7 @@ private fun ActionDock(
                     aux2.name.contains("Fragstorm", ignoreCase = true) -> "Fragstorm"
                     else -> aux2.name.take(9)
                 }
-                val aux2Fired = if (selected.isMonsterOrVehicle) selected.hasFiredAux2 else selected.hasShot
+                val aux2Fired = if (selected.canFireAllRanged) selected.hasFiredAux2 else selected.hasShot
                 val aux2Sub = when {
                     isEngaged && !aux2.pistol && !selected.isMonsterOrVehicle -> "IN MELEE"
                     selected.hasAdvanced && !aux2.assault -> "NO ADV"
@@ -2895,7 +2902,7 @@ private fun ActionDock(
                 )
             }
 
-            if (selected != null && selected.isMonsterOrVehicle && selected.template.isRangedMain && selected.template.meleeAttacks > 0) {
+            if (selected != null && selected.canFireAllRanged && selected.template.isRangedMain && selected.template.meleeAttacks > 0) {
                 val meleeReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.MELEE, allUnits)
                 val isMeleeOn = weaponMode == WeaponMode.MELEE
                 val meleeTitle = when {
@@ -3051,12 +3058,13 @@ private fun ActionDock(
                 val isLegionary = selected.template.archetype == UnitArchetype.LEGIONARY
                 val isChaosLord = selected.template.archetype == UnitArchetype.CHAOS_LORD
                 val isDreadnought = selected.template.archetype == UnitArchetype.DREADNOUGHT
+                val isCenturion = selected.template.archetype == UnitArchetype.DEVASTATOR_CENTURION
                 val isHonourHero = selected.hasHonourOfUltramar
                 val isMeleeSkill = TacticalRules.modeUsesMelee(selected, WeaponMode.SKILL)
-                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isChaosLord || isHonourHero || isDreadnought
+                val isUtilitySkill = isTerminator || isBiovore || isSporeMine || selected.template.archetype == UnitArchetype.HORMAGAUNT || isLeaper || isAssaultMarine || isBladeguard || isLegionary || isChaosLord || isHonourHero || isDreadnought || isCenturion
                 val skillReady = enabled && TacticalRules.canUseMode(selected, WeaponMode.SKILL, allUnits)
                 val isSkillOn = weaponMode == WeaponMode.SKILL
-                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || selected.chaosLordGloryBuffActive || isHonourHero || isDreadnought
+                val isBuffActive = selected.isCloaked || selected.meleeChargeBuffActive || selected.bladeguardRerollBuffActive || selected.legionaryWoundRerollBuffActive || selected.chaosLordGloryBuffActive || selected.centurionRerollHit1sActive || isHonourHero || isDreadnought
                 val skillSubtitle = when {
                     isDreadnought -> "AUTO -1W"
                     isHonourHero -> "AUTO 2+"
@@ -3064,6 +3072,9 @@ private fun ActionDock(
                     isBuffActive -> "ACTIVE 1T"
                     selected.skillCooldownLeft > 0 -> "CD ${selected.skillCooldownLeft}"
                     isChaosLord -> "+1 A/S/AP/D"
+                    isCenturion && selected.hasCharged -> "MELEE"
+                    isCenturion && isEngaged -> "IN MELEE"
+                    isCenturion -> "RR HIT 1s"
                     isBiovore && selected.hasShot -> "SEEDED"
                     isBiovore && isEngaged -> "IN MELEE"
                     isBiovore && selected.hasAdvanced -> "NO ADV"
@@ -3087,6 +3098,7 @@ private fun ActionDock(
                 ActionDockButton(
                     title = when {
                         isDreadnought -> "Duty"
+                        isCenturion -> "Targeting"
                         isHonourHero -> "Honour"
                         isChaosLord -> "Glory"
                         isTerminator -> "Teleport"

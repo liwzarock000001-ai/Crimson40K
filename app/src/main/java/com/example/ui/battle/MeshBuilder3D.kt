@@ -904,6 +904,7 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR to "")
                 archetypeMeshes.remove(UnitArchetype.DEATHWATCH_BLACKSHIELD to "")
                 archetypeMeshes.remove(UnitArchetype.INNER_CIRCLE_COMPANION to "")
+                archetypeMeshes.remove(UnitArchetype.DEVASTATOR_CENTURION to "")
             }
             synchronized(archetypeLodMeshes) {
                 archetypeLodMeshes.clear()
@@ -988,6 +989,19 @@ object MeshCatalog3D {
                         GlbLoader3D.loadMesh(
                             stream = stream,
                             targetHeight = 0.923f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.DEVASTATOR_CENTURION) {
+                    loadGlbSafe(
+                        "devastator_centurion_heavybolter_boltrifle.glb",
+                        "Devastator_Centurion_Heavybolter_Boltrifle.glb",
+                        "devastator_centurion.glb"
+                    ) { stream ->
+                        GlbLoader3D.loadMesh(
+                            stream = stream,
+                            targetHeight = 0.98f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )

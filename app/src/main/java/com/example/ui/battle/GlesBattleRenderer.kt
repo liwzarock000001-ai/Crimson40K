@@ -447,9 +447,14 @@ class GlesBattleRenderer(
             val uz = vis[1]
 
             val count = unit.aliveModels.coerceIn(1, 20)
-            val isDread = unit.template.archetype == UnitArchetype.DREADNOUGHT ||
-                unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT
-            val squadRadius = if (isDread) 2.2f else (0.8f + count * 0.12f).coerceIn(1.2f, 2.6f)
+            val archetype = unit.template.archetype
+            val isDread = archetype == UnitArchetype.DREADNOUGHT ||
+                archetype == UnitArchetype.BRUTALIS_DREADNOUGHT
+            val isLargeMonsterOrWalker = isDread ||
+                archetype == UnitArchetype.CARNIFEX ||
+                archetype == UnitArchetype.HIVE_TYRANT ||
+                archetype == UnitArchetype.BIOVORE
+            val squadRadius = if (isLargeMonsterOrWalker) 2.25f else (0.95f + count * 0.13f).coerceIn(1.35f, 2.8f)
             val squadInFrustum = isSphereInFrustum(ux, 0.5f, uz, squadRadius)
             if (!squadInFrustum) {
                 // Squad is completely off-screen; skip UI rings, arrows, and model transforms
@@ -531,14 +536,36 @@ class GlesBattleRenderer(
             }
             drawVbo(arrowVbo, arrowR, arrowG, arrowB, 0.92f, unlit = true)
 
-            val shadowScale = if (isDread) 1.85f else if (count == 1) 1.08f else 0.58f
-            val useClaws = unit.template.archetype == UnitArchetype.TERMINATOR && (
+            val shadowScale = when {
+                isDread -> 1.85f
+                archetype == UnitArchetype.CARNIFEX -> 1.78f
+                archetype == UnitArchetype.HIVE_TYRANT -> 1.65f
+                archetype == UnitArchetype.BIOVORE -> 1.48f
+                archetype == UnitArchetype.SPORE_MINE -> 0.72f
+                count == 1 -> 1.08f
+                archetype == UnitArchetype.WARRIOR ||
+                    archetype == UnitArchetype.CHAOS_SPAWN ||
+                    archetype == UnitArchetype.DEVASTATOR_CENTURION -> 0.78f
+                archetype == UnitArchetype.TERMINATOR ||
+                    archetype == UnitArchetype.CHAOS_TERMINATOR ||
+                    archetype == UnitArchetype.BLADEGUARD ||
+                    archetype == UnitArchetype.INNER_CIRCLE_COMPANION ||
+                    archetype == UnitArchetype.VON_RYANS_LEAPER ||
+                    archetype == UnitArchetype.POSSESSED ||
+                    archetype == UnitArchetype.POSSESSED_CHAMPION -> 0.68f
+                archetype == UnitArchetype.TERMAGANT ||
+                    archetype == UnitArchetype.HORMAGAUNT ||
+                    archetype == UnitArchetype.TRAITOR_GUARDSMAN ||
+                    archetype == UnitArchetype.GENESTEALER -> 0.52f
+                else -> 0.62f
+            }
+            val useClaws = archetype == UnitArchetype.TERMINATOR && (
                 unit.template.terminatorWeapon == com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS ||
                     (unit.template.terminatorWeapon == null &&
                         unit.template.mainWeaponName.contains("claw", ignoreCase = true) &&
                         !unit.template.mainWeaponName.contains("hammer", ignoreCase = true))
                 )
-            val useLegionaryChainsword = unit.template.archetype == UnitArchetype.LEGIONARY && (
+            val useLegionaryChainsword = archetype == UnitArchetype.LEGIONARY && (
                 unit.template.legionaryWeapon == com.example.model.LegionaryWeaponChoice.CHAINSWORD ||
                     (unit.template.legionaryWeapon == null &&
                         !unit.template.isRangedMain &&
@@ -547,13 +574,13 @@ class GlesBattleRenderer(
 
             val hasAttachedLeader = unit.attachedLeaderUid != null
             for (mIdx in 0 until count) {
-                val isTraitorGuards = unit.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN
+                val isTraitorGuards = archetype == UnitArchetype.TRAITOR_GUARDSMAN
                 val subVariant = when {
                     useClaws -> "CLAWS"
                     useLegionaryChainsword -> "CHAINSWORD"
                     isTraitorGuards && mIdx == 0 -> "SERGEANT"
                     isTraitorGuards -> "TROOPER"
-                    unit.template.archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
+                    archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
                     else -> ""
                 }
                 val ox: Float
@@ -571,22 +598,11 @@ class GlesBattleRenderer(
                 val wz = uz + oz
 
                 // Fine-grained model frustum culling
-                if (!isSphereInFrustum(wx, 0.5f, wz, if (isDread) 1.5f else 0.8f)) {
+                if (!isSphereInFrustum(wx, 0.5f, wz, if (isLargeMonsterOrWalker) 1.55f else 0.95f)) {
                     continue
                 }
 
                 if (visibleModelCount < maxVisibleModels) {
-                    val item = visibleModels[visibleModelCount]
-                    item.wx = wx
-                    item.wy = if (isSelected) sin(elapsedSec * 2.25f + mIdx) * 0.02f else 0f
-                    item.wz = wz
-                    item.yawDeg = yawDeg
-                    item.scale = if (isDread) 1.72f else 1f
-                    item.shadowScale = shadowScale
-                    item.shadowOffsetX = if (isDread) 0.12f else 0.06f
-                    item.shadowOffsetZ = if (isDread) 0.10f else 0.05f
-                    item.isCloaked = unit.isCloaked
-
                     val camDx = wx - eyePos[0]
                     val camDy = 0.5f - eyePos[1]
                     val camDz = wz - eyePos[2]
@@ -598,6 +614,17 @@ class GlesBattleRenderer(
                         3 -> isSelected || (isHeroOrChampion && camDist < 16.0f) || count <= 5
                         else -> true
                     }
+
+                    val item = visibleModels[visibleModelCount]
+                    item.wx = wx
+                    item.wy = if (isSelected) sin(elapsedSec * 2.25f + mIdx) * 0.02f else 0f
+                    item.wz = wz
+                    item.yawDeg = yawDeg
+                    item.scale = modelScaleFor(archetype, subVariant, useHighPoly)
+                    item.shadowScale = shadowScale
+                    item.shadowOffsetX = if (isLargeMonsterOrWalker) 0.12f else 0.06f
+                    item.shadowOffsetZ = if (isLargeMonsterOrWalker) 0.10f else 0.05f
+                    item.isCloaked = unit.isCloaked
 
                     var mesh = if (useHighPoly) {
                         MeshCatalog3D.getUnitMesh(unit.template.archetype, subVariant)
@@ -786,6 +813,53 @@ class GlesBattleRenderer(
             else -> 2.30f
         }
         return if (unit.attachedLeaderUid != null) maxOf(baseMult, 1.48f) else baseMult
+    }
+
+    private fun modelScaleFor(
+        archetype: UnitArchetype,
+        subVariant: String,
+        useHighPoly: Boolean
+    ): Float = when (archetype) {
+        // Walkers & Heavy Monsters (60–105mm+ bases)
+        UnitArchetype.DREADNOUGHT,
+        UnitArchetype.BRUTALIS_DREADNOUGHT -> 1.72f
+        UnitArchetype.CARNIFEX -> 1.75f
+        UnitArchetype.BIOVORE -> 1.75f
+        UnitArchetype.HIVE_TYRANT -> 1.48f
+
+        // Heavy Infantry / 40–50mm Elites & Characters
+        UnitArchetype.WARRIOR -> 1.32f
+        UnitArchetype.VON_RYANS_LEAPER -> 1.38f
+        UnitArchetype.CHAOS_SPAWN -> 1.24f
+        UnitArchetype.DEVASTATOR_CENTURION -> 1.20f
+        UnitArchetype.TERMINATOR -> 1.15f
+        UnitArchetype.CHAOS_TERMINATOR -> 1.16f
+        UnitArchetype.BLADEGUARD -> 1.02f
+        UnitArchetype.INNER_CIRCLE_COMPANION -> 1.32f
+        UnitArchetype.POSSESSED -> 1.24f
+        UnitArchetype.POSSESSED_CHAMPION -> 1.14f
+        UnitArchetype.CAPTAIN -> 1.32f
+        UnitArchetype.CAPTAIN_TITUS -> 1.16f
+        UnitArchetype.TITUS_BLACKSHIELD -> 1.08f
+        UnitArchetype.MALUM_CAEDO -> 1.04f
+        UnitArchetype.CHAOS_LORD -> 1.18f
+
+        // Standard Power Armour Infantry (32mm peers)
+        UnitArchetype.INTERCESSOR -> if (useHighPoly) 1.12f else 1.30f
+        UnitArchetype.ASSAULT_MARINE -> if (useHighPoly) 1.12f else 1.30f
+        UnitArchetype.ASSAULT_INTERCESSOR -> if (useHighPoly) 1.10f else 1.30f
+        UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> if (useHighPoly) 1.12f else 1.30f
+        UnitArchetype.DEATHWATCH_BLACKSHIELD -> if (useHighPoly) 1.15f else 1.30f
+        UnitArchetype.HELLBLASTER -> 1.30f
+        UnitArchetype.INCURSOR -> if (useHighPoly) 1.24f else 1.30f
+        UnitArchetype.LEGIONARY -> if (subVariant == "CHAINSWORD") 1.22f else 1.18f
+
+        // Light Infantry & Swarm Bioforms (25–32mm peers)
+        UnitArchetype.TRAITOR_GUARDSMAN -> 1.38f
+        UnitArchetype.GENESTEALER -> 1.68f
+        UnitArchetype.HORMAGAUNT -> 1.60f
+        UnitArchetype.TERMAGANT -> 1.78f
+        UnitArchetype.SPORE_MINE -> 1.42f
     }
 
     private fun subOffsetX(count: Int, idx: Int, unitUid: String = ""): Float {

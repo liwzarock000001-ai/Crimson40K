@@ -51,6 +51,7 @@ fun SetupScreen(
     onAddUnit: (String, String) -> Unit,
     onRemoveSlot: (String, String) -> Unit,
     onSetSlotWeapon: (String, String, String) -> Unit = { _, _, _ -> },
+    onSetSlotSquadSize: (String, String, Int) -> Unit = { _, _, _ -> },
     onEditTemplate: (String) -> Unit,
     onCloseEditor: () -> Unit,
     onSaveTemplate: (UnitTemplate) -> Unit,
@@ -178,6 +179,7 @@ fun SetupScreen(
                             onAddUnit = { tplId -> onAddUnit(selectedCommander.id, tplId) },
                             onRemoveSlot = { slotId -> onRemoveSlot(selectedCommander.id, slotId) },
                             onSetSlotWeapon = { slotId, weaponOpt -> onSetSlotWeapon(selectedCommander.id, slotId, weaponOpt) },
+                            onSetSlotSquadSize = { slotId, models -> onSetSlotSquadSize(selectedCommander.id, slotId, models) },
                             onEditTemplate = onEditTemplate,
                             modifier = Modifier
                                 .weight(0.57f)
@@ -209,6 +211,7 @@ fun SetupScreen(
                             onAddUnit = { tplId -> onAddUnit(selectedCommander.id, tplId) },
                             onRemoveSlot = { slotId -> onRemoveSlot(selectedCommander.id, slotId) },
                             onSetSlotWeapon = { slotId, weaponOpt -> onSetSlotWeapon(selectedCommander.id, slotId, weaponOpt) },
+                            onSetSlotSquadSize = { slotId, models -> onSetSlotSquadSize(selectedCommander.id, slotId, models) },
                             onEditTemplate = onEditTemplate,
                             modifier = Modifier
                                 .weight(0.56f)
@@ -583,7 +586,10 @@ private fun CommanderSelectCard(
     onToggleBot: (() -> Unit)?
 ) {
     val pal = factionPalette(commander.faction)
-    val points = commander.roster.sumOf { templates[it.templateId]?.points ?: 0 }
+    val points = commander.roster.sumOf { slot ->
+        val t = templates[slot.templateId] ?: return@sumOf 0
+        t.pointsForSquadSize(slot.squadSizeOverride ?: t.startingSquadSize)
+    }
     val borderColor = when {
         selected -> ImperialGold
         commander.enabled -> pal.trimMuted
@@ -664,13 +670,17 @@ private fun SkirmishLoadoutPane(
     onAddUnit: (String) -> Unit,
     onRemoveSlot: (String) -> Unit,
     onSetSlotWeapon: (String, String) -> Unit = { _, _ -> },
+    onSetSlotSquadSize: (String, Int) -> Unit = { _, _ -> },
     onEditTemplate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pal = factionPalette(commander.faction)
     val accent = pal.primaryAccent
     val teamPoints = if (commander.teamIndex == 0) state.team1Points else state.team2Points
-    val commanderPoints = commander.roster.sumOf { state.templates[it.templateId]?.points ?: 0 }
+    val commanderPoints = commander.roster.sumOf { slot ->
+        val t = state.templates[slot.templateId] ?: return@sumOf 0
+        t.pointsForSquadSize(slot.squadSizeOverride ?: t.startingSquadSize)
+    }
     val teamRosters = remember(state.p1Roster, state.p2Roster, state.p3Roster, state.p4Roster, state.p2Enabled, state.p4Enabled, commander.teamIndex) {
         if (commander.teamIndex == 0) {
             state.rosterForPlayer("p1") + (if (state.p2Enabled) state.rosterForPlayer("p2") else emptyList())
@@ -708,11 +718,17 @@ private fun SkirmishLoadoutPane(
             t != null && (t.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || t.id == "inner_circle_companion")
         }
     }
+    val teamDevCenturionCount = remember(teamRosters, state.templates) {
+        teamRosters.count { slot ->
+            val t = state.templates[slot.templateId]
+            t != null && (t.archetype == UnitArchetype.DEVASTATOR_CENTURION || t.id == "devastator_centurion")
+        }
+    }
 
     val availableTemplates = remember(state.templates, commander.faction) {
         state.templates.values
             .filter { it.faction == commander.faction }
-            .sortedWith(compareBy<UnitTemplate> { it.category.sortOrder }.thenBy { it.points })
+            .sortedWith(compareBy<UnitTemplate> { it.category.sortOrder }.thenBy { it.startingPoints })
     }
     var selectedCategory by remember(commander.id, commander.faction) { mutableStateOf(UnitRoleCategory.ALL) }
     val categoryCounts = remember(availableTemplates) {
@@ -842,7 +858,7 @@ private fun SkirmishLoadoutPane(
                 } else {
                     items(commander.roster, key = { it.slotId }) { slot ->
                         val baseTpl = state.templates[slot.templateId]
-                        val tpl = baseTpl?.resolveWeaponOption(slot.weaponOption)
+                        val tpl = baseTpl?.resolveForSlot(slot.weaponOption, slot.squadSizeOverride)
                         val weaponOptions = tpl?.availableWeaponOptions().orEmpty()
                         val activeWeaponKey = tpl?.activeWeaponOptionKey().orEmpty()
                         Row(
@@ -864,6 +880,7 @@ private fun SkirmishLoadoutPane(
                                 val isPossessedChamp = tpl != null && (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion")
                                 val isChaosLord = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord")
                                 val isInnerCircle = tpl != null && (tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion")
+                                val isDevCenturion = tpl != null && (tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.id == "devastator_centurion")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: slot.templateId,
@@ -891,7 +908,7 @@ private fun SkirmishLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isInnerCircle) {
+                                    } else if (isInnerCircle || isDevCenturion) {
                                         Text(
                                             text = "MAX 3",
                                             style = MaterialTheme.typography.labelSmall,
@@ -904,7 +921,7 @@ private fun SkirmishLoadoutPane(
                                     val weaponSummary = if (tpl.archetype == UnitArchetype.CHAOS_LORD) {
                                         val secondName = tpl.auxMeleeProfile?.name ?: tpl.pistolWeaponName
                                         "${tpl.mainWeaponName} + $secondName"
-                                    } else if (tpl.archetype == UnitArchetype.POSSESSED_CHAMPION && tpl.auxRangedProfile != null) {
+                                    } else if ((tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION) && tpl.auxRangedProfile != null) {
                                         "${tpl.mainWeaponName} + ${tpl.auxRangedProfile.name}"
                                     } else {
                                         tpl.mainWeaponName
@@ -1092,6 +1109,82 @@ private fun SkirmishLoadoutPane(
                                         }
                                     }
                                 }
+                                if (baseTpl != null && baseTpl.supportsReinforcedSquad) {
+                                    val startSize = baseTpl.startingSquadSize
+                                    val maxSize = baseTpl.maxSquadSize
+                                    val currentSize = (slot.squadSizeOverride ?: startSize).coerceIn(startSize, maxSize)
+                                    val isReinforced = currentSize > startSize
+                                    val currentPts = baseTpl.pointsForSquadSize(currentSize)
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "SQUAD (11E):",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextMuted
+                                        )
+                                        val decEnabled = currentSize > startSize
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CutCornerShape(4.dp))
+                                                .background(if (decEnabled) PanelIronBottom else VoidObsidian)
+                                                .border(1.dp, if (decEnabled) BorderSteel else DividerIron, CutCornerShape(4.dp))
+                                                .clickable(enabled = decEnabled) { onSetSlotSquadSize(slot.slotId, currentSize - 1) }
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                .testTag("skirmish_squad_dec_${slot.slotId}")
+                                        ) {
+                                            Text(
+                                                text = "−",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (decEnabled) TextPrimary else TextMuted,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Text(
+                                            text = "$currentSize/$maxSize",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isReinforced) ImperialGold else TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        val incEnabled = currentSize < maxSize
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CutCornerShape(4.dp))
+                                                .background(if (incEnabled) accent.copy(alpha = 0.25f) else VoidObsidian)
+                                                .border(1.dp, if (incEnabled) ImperialGold.copy(alpha = 0.8f) else DividerIron, CutCornerShape(4.dp))
+                                                .clickable(enabled = incEnabled) { onSetSlotSquadSize(slot.slotId, currentSize + 1) }
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                .testTag("skirmish_squad_inc_${slot.slotId}")
+                                        ) {
+                                            Text(
+                                                text = "+",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (incEnabled) ImperialGold else TextMuted,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CutCornerShape(4.dp))
+                                                .background(if (isReinforced) WarmAmber.copy(alpha = 0.18f) else InputDark)
+                                                .border(1.dp, if (isReinforced) WarmAmber else DividerIron, CutCornerShape(4.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isReinforced) "2x PTS • $currentPts PT" else "1x PTS • $currentPts PT",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isReinforced) WarmAmber else EmeraldBuff,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             if (tpl != null) {
                                 OutlinedButton(
@@ -1173,13 +1266,15 @@ private fun SkirmishLoadoutPane(
                         val isPossessedChamp = tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.id == "possessed_champion"
                         val isChaosLord = tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord"
                         val isInnerCircle = tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion"
-                        val canAfford = teamPoints + tpl.points <= state.pointLimit
+                        val isDevCenturion = tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.id == "devastator_centurion"
+                        val canAfford = teamPoints + tpl.startingPoints <= state.pointLimit
                         val heroLocked = isHero && teamHasHero
                         val spawnLocked = isChaosSpawn && teamChaosSpawnCount >= 2
                         val champLocked = isPossessedChamp && teamPossessedChampCount >= 2
                         val lordLocked = isChaosLord && teamChaosLordCount >= 2
                         val innerCircleLocked = isInnerCircle && teamInnerCircleCount >= 3
-                        val limitLocked = heroLocked || spawnLocked || champLocked || lordLocked || innerCircleLocked
+                        val devCenturionLocked = isDevCenturion && teamDevCenturionCount >= 3
+                        val limitLocked = heroLocked || spawnLocked || champLocked || lordLocked || innerCircleLocked || devCenturionLocked
                         val canAdd = canAfford && !limitLocked
                         Row(
                             modifier = Modifier
@@ -1188,7 +1283,7 @@ private fun SkirmishLoadoutPane(
                                 .background(RowSlate)
                                 .border(
                                     1.dp,
-                                    if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord || isInnerCircle) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                    if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord || isInnerCircle || isDevCenturion) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                     CutCornerShape(5.dp)
                                 )
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -1221,7 +1316,7 @@ private fun SkirmishLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isInnerCircle) {
+                                    } else if (isInnerCircle || isDevCenturion) {
                                         Text(
                                             text = "MAX 3",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1230,7 +1325,7 @@ private fun SkirmishLoadoutPane(
                                         )
                                     }
                                     Text(
-                                        text = "${tpl.points} PT",
+                                        text = "${tpl.startingPoints} PT",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (canAfford) ImperialGold else CrimsonSoft,
                                         fontWeight = FontWeight.Bold

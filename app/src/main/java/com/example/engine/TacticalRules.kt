@@ -887,15 +887,16 @@ object TacticalRules {
     ): Boolean {
         val inMelee = isEngagedInMelee(attacker, allUnits)
         val canShootInMelee = isMonsterOrVehicle(attacker)
+        val canFireMultipleRanged = attacker.canFireAllRanged
         return when (mode) {
             WeaponMode.MAIN -> {
                 val rangedMain = attacker.template.range > 1
                 when {
                     attacker.hasCharged -> if (canShootInMelee && rangedMain) false else !attacker.hasFought
-                    attacker.hasAdvanced -> rangedMain && attacker.template.mainWeaponAssault && !attacker.hasFiredMain && !attacker.hasShot && (canShootInMelee || !inMelee || attacker.template.mainWeaponPistol)
+                    attacker.hasAdvanced -> rangedMain && attacker.template.mainWeaponAssault && !attacker.hasFiredMain && (if (canFireMultipleRanged) true else !attacker.hasShot) && (canShootInMelee || !inMelee || attacker.template.mainWeaponPistol)
                     canShootInMelee -> if (rangedMain) !attacker.hasFiredMain else !attacker.hasFought
-                    inMelee -> if (rangedMain && attacker.template.mainWeaponPistol && !attacker.hasFiredMain && !attacker.hasShot) true else !attacker.hasFought
-                    else -> if (rangedMain) !attacker.hasFiredMain && !attacker.hasShot else !attacker.hasFought
+                    inMelee -> if (rangedMain && attacker.template.mainWeaponPistol && !attacker.hasFiredMain && (if (canFireMultipleRanged) true else !attacker.hasShot)) true else !attacker.hasFought
+                    else -> if (rangedMain) !attacker.hasFiredMain && (if (canFireMultipleRanged) true else !attacker.hasShot) else !attacker.hasFought
                 }
             }
             WeaponMode.MELEE ->
@@ -911,7 +912,7 @@ object TacticalRules {
             WeaponMode.PISTOL ->
                 attacker.template.hasPistol &&
                     attacker.pistolCooldownLeft == 0 &&
-                    (if (canShootInMelee) !attacker.hasFiredPistol else !attacker.hasShot) &&
+                    (if (canFireMultipleRanged) !attacker.hasFiredPistol else !attacker.hasShot) &&
                     !attacker.hasAdvanced &&
                     !attacker.hasCharged &&
                     (canShootInMelee || !inMelee || attacker.template.pistolIsPistol)
@@ -919,7 +920,7 @@ object TacticalRules {
                 val aux = attacker.template.auxRangedProfile
                 aux != null &&
                     attacker.template.hasAuxRanged &&
-                    (if (canShootInMelee) !attacker.hasFiredAux else !attacker.hasShot) &&
+                    (if (canFireMultipleRanged) !attacker.hasFiredAux else !attacker.hasShot) &&
                     !attacker.hasCharged &&
                     (canShootInMelee || !inMelee) &&
                     (!attacker.hasAdvanced || aux.assault)
@@ -927,7 +928,7 @@ object TacticalRules {
             WeaponMode.AUX_RANGED_2 -> {
                 val aux2 = attacker.template.auxRangedProfile2
                 aux2 != null &&
-                    (if (canShootInMelee) !attacker.hasFiredAux2 else !attacker.hasShot) &&
+                    (if (canFireMultipleRanged) !attacker.hasFiredAux2 else !attacker.hasShot) &&
                     !attacker.hasCharged &&
                     (canShootInMelee || !inMelee) &&
                     (!attacker.hasAdvanced || aux2.assault)
@@ -945,6 +946,11 @@ object TacticalRules {
                         attacker.hasCharged &&
                         !attacker.meleeChargeBuffActive &&
                         inMelee
+                UnitArchetype.DEVASTATOR_CENTURION ->
+                    attacker.skillCooldownLeft == 0 &&
+                        !attacker.centurionRerollHit1sActive &&
+                        !attacker.hasCharged &&
+                        !inMelee
                 UnitArchetype.BLADEGUARD,
                 UnitArchetype.BRUTALIS_DREADNOUGHT,
                 UnitArchetype.DREADNOUGHT,
@@ -1470,7 +1476,8 @@ object TacticalRules {
         defender: BattleUnit,
         ap: Int,
         coverTag: CoverTag,
-        allUnits: List<BattleUnit>? = null
+        allUnits: List<BattleUnit>? = null,
+        invulnOverride: Int? = null
     ): Pair<Int, Boolean> {
         var modifiedArmorSv = defender.template.save + ap
         if (hasEffectivePassive(defender, "traitor_guardsmen", allUnits) && allUnits != null && isEnemyWithin12Cm(defender, allUnits)) {
@@ -1484,8 +1491,10 @@ object TacticalRules {
             }
         }
         val armorClamped = modifiedArmorSv.coerceIn(2, 7)
-        val inv = defender.template.invulnSave
-        return if (inv != null && inv in 2..6 && inv < armorClamped) {
+        val inv = listOfNotNull(defender.template.invulnSave, invulnOverride)
+            .filter { it in 2..6 }
+            .minOrNull()
+        return if (inv != null && inv < armorClamped) {
             inv to true
         } else {
             armorClamped to false
@@ -1520,7 +1529,8 @@ object TacticalRules {
                 attacker.template.archetype == UnitArchetype.POSSESSED ||
                 attacker.template.archetype == UnitArchetype.POSSESSED_CHAMPION ||
                 attacker.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN ||
-                attacker.template.archetype == UnitArchetype.INNER_CIRCLE_COMPANION
+                attacker.template.archetype == UnitArchetype.INNER_CIRCLE_COMPANION ||
+                attacker.template.archetype == UnitArchetype.DEVASTATOR_CENTURION
             )
         ) return null
         if (!canUseMode(attacker, mode, allUnits)) return null
@@ -1564,7 +1574,7 @@ object TacticalRules {
         val distTiles = hypot(atkX - effectiveDefender.worldX, atkY - effectiveDefender.worldY)
         val isMelee = effectiveIsMelee(attacker, mode, distTiles)
         if (attacker.hasCharged && !isMelee) return null
-        if (!isMelee && !isMonsterOrVehicle(attacker) && (attacker.hasShot || (mode == WeaponMode.MAIN && attacker.hasFiredMain))) return null
+        if (!isMelee && !attacker.canFireAllRanged && (attacker.hasShot || (mode == WeaponMode.MAIN && attacker.hasFiredMain))) return null
 
         val isAttackerEngaged = isEngagedInMeleeAt(attacker, atkX, atkY, allUnits)
         val hasPistolPrivilege = (mode == WeaponMode.PISTOL && attacker.template.pistolIsPistol) ||
@@ -2377,7 +2387,41 @@ object TacticalRules {
             val lethalHitsEnabled = weaponLethalHits(effectiveAttacker, mode, tgtPreview.isMelee, appliedDarkPact)
             val tgtDist = hypot(effectiveAttacker.worldX - tgt.worldX, effectiveAttacker.worldY - tgt.worldY)
             val attacks = if (idx == 0) tgtPreview.attacksCount else (tgtPreview.attacksCount / 2).coerceAtLeast(1)
-            val perUnsavedDmg = damagePerUnsavedWound(effectiveAttacker, tgt, mode, tgtPreview.isMelee, tgtDist, allUnits)
+            val hasCenturionArmour = hasEffectivePassive(tgt, "devastator_centurion", allUnits)
+            var centurionLdStep: DiceStepDetail? = null
+            var centurionArmorPassed = false
+            if (hasCenturionArmour) {
+                val ld1 = rng.nextInt(1, 7)
+                val ld2 = rng.nextInt(1, 7)
+                val ldSum = ld1 + ld2
+                val ldTarget = tgt.template.leadership
+                val ldPassed = ldSum >= ldTarget
+                centurionArmorPassed = ldPassed
+                centurionLdStep = DiceStepDetail(
+                    phaseName = "LEADERSHIP",
+                    stepLabel = "Centurion Armour Protocol (2D6 vs LD $ldTarget+)",
+                    targetNeeded = ldTarget,
+                    rolled = 2,
+                    passed = if (ldPassed) 2 else 0,
+                    failed = if (ldPassed) 0 else 2,
+                    diceValues = listOf(ld1, ld2),
+                    note = if (ldPassed) "PASSED (2D6=$ldSum vs Ld $ldTarget+): -1 Damage (min 1) & 5++ Invuln Save!"
+                    else "FAILED (2D6=$ldSum vs Ld $ldTarget+): Centurion Armour passive missed."
+                )
+                floats.add(
+                    tgt.pos to (
+                        if (ldPassed) ("🛡 LD $ldSum/${ldTarget}+: -1D & 5++" to 0xFF4CC9F0L)
+                        else ("LD $ldSum/${ldTarget}+ FAIL" to 0xFF9AA3B2L)
+                    )
+                )
+            }
+            val rawPerUnsavedDmg = damagePerUnsavedWound(effectiveAttacker, tgt, mode, tgtPreview.isMelee, tgtDist, allUnits)
+            val perUnsavedDmg = if (centurionArmorPassed) (rawPerUnsavedDmg - 1).coerceAtLeast(1) else rawPerUnsavedDmg
+            val (effSaveNeeded, effUsingInvuln) = if (centurionArmorPassed) {
+                computeEffectiveSave(tgt, tgtPreview.weaponAp, tgtPreview.coverTag, allUnits, invulnOverride = 5)
+            } else {
+                tgtPreview.saveRollNeeded to tgtPreview.usingInvuln
+            }
             val isTwinLinked = weaponTwinLinked(effectiveAttacker, mode, tgtPreview.isMelee)
             val sustainedX = maxOf(
                 weaponSustainedHits(effectiveAttacker, mode, tgtPreview.isMelee, tgt, allUnits),
@@ -2407,7 +2451,8 @@ object TacticalRules {
 
             val hasDevastatingWounds = weaponDevastatingWounds(effectiveAttacker, mode, appliedDarkPact, allUnits)
             val rerollHitOnes = effectiveAttacker.template.archetype == UnitArchetype.GENESTEALER ||
-                unitHasBladeguardReroll(effectiveAttacker, allUnits)
+                unitHasBladeguardReroll(effectiveAttacker, allUnits) ||
+                (!tgtPreview.isMelee && effectiveAttacker.centurionRerollHit1sActive)
             val rerollSaveOnes = unitHasBladeguardReroll(tgt, allUnits)
             val fnpTargetNeeded = feelNoPainTarget(tgt, allUnits, effectiveAttacker)
 
@@ -2471,7 +2516,7 @@ object TacticalRules {
                             // Step 3: Saving Throw (skipped on Devastating Wounds crit 6; d6 vs Sv+AP or Invuln; 1 always fails; 7+ auto-fails)
                             val isSaved = if (isCritDevastating) {
                                 false
-                            } else if (tgtPreview.saveRollNeeded <= 6) {
+                            } else if (effSaveNeeded <= 6) {
                                 var saveRoll = rng.nextInt(1, 7)
                                 if (rerollSaveOnes && saveRoll == 1) {
                                     val origSave = saveRoll
@@ -2482,12 +2527,12 @@ object TacticalRules {
                                             dieIndex = saveDice.size,
                                             originalValue = origSave,
                                             newValue = saveRoll,
-                                            passed = saveRoll > 1 && saveRoll >= tgtPreview.saveRollNeeded
+                                            passed = saveRoll > 1 && saveRoll >= effSaveNeeded
                                         )
                                     )
                                 }
                                 saveDice.add(saveRoll)
-                                saveRoll > 1 && saveRoll >= tgtPreview.saveRollNeeded
+                                saveRoll > 1 && saveRoll >= effSaveNeeded
                             } else {
                                 false
                             }
@@ -2540,7 +2585,8 @@ object TacticalRules {
                     val pAttacks = attacksCount(partner, pMode, pIsMelee, tgtDist, tgt, allUnits)
                     val pS = weaponStrength(partner, pMode, pIsMelee, tgt, allUnits)
                     val pAp = weaponAp(partner, pMode, pIsMelee, tgt, allUnits)
-                    val pD = damagePerUnsavedWound(partner, tgt, pMode, pIsMelee, tgtDist, allUnits)
+                    val pRawD = damagePerUnsavedWound(partner, tgt, pMode, pIsMelee, tgtDist, allUnits)
+                    val pD = if (centurionArmorPassed) (pRawD - 1).coerceAtLeast(1) else pRawD
                     val pSustained = maxOf(
                         weaponSustainedHits(partner, pMode, pIsMelee, tgt, allUnits),
                         if (appliedDarkPact == DarkPactChoice.SUSTAINED_HITS_1) 1 else 0
@@ -2550,9 +2596,16 @@ object TacticalRules {
                     val pTwinLinked = weaponTwinLinked(partner, pMode, pIsMelee)
                     val pHitRollNeeded = computeHitRollNeeded(partner, pMode, tgtPreview.coverTag, pIsMelee, tgt, allUnits)
                     val pWoundRollNeeded = computeWoundRollNeeded(partner, tgt, pMode, tgtPreview.coverTag, pIsMelee, allUnits)
-                    val (pSaveRollNeeded, pUsingInvuln) = computeEffectiveSave(tgt, pAp, tgtPreview.coverTag, allUnits)
+                    val (pSaveRollNeeded, pUsingInvuln) = computeEffectiveSave(
+                        tgt,
+                        pAp,
+                        tgtPreview.coverTag,
+                        allUnits,
+                        invulnOverride = if (centurionArmorPassed) 5 else null
+                    )
                     val pRerollHitOnes = partner.template.archetype == UnitArchetype.GENESTEALER ||
-                        unitHasBladeguardReroll(partner, allUnits)
+                        unitHasBladeguardReroll(partner, allUnits) ||
+                        (!pIsMelee && partner.centurionRerollHit1sActive)
                     val pRerollWoundOnes = partner.template.archetype == UnitArchetype.GENESTEALER ||
                         (hasEffectivePassive(partner, "legionaries", allUnits) && effectiveLegionaryWoundReroll(partner, allUnits))
 
@@ -2860,8 +2913,8 @@ object TacticalRules {
                 woundDice = woundDice,
                 woundsSucceeded = tgtWounds,
                 woundRerolls = woundRerolls,
-                saveRollNeeded = tgtPreview.saveRollNeeded,
-                usingInvuln = tgtPreview.usingInvuln,
+                saveRollNeeded = effSaveNeeded,
+                usingInvuln = effUsingInvuln,
                 weaponAp = tgtPreview.weaponAp,
                 coverTag = tgtPreview.coverTag,
                 saveDice = saveDice,
@@ -2878,12 +2931,20 @@ object TacticalRules {
                 fnpIgnored = fnpIgnored,
                 devastatingWoundsCount = devastatingWoundsCount
             ).let { rawSteps ->
-                val stepsWithLd = if (idx == 0 && dwLdStep != null) listOf(dwLdStep) + rawSteps else rawSteps
-                if (!dutyEternalActive) stepsWithLd else stepsWithLd.map { step ->
-                    if (step.phaseName == "WOUND") {
-                        val extraNote = "DUTY ETERNAL (-1 WOUND: S${tgtPreview.weaponStrength} > T${tgt.template.toughness})"
-                        step.copy(note = if (step.note.isBlank()) extraNote else "${step.note} • $extraNote")
-                    } else step
+                val withCenturionLd = if (centurionLdStep != null) listOf(centurionLdStep) + rawSteps else rawSteps
+                val stepsWithLd = if (idx == 0 && dwLdStep != null) listOf(dwLdStep) + withCenturionLd else withCenturionLd
+                stepsWithLd.map { step ->
+                    when {
+                        dutyEternalActive && step.phaseName == "WOUND" -> {
+                            val extraNote = "DUTY ETERNAL (-1 WOUND: S${tgtPreview.weaponStrength} > T${tgt.template.toughness})"
+                            step.copy(note = if (step.note.isBlank()) extraNote else "${step.note} • $extraNote")
+                        }
+                        centurionArmorPassed && step.phaseName == "SAVE" -> {
+                            val extraNote = "CENTURION ARMOUR (-1 DMG, MIN 1 • 5++)"
+                            step.copy(note = if (step.note.isBlank()) extraNote else "${step.note} • $extraNote")
+                        }
+                        else -> step
+                    }
                 }
             }
             val steps = if (earnedSpawnStack) {
@@ -2922,7 +2983,7 @@ object TacticalRules {
             val tagPrefix = when {
                 tgtHits == 0 -> "MISS"
                 tgtWounds == 0 -> "NO WOUND"
-                tgtDmg == 0 && tgtSaved > 0 -> if (tgtPreview.usingInvuln) "INVULN SAVED!" else "ARMOR SAVED!"
+                tgtDmg == 0 && tgtSaved > 0 -> if (effUsingInvuln) "INVULN SAVED!" else "ARMOR SAVED!"
                 tgtDmg == 0 -> "MISS"
                 else -> "-${tgtDmg}W"
             }
@@ -2951,7 +3012,7 @@ object TacticalRules {
                 floats.add(tgt.pos to ("◎ MARKED (+1 HIT)" to 0xFFFFB703L))
             }
             if (tgtDmg > 0 && tgtSaved > 0) {
-                val saveTag = if (tgtPreview.usingInvuln) "${tgtSaved}x INV SAVED" else "${tgtSaved}x SAVED"
+                val saveTag = if (effUsingInvuln) "${tgtSaved}x INV SAVED" else "${tgtSaved}x SAVED"
                 floats.add(tgt.pos to (saveTag to 0xFF4CC9F0L))
             }
             if (modelsLost > 0 && newWounds > 0) {
@@ -2993,7 +3054,7 @@ object TacticalRules {
             else -> effectiveAttacker.activeBuffLabel
         }
 
-        val isMonsterVehicle = isMonsterOrVehicle(effectiveAttacker)
+        val canFireAll = effectiveAttacker.canFireAllRanged
         val firedMain = effectiveAttacker.hasFiredMain || (mode == WeaponMode.MAIN && !isMelee)
         val firedPistol = effectiveAttacker.hasFiredPistol || mode == WeaponMode.PISTOL
         val firedAux = effectiveAttacker.hasFiredAux || mode == WeaponMode.AUX_RANGED
@@ -3004,7 +3065,7 @@ object TacticalRules {
             (effectiveAttacker.template.auxRangedProfile2 == null || firedAux2)
         val nextHasShot = if (isMelee) {
             effectiveAttacker.hasShot
-        } else if (isMonsterVehicle) {
+        } else if (canFireAll) {
             allGunsFired
         } else {
             true
@@ -3140,7 +3201,37 @@ object TacticalRules {
         }
         val s = weaponStrength(effectiveCounterAttacker, WeaponMode.MAIN, isMeleeOverride = true, actualTarget, allCtx)
         val ap = weaponAp(effectiveCounterAttacker, WeaponMode.MAIN, isMeleeOverride = true, actualTarget, allCtx)
-        val d = damagePerUnsavedWound(effectiveCounterAttacker, actualTarget, WeaponMode.MAIN, isMeleeOverride = true, allUnits = allCtx)
+        val rawD = damagePerUnsavedWound(effectiveCounterAttacker, actualTarget, WeaponMode.MAIN, isMeleeOverride = true, allUnits = allCtx)
+        val floats = ArrayList<Pair<GridPos, Pair<String, Long>>>(8)
+        val hasCenturionArmour = hasEffectivePassive(actualTarget, "devastator_centurion", allCtx)
+        var centurionCounterLdStep: DiceStepDetail? = null
+        var centurionCounterPassed = false
+        if (hasCenturionArmour) {
+            val ld1 = rng.nextInt(1, 7)
+            val ld2 = rng.nextInt(1, 7)
+            val ldSum = ld1 + ld2
+            val ldTarget = actualTarget.template.leadership
+            val ldPassed = ldSum >= ldTarget
+            centurionCounterPassed = ldPassed
+            centurionCounterLdStep = DiceStepDetail(
+                phaseName = "LEADERSHIP",
+                stepLabel = "Centurion Armour Protocol (2D6 vs LD $ldTarget+)",
+                targetNeeded = ldTarget,
+                rolled = 2,
+                passed = if (ldPassed) 2 else 0,
+                failed = if (ldPassed) 0 else 2,
+                diceValues = listOf(ld1, ld2),
+                note = if (ldPassed) "PASSED (2D6=$ldSum vs Ld $ldTarget+): -1 Damage (min 1) & 5++ Invuln Save!"
+                else "FAILED (2D6=$ldSum vs Ld $ldTarget+): Centurion Armour passive missed."
+            )
+            floats.add(
+                actualTarget.pos to (
+                    if (ldPassed) ("🛡 LD $ldSum/${ldTarget}+: -1D & 5++" to 0xFF4CC9F0L)
+                    else ("LD $ldSum/${ldTarget}+ FAIL" to 0xFF9AA3B2L)
+                )
+            )
+        }
+        val d = if (centurionCounterPassed) (rawD - 1).coerceAtLeast(1) else rawD
         val sustainedX = weaponSustainedHits(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true, actualTarget, allCtx)
         val isTwinLinked = weaponTwinLinked(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true)
 
@@ -3155,7 +3246,13 @@ object TacticalRules {
         }
         val hitRollNeeded = counterHitNeeded.coerceIn(2, 6)
         val woundRollNeeded = computeWoundRollNeeded(effectiveCounterAttacker, actualTarget, WeaponMode.MAIN, CoverTag.OPEN, isMeleeOverride = true, allCtx)
-        val (saveRollNeeded, usingInvuln) = computeEffectiveSave(actualTarget, ap, CoverTag.OPEN, allCtx)
+        val (saveRollNeeded, usingInvuln) = computeEffectiveSave(
+            actualTarget,
+            ap,
+            CoverTag.OPEN,
+            allCtx,
+            invulnOverride = if (centurionCounterPassed) 5 else null
+        )
 
         val attacks = attacksCount(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true, defender = actualTarget, allUnits = allCtx)
 
@@ -3178,7 +3275,6 @@ object TacticalRules {
         val saveRerollDetails = ArrayList<DiceRerollDetail>()
         val fnpDice = ArrayList<Int>()
         var fnpIgnored = 0
-        val floats = ArrayList<Pair<GridPos, Pair<String, Long>>>(8)
         if (counterActivatedBane) {
             floats.add(counterAttacker.pos to ("⚔️ XENOS BANE: +1S -1AP (12cm AURA)" to 0xFFFFD166L))
         }
@@ -3362,7 +3458,7 @@ object TacticalRules {
         val modelsLost = (modelsBefore - updatedTarget.aliveModels).coerceAtLeast(0)
 
         val weaponName = weaponDisplayName(effectiveCounterAttacker, WeaponMode.MAIN, isMelee = true, allCtx, actualTarget)
-        val baseSteps = buildCombatLogSteps(
+        val rawSteps = buildCombatLogSteps(
             hitSkillLabel = "WS",
             hitRollNeeded = hitRollNeeded,
             hitDice = hitDice,
@@ -3392,6 +3488,14 @@ object TacticalRules {
             fnpDice = fnpDice,
             fnpIgnored = fnpIgnored
         )
+        val baseSteps = (if (centurionCounterLdStep != null) listOf(centurionCounterLdStep) + rawSteps else rawSteps).let { list ->
+            if (!centurionCounterPassed) list else list.map { step ->
+                if (step.phaseName == "SAVE") {
+                    val extraNote = "CENTURION ARMOUR (-1 DMG, MIN 1 • 5++)"
+                    step.copy(note = if (step.note.isBlank()) extraNote else "${step.note} • $extraNote")
+                } else step
+            }
+        }
         val steps = if (earnedSpawnStack) {
             baseSteps + DiceStepDetail(
                 phaseName = "MUTATION",
@@ -3742,6 +3846,17 @@ object TacticalRules {
                         skillCooldownLeft = unit.template.skillCooldown,
                         chaosLordGloryBuffActive = true,
                         activeBuffLabel = "CHANCE FOR GLORY (+1 ALL)"
+                    )
+                }
+            }
+            UnitArchetype.DEVASTATOR_CENTURION -> {
+                if (unit.centurionRerollHit1sActive || unit.hasCharged) {
+                    null
+                } else {
+                    unit.copy(
+                        skillCooldownLeft = unit.template.skillCooldown.coerceAtLeast(1),
+                        centurionRerollHit1sActive = true,
+                        activeBuffLabel = "REROLL HIT 1s (RANGED)"
                     )
                 }
             }

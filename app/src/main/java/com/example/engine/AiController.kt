@@ -88,6 +88,7 @@ object AiController {
                     UnitArchetype.TITUS_BLACKSHIELD -> false // Auto passive & Xenos Slayer
                     UnitArchetype.DEATHWATCH_BLACKSHIELD -> false // Auto passive on attacking Xenos
                     UnitArchetype.INNER_CIRCLE_COMPANION -> false // Auto passive & melee kill stacks
+                    UnitArchetype.DEVASTATOR_CENTURION -> !isEngaged && unit.canShoot
                     else -> distToNearest > 2
                 }
                 if (selfSkill != null && shouldTriggerSelf) {

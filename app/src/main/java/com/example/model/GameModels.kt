@@ -96,6 +96,7 @@ enum class UnitArchetype {
     HELLBLASTER,
     ASSAULT_MARINE,
     BLADEGUARD,
+    DEVASTATOR_CENTURION,
     TERMINATOR,
     CHAOS_TERMINATOR,
     CHAOS_LORD,
@@ -247,12 +248,46 @@ data class UnitTemplate(
     val legionaryBoltgunProfile: WeaponProfile? = null,
     val legionaryChainswordProfile: WeaponProfile? = null,
     val traitorSquadWeapon: TraitorSquadWeaponChoice? = null,
-    val traitorSergeantWeapon: TraitorSergeantWeaponChoice? = null
+    val traitorSergeantWeapon: TraitorSergeantWeaponChoice? = null,
+    val baseSquadSize: Int? = null,
+    val basePoints: Int? = null
 ) {
+    val startingSquadSize: Int get() = (baseSquadSize ?: squadSize).coerceAtLeast(1)
+    val startingPoints: Int get() = (basePoints ?: points).coerceAtLeast(0)
+    val maxSquadSize: Int get() = if (startingSquadSize > 1) startingSquadSize * 2 else 1
+    val supportsReinforcedSquad: Boolean get() = startingSquadSize > 1
     val maxTotalWounds: Int get() = squadSize * woundsPerModel
     val hasDualMelee: Boolean
         get() = (archetype == UnitArchetype.CHAOS_LORD && (chaosLordWeaponChoice?.isDualMelee == true || auxMeleeProfile != null)) ||
             (archetype == UnitArchetype.INNER_CIRCLE_COMPANION && auxMeleeProfile != null)
+
+    fun pointsForSquadSize(modelCount: Int): Int {
+        val baseSize = startingSquadSize
+        val basePts = startingPoints
+        if (baseSize <= 1) return basePts
+        val clamped = modelCount.coerceIn(baseSize, baseSize * 2)
+        return if (clamped <= baseSize) basePts else basePts * 2
+    }
+
+    fun resolveSquadSize(modelCountOverride: Int?): UnitTemplate {
+        val baseSize = startingSquadSize
+        val basePts = startingPoints
+        if (baseSize <= 1) return this
+        val eff = (modelCountOverride ?: squadSize).coerceIn(baseSize, baseSize * 2)
+        val effPts = pointsForSquadSize(eff)
+        if (eff == squadSize && effPts == points && baseSquadSize == baseSize && basePoints == basePts) {
+            return this
+        }
+        return copy(
+            squadSize = eff,
+            points = effPts,
+            baseSquadSize = baseSize,
+            basePoints = basePts
+        )
+    }
+
+    fun resolveForSlot(weaponOption: String, squadSizeOverride: Int?): UnitTemplate =
+        resolveWeaponOption(weaponOption).resolveSquadSize(squadSizeOverride)
 
     fun availableWeaponOptions(): List<UnitWeaponOptionInfo> = when (archetype) {
         UnitArchetype.LEGIONARY -> LegionaryWeaponChoice.entries.map {
@@ -605,7 +640,8 @@ data class UnitTemplate(
 data class RosterSlot(
     val slotId: String,
     val templateId: String,
-    val weaponOption: String = ""
+    val weaponOption: String = "",
+    val squadSizeOverride: Int? = null
 )
 
 enum class TerrainType {
@@ -708,8 +744,13 @@ data class BattleUnit(
     val titusBlackshieldMeleeStacks: Int = 0,
     val titusBlackshieldStacksThisTurn: Int = 0,
     val deathwatchXenosBuffActive: Boolean = false,
-    val innerCircleMeleeStacks: Int = 0
+    val innerCircleMeleeStacks: Int = 0,
+    val centurionRerollHit1sActive: Boolean = false
 ) {
+    val isDevastatorCenturion: Boolean
+        get() = template.archetype == UnitArchetype.DEVASTATOR_CENTURION || template.id == "devastator_centurion"
+    val canFireAllRanged: Boolean
+        get() = isMonsterOrVehicle || isDevastatorCenturion
     val isCaptainTitus: Boolean
         get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
     val isTitusBlackshield: Boolean
@@ -796,7 +837,7 @@ data class BattleUnit(
             template.auxRangedProfile2 != null ||
             template.archetype == UnitArchetype.CARNIFEX ||
             template.archetype == UnitArchetype.HIVE_TYRANT
-    val hasMeleeProfile: Boolean get() = template.range <= 1 || hasCharged || (isMonsterOrVehicle && template.meleeAttacks > 0)
+    val hasMeleeProfile: Boolean get() = template.range <= 1 || hasCharged || (canFireAllRanged && template.meleeAttacks > 0)
     val canAdvance: Boolean get() = isAlive && !hasAdvanced && !hasShot && !hasCharged && !hasFought
     val canCharge: Boolean get() = isAlive && !hasAdvanced && !hasCharged && !hasFought
     val canShoot: Boolean
@@ -807,7 +848,7 @@ data class BattleUnit(
                     (template.auxRangedProfile2?.assault == true && !hasFiredAux2)
                 if (!hasAssaultAux) return false
             }
-            return if (isMonsterOrVehicle) {
+            return if (canFireAllRanged) {
                 (!hasFiredMain && template.range > 1) ||
                     (!hasFiredPistol && template.hasPistol && pistolCooldownLeft == 0) ||
                     (!hasFiredAux && template.hasAuxRanged) ||
@@ -1026,7 +1067,8 @@ data class CoopRosterUnit(
     val entryId: String,
     val ownerPlayerId: String,
     val templateId: String,
-    val weaponOption: String = ""
+    val weaponOption: String = "",
+    val squadSizeOverride: Int? = null
 )
 
 @Immutable

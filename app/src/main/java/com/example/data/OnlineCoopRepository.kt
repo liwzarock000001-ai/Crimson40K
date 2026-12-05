@@ -2652,7 +2652,14 @@ class OnlineCoopRepository private constructor(
             val ownerId = row["ownerPlayerId"] as? String ?: return@mapNotNull null
             val tplId = row["templateId"] as? String ?: return@mapNotNull null
             val wOpt = (row["weaponOption"] as? String).orEmpty()
-            CoopRosterUnit(entryId = entryId, ownerPlayerId = ownerId, templateId = tplId, weaponOption = wOpt)
+            val sqOverride = (row["squadSizeOverride"] as? Number)?.toInt()?.takeIf { it > 0 }
+            CoopRosterUnit(
+                entryId = entryId,
+                ownerPlayerId = ownerId,
+                templateId = tplId,
+                weaponOption = wOpt,
+                squadSizeOverride = sqOverride
+            )
         }.sortedWith(
             compareBy<CoopRosterUnit>(
                 { it.ownerPlayerId },
@@ -2739,10 +2746,11 @@ class OnlineCoopRepository private constructor(
         "uid" to uid
     )
 
-    private fun rosterUnitToMap(u: CoopRosterUnit): Map<String, Any> = mapOf(
-        "entryId" to u.entryId,
-        "ownerPlayerId" to u.ownerPlayerId,
-        "templateId" to u.templateId,
-        "weaponOption" to u.weaponOption
-    )
+    private fun rosterUnitToMap(u: CoopRosterUnit): Map<String, Any> = buildMap {
+        put("entryId", u.entryId)
+        put("ownerPlayerId", u.ownerPlayerId)
+        put("templateId", u.templateId)
+        put("weaponOption", u.weaponOption)
+        u.squadSizeOverride?.let { put("squadSizeOverride", it) }
+    }
 }

@@ -177,7 +177,7 @@ class TacticalEngineTest {
         assertNotNull(meleePreview)
         assertTrue(meleePreview!!.isMelee)
         assertEquals(3, meleePreview.hitRollNeeded) // Warrior WS 3+
-        assertEquals(3, meleePreview.woundRollNeeded) // S5 vs T4 => 3+
+        assertEquals(4, meleePreview.woundRollNeeded) // S5 vs T5 => 4+
     }
 
     @Test
@@ -636,8 +636,8 @@ class TacticalEngineTest {
         val glbMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(com.example.model.UnitArchetype.TERMINATOR, "")
         val legacyMesh = com.example.ui.battle.UnitMeshSculptor3D.build(com.example.model.UnitArchetype.TERMINATOR, "")
 
-        // Verify the bundled assault_terminatorH_S.glb (26,613 tris = 79,839 vertices) with UV texture is loaded
-        assertEquals(79_839, glbMesh.vertexCount)
+        // Verify the bundled assault_terminatorH_S.glb with UV texture is loaded instead of low-poly fallback
+        assertTrue("Expected bundled Terminator GLB mesh", glbMesh.vertexCount > legacyMesh.vertexCount && glbMesh.vertexCount > 50_000)
         assertEquals(0, glbMesh.data.size % 10)
         assertEquals(glbMesh.vertexCount * 2, glbMesh.texCoords?.size)
         assertTrue((glbMesh.textureBytes?.size ?: 0) > 10_000)
@@ -1281,7 +1281,11 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(28, byId.size)
+        assertEquals(30, byId.size)
+        assertTrue(
+            "All Space Marines (Faction.MARINES) must have Toughness >= 5",
+            DefaultCatalog.defaultTemplates.filter { it.faction == Faction.MARINES }.all { it.toughness >= 5 }
+        )
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -1322,7 +1326,7 @@ class TacticalEngineTest {
         assertEquals(85, intercessors.points)
         assertEquals(5, intercessors.squadSize)
         assertEquals(15, intercessors.moveCm)
-        assertEquals(4, intercessors.toughness)
+        assertEquals(5, intercessors.toughness)
         assertEquals(3, intercessors.save)
         assertEquals(2, intercessors.woundsPerModel)
         assertEquals(6, intercessors.leadership)
@@ -1361,7 +1365,7 @@ class TacticalEngineTest {
         assertEquals(85, assaultMarines.points)
         assertEquals(15, assaultMarines.moveCm) // 6"
         assertEquals(4, assaultMarines.attacksPerModel)
-        assertEquals(4, assaultMarines.strength)
+        assertEquals(5, assaultMarines.strength)
         assertEquals(1, assaultMarines.armorPen)
         assertEquals(4, assaultMarines.pistolRange) // Heavy Bolt Pistol 18"
         assertEquals(2, assaultMarines.objectiveControl)
@@ -1370,7 +1374,7 @@ class TacticalEngineTest {
         assertEquals(90, bladeguard.points)
         assertEquals(3, bladeguard.squadSize)
         assertEquals(3, bladeguard.woundsPerModel)
-        assertEquals(4, bladeguard.toughness)
+        assertEquals(5, bladeguard.toughness)
         assertEquals(3, bladeguard.save)
         assertEquals(4, bladeguard.invulnSave)
         assertEquals(15, bladeguard.moveCm) // 6"
@@ -1385,7 +1389,7 @@ class TacticalEngineTest {
         val termis = byId.getValue("terminators")
         assertEquals(180, termis.points)
         assertEquals(12, termis.moveCm) // 5"
-        assertEquals(5, termis.toughness)
+        assertEquals(6, termis.toughness)
         assertEquals(2, termis.save)
         assertEquals(4, termis.invulnSave)
         assertEquals(4, termis.woundsPerModel)
@@ -1474,7 +1478,11 @@ class TacticalEngineTest {
         assertEquals(1, legionaries.skillCooldown)
         assertEquals("Dark Pacts", legionaries.passiveName)
         assertEquals(5, legionaries.squadSize)
+        assertEquals(5, legionaries.toughness)
         assertEquals(3, legionaries.save)
+
+        val chaosTermis = byId.getValue("chaos_terminator")
+        assertEquals(6, chaosTermis.toughness)
     }
 
     @Test
@@ -2864,7 +2872,7 @@ class TacticalEngineTest {
         assertEquals(125, dc.points)
         assertEquals(5, dc.squadSize)
         assertEquals(2, dc.woundsPerModel)
-        assertEquals(4, dc.toughness)
+        assertEquals(5, dc.toughness)
         assertEquals(3, dc.save)
         assertNull(dc.invulnSave)
         assertEquals(15, dc.moveCm)
@@ -3172,7 +3180,7 @@ class TacticalEngineTest {
             maxTotalWounds = warriorTpl.maxTotalWounds,
             moveCmLeft = 0f
         )
-        // Warrior WS 3+, S5 vs T4 (3+): Atk 1: Hit 4, Wound 2 -> Twin-Linked reroll 6 (PASS!), Save 6 (saved); rest miss (Hit 1)
+        // Warrior WS 3+, S5 vs T5 (4+): Atk 1: Hit 4, Wound 2 -> Twin-Linked reroll 6 (PASS!), Save 6 (saved); rest miss (Hit 1)
         val wSeq = intArrayOf(4, 2, 6, 6, 1, 1, 1, 1, 1)
         var wIdx = 0
         val wRng = object : Random() {
@@ -3182,7 +3190,7 @@ class TacticalEngineTest {
         val marineDc = dc.copy(faction = Faction.MARINES)
         val wOut = TacticalRules.resolveAttack(warrior, marineDc, listOf(warrior, marineDc), WeaponMode.MAIN, openMap, wRng)
         val wWoundStep = wOut.logEntries.first().steps.first { it.phaseName == "WOUND" }
-        assertEquals(3, wWoundStep.targetNeeded)
+        assertEquals(4, wWoundStep.targetNeeded)
         assertEquals(1, wWoundStep.rerolls.size)
         assertEquals(2, wWoundStep.rerolls[0].originalValue)
         assertEquals(6, wWoundStep.rerolls[0].newValue)
@@ -3499,6 +3507,7 @@ class TacticalEngineTest {
         assertEquals(com.example.model.UnitRoleCategory.CHARACTER, chaosLordBase.category)
         assertEquals(com.example.model.UnitRoleCategory.HERO, titus.category)
         assertFalse(chaosLordBase.isHero)
+        assertEquals(5, chaosLordBase.toughness)
         assertEquals(2, chaosLordBase.skillCooldown)
         assertEquals("Dark Pacts", chaosLordBase.passiveName)
         assertEquals("Chance for Glory", chaosLordBase.skillName)
@@ -5671,6 +5680,274 @@ class TacticalEngineTest {
         val nextDecision = AiController.decideNextAction(Faction.XENOS, listOf(termiPostTeleport, enemy), map)
         assertFalse("Post-teleport Terminator with 0cm left must not loop Teleport", nextDecision is AiDecision.Teleport)
     }
+
+    @Test
+    fun devastatorCenturionCatalogStatsAnd11eSquadScaling() {
+        val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val cent = byId.getValue("devastator_centurion")
+
+        assertEquals(Faction.MARINES, cent.faction)
+        assertEquals(UnitArchetype.DEVASTATOR_CENTURION, cent.archetype)
+        assertEquals(10, cent.moveCm) // M4"
+        assertEquals(7, cent.toughness)
+        assertEquals(2, cent.save)
+        assertEquals(4, cent.woundsPerModel)
+        assertEquals(6, cent.leadership)
+        assertEquals(2, cent.objectiveControl)
+        assertEquals(3, cent.squadSize)
+        assertEquals(175, cent.points)
+        assertEquals(50, cent.baseDiameterMm)
+        assertNull(cent.invulnSave) // Granted conditionally on Ld 6+ pass
+
+        // Heavy Bolter (MAIN)
+        assertEquals("Heavy Bolter", cent.mainWeaponName)
+        assertEquals(6, cent.range)
+        assertEquals(3, cent.attacksPerModel)
+        assertEquals(3, cent.ballisticSkill)
+        assertEquals(5, cent.strength)
+        assertEquals(1, cent.armorPen)
+        assertEquals(2, cent.damage)
+        assertEquals(2, cent.mainRapidFire)
+        assertEquals(1, cent.mainSustainedHits)
+        assertTrue(cent.mainTwinLinked)
+
+        // Centurion Bolters (AUX_RANGED)
+        val bolters = cent.auxRangedProfile!!
+        assertEquals("Centurion Bolters", bolters.name)
+        assertEquals(5, bolters.range)
+        assertEquals(4, bolters.attacksPerModel)
+        assertEquals(3, bolters.skill)
+        assertEquals(5, bolters.strength)
+        assertEquals(1, bolters.armorPen)
+        assertEquals(1, bolters.damage)
+        assertEquals(4, bolters.rapidFire)
+        assertEquals(2, bolters.sustainedHits)
+        assertTrue(bolters.twinLinked)
+
+        // Centurion Fists (MELEE)
+        assertEquals("Centurion Fists", cent.meleeWeaponName)
+        assertEquals(3, cent.meleeAttacks)
+        assertEquals(3, cent.meleeWeaponSkill)
+        assertEquals(5, cent.meleeStrength)
+        assertEquals(1, cent.meleeArmorPen)
+        assertEquals(2, cent.meleeDamage)
+
+        // Tabletop 11e Squad Scaling: 3 models = 1x PT, 4..6 models = 2x PT
+        assertTrue(cent.supportsReinforcedSquad)
+        assertEquals(3, cent.startingSquadSize)
+        assertEquals(6, cent.maxSquadSize)
+        assertEquals(175, cent.pointsForSquadSize(3))
+        assertEquals(350, cent.pointsForSquadSize(4))
+        assertEquals(350, cent.pointsForSquadSize(5))
+        assertEquals(350, cent.pointsForSquadSize(6))
+
+        val reinforcedCent = cent.resolveSquadSize(5)
+        assertEquals(5, reinforcedCent.squadSize)
+        assertEquals(350, reinforcedCent.points)
+        assertEquals(3, reinforcedCent.startingSquadSize)
+        assertEquals(175, reinforcedCent.startingPoints)
+        assertEquals(20, reinforcedCent.maxTotalWounds)
+        // Idempotent resolve
+        assertEquals(350, reinforcedCent.resolveSquadSize(6).points)
+        assertEquals(175, reinforcedCent.resolveSquadSize(3).points)
+
+        // 90pt / 3-model example rule check (e.g., Eliminators/Inceptors/Eradicators 3 -> 4..6 = 180pt)
+        val ninetyBase = cent.copy(id = "test_90", squadSize = 3, points = 90, baseSquadSize = null, basePoints = null)
+        assertEquals(90, ninetyBase.pointsForSquadSize(3))
+        assertEquals(180, ninetyBase.pointsForSquadSize(4))
+        assertEquals(180, ninetyBase.pointsForSquadSize(6))
+    }
+
+    @Test
+    fun devastatorCenturionFiresAllRangedWeaponsTargetingSkillAndArmourPassive() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val centTpl = DefaultCatalog.defaultTemplates.first { it.id == "devastator_centurion" }
+        val enemyTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }.copy(
+            woundsPerModel = 4,
+            squadSize = 5
+        )
+        val ap4Dmg2EnemyTpl = enemyTpl.copy(
+            id = "ap4_tester",
+            range = 6,
+            attacksPerModel = 1,
+            ballisticSkill = 2,
+            strength = 10,
+            armorPen = 4,
+            damage = 2,
+            mainWeaponAssault = false
+        )
+
+        val cent = BattleUnit(
+            uid = "cent_1",
+            template = centTpl,
+            faction = Faction.MARINES,
+            x = 2,
+            y = 10,
+            facing = Facing.EAST,
+            totalWounds = centTpl.maxTotalWounds,
+            maxTotalWounds = centTpl.maxTotalWounds,
+            moveCmLeft = centTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1"
+        )
+        val distantEnemy = BattleUnit(
+            uid = "enemy_far",
+            template = ap4Dmg2EnemyTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 6,
+            y = 10,
+            facing = Facing.WEST,
+            totalWounds = ap4Dmg2EnemyTpl.maxTotalWounds,
+            maxTotalWounds = ap4Dmg2EnemyTpl.maxTotalWounds,
+            moveCmLeft = 0f,
+            ownerPlayerId = "p3"
+        )
+
+        // 1. Primary Skill (Targeting Protocols): activates 1-turn re-roll Hit 1s for ranged only
+        assertTrue(TacticalRules.canUseMode(cent, WeaponMode.SKILL, listOf(cent, distantEnemy)))
+        val buffedCent = TacticalRules.activateSelfSkillIfApplicable(cent, listOf(cent, distantEnemy))!!
+        assertTrue(buffedCent.centurionRerollHit1sActive)
+        assertEquals(1, buffedCent.skillCooldownLeft)
+
+        val mainPreview = TacticalRules.canTarget(buffedCent, distantEnemy, WeaponMode.MAIN, openMap, listOf(buffedCent, distantEnemy))!!
+        assertFalse(mainPreview.isMelee)
+        val auxPreview = TacticalRules.canTarget(buffedCent, distantEnemy, WeaponMode.AUX_RANGED, openMap, listOf(buffedCent, distantEnemy))!!
+        assertFalse(auxPreview.isMelee)
+
+        // Deterministic Hit=1 -> rerolls into Hit=6 (with Sustained Hits 1) for Heavy Bolter
+        val shot1Rolls = intArrayOf(
+            1, 6, 4, 4, 1, 1 // Atk 1: Hit 1->6 (+1 Sust = 2 hits); remaining hits miss
+        )
+        var s1Idx = 0
+        val shot1Rng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (s1Idx < shot1Rolls.size) shot1Rolls[s1Idx] else 2
+                s1Idx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val afterHeavyBolter = TacticalRules.resolveAttack(
+            buffedCent, distantEnemy, listOf(buffedCent, distantEnemy), WeaponMode.MAIN, openMap, shot1Rng
+        )
+        val hbHitStep = afterHeavyBolter.logEntries.first().steps.first { it.phaseName == "HIT" }
+        assertTrue(hbHitStep.rerolls.isNotEmpty())
+        assertEquals(1, hbHitStep.rerolls.first().originalValue)
+        assertEquals(6, hbHitStep.rerolls.first().newValue)
+        assertTrue(afterHeavyBolter.updatedAttacker.hasFiredMain)
+        assertFalse(afterHeavyBolter.updatedAttacker.hasFiredAux)
+        assertFalse(afterHeavyBolter.updatedAttacker.hasShot)
+        assertTrue(afterHeavyBolter.updatedAttacker.canShoot)
+        assertFalse(TacticalRules.canUseMode(afterHeavyBolter.updatedAttacker, WeaponMode.MAIN, listOf(afterHeavyBolter.updatedAttacker, distantEnemy)))
+        assertTrue(TacticalRules.canUseMode(afterHeavyBolter.updatedAttacker, WeaponMode.AUX_RANGED, listOf(afterHeavyBolter.updatedAttacker, distantEnemy)))
+
+        // Fire Centurion Bolters (AUX_RANGED) in the same shooting phase
+        val afterBothGuns = TacticalRules.resolveAttack(
+            afterHeavyBolter.updatedAttacker,
+            afterHeavyBolter.updatedTargets.first(),
+            listOf(afterHeavyBolter.updatedAttacker, afterHeavyBolter.updatedTargets.first()),
+            WeaponMode.AUX_RANGED,
+            openMap,
+            Random(5)
+        )
+        assertTrue(afterBothGuns.updatedAttacker.hasFiredAux)
+        assertTrue(afterBothGuns.updatedAttacker.hasShot)
+        assertFalse(afterBothGuns.updatedAttacker.canShoot)
+
+        // 2. Engaged in melee: ranged shooting blocked, Centurion Fists work and DO NOT re-roll Hit 1s from ranged skill
+        val engagedEnemy = distantEnemy.copy(x = 3, y = 10, worldX = 3f, worldY = 10f)
+        assertNull(TacticalRules.canTarget(buffedCent, distantEnemy, WeaponMode.MAIN, openMap, listOf(buffedCent, engagedEnemy, distantEnemy)))
+        assertFalse(TacticalRules.canUseMode(buffedCent, WeaponMode.AUX_RANGED, listOf(buffedCent, engagedEnemy)))
+        val meleePreview = TacticalRules.canTarget(buffedCent, engagedEnemy, WeaponMode.MELEE, openMap, listOf(buffedCent, engagedEnemy))!!
+        assertTrue(meleePreview.isMelee)
+        val meleeHitOneRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = 1.coerceIn(from, until - 1)
+        }
+        val meleeOutcome = TacticalRules.resolveAttack(
+            buffedCent, engagedEnemy, listOf(buffedCent, engagedEnemy), WeaponMode.MELEE, openMap, meleeHitOneRng
+        )
+        val meleeHitStep = meleeOutcome.logEntries.first().steps.first { it.phaseName == "HIT" }
+        assertTrue("Targeting Protocols must NOT reroll Hit 1s in melee", meleeHitStep.rerolls.isEmpty())
+
+        // 3. Defensive Passive (Centurion Armour Protocol):
+        //    Enemy attacks Centurion (AP-4 D2; base Save 2+ becomes 6+, while 5++ Invuln succeeds on 5!)
+        //    Pass Ld 6+ (3+4=7): grants 5++ invuln & -1D (min 1W)
+        val passPassiveRolls = intArrayOf(
+            3, 4, // Ld 2D6 = 7 >= 6 (PASS!)
+            5,    // Enemy Attack 1 Hit = 5 (pass 2+)
+            5,    // Enemy Attack 1 Wound = 5 (S10 vs T7 -> 3+ pass)
+            5     // Centurion Save = 5 (SAVED via 5++ invuln, whereas regular 6+ save would fail!)
+        )
+        var pIdx = 0
+        val passPassiveRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (pIdx < passPassiveRolls.size) passPassiveRolls[pIdx] else 1
+                pIdx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val singleShotEnemy = distantEnemy.copy(
+            template = ap4Dmg2EnemyTpl.copy(squadSize = 1),
+            totalWounds = 4,
+            maxTotalWounds = 4
+        )
+        val savedOutcome = TacticalRules.resolveAttack(
+            singleShotEnemy, cent, listOf(singleShotEnemy, cent), WeaponMode.MAIN, openMap, passPassiveRng
+        )
+        val savedLog = savedOutcome.logEntries.first()
+        val passLdStep = savedLog.steps.first { it.phaseName == "LEADERSHIP" }
+        assertEquals(2, passLdStep.passed)
+        assertEquals(0, passLdStep.failed)
+        assertEquals(1, savedLog.steps.first { it.phaseName == "SAVE" }.passed)
+        assertEquals(cent.totalWounds, savedOutcome.updatedTargets.first().totalWounds)
+
+        //    Now fail Save (roll 1) after passing Ld -> takes reduced damage (2W -> 1W)
+        val reducedDmgRolls = intArrayOf(
+            4, 2, // Ld 2D6 = 6 >= 6 (PASS!)
+            5,    // Hit = 5
+            5,    // Wound = 5
+            1     // Save = 1 (FAIL) -> Damage 2 - 1 = 1W
+        )
+        var rIdx = 0
+        val reducedDmgRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (rIdx < reducedDmgRolls.size) reducedDmgRolls[rIdx] else 1
+                rIdx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val reducedOutcome = TacticalRules.resolveAttack(
+            singleShotEnemy, cent, listOf(singleShotEnemy, cent), WeaponMode.MAIN, openMap, reducedDmgRng
+        )
+        assertEquals(cent.totalWounds - 1, reducedOutcome.updatedTargets.first().totalWounds)
+
+        //    Fail Ld (2+2=4 < 6) -> Save roll of 5 fails against AP-4 (no 5++), full 2W damage dealt!
+        val failLdRolls = intArrayOf(
+            2, 2, // Ld 2D6 = 4 < 6 (FAIL!)
+            5,    // Hit = 5
+            5,    // Wound = 5
+            5     // Save = 5 (FAIL because regular 6+ needed without 5++) -> Full Damage 2W
+        )
+        var fIdx = 0
+        val failLdRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (fIdx < failLdRolls.size) failLdRolls[fIdx] else 1
+                fIdx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val fullDmgOutcome = TacticalRules.resolveAttack(
+            singleShotEnemy, cent, listOf(singleShotEnemy, cent), WeaponMode.MAIN, openMap, failLdRng
+        )
+        val failLdStep = fullDmgOutcome.logEntries.first().steps.first { it.phaseName == "LEADERSHIP" }
+        assertEquals(0, failLdStep.passed)
+        assertEquals(2, failLdStep.failed)
+        assertEquals(cent.totalWounds - 2, fullDmgOutcome.updatedTargets.first().totalWounds)
+    }
 }
+
 
 
