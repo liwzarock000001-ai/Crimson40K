@@ -86,8 +86,10 @@ enum class UnitRoleCategory(
     HERO("hero", "Heroes", "HERO", "👑 HERO", "👑", 2),
     BATTLELINE("battleline", "Battleline", "BATTLELINE", "⚔️ BATTLELINE", "⚔️", 3),
     INFANTRY("infantry", "Infantry", "INFANTRY", "🛡️ INFANTRY", "🛡️", 4),
-    VEHICLE_MONSTER("vehicle_monster", "Vehicles & Monsters", "VEHICLE/MONST", "⚡ VEHICLE / MONST", "⚡", 5),
-    ALLIANCE_IMPERIUM("alliance_imperium", "Alliance Imperium", "IMPERIUM", "🛡️ ALLIANCE IMPERIUM", "🛡️", 6)
+    MOUNTED("mounted", "Mounted", "MOUNTED", "🏍️ MOUNTED", "🏍️", 5),
+    VEHICLE_MONSTER("vehicle_monster", "Vehicles & Monsters", "VEHICLE/MONST", "⚡ VEHICLE / MONST", "⚡", 6),
+    ALLIANCE_IMPERIUM("alliance_imperium", "Alliance Imperium", "IMPERIUM", "🛡️ ALLIANCE IMPERIUM", "🛡️", 7),
+    ALLIES_CHAOS("allies_chaos", "Allies Chaos", "ALLIES CHAOS", "☣️ ALLIES CHAOS", "☣️", 8)
 }
 
 enum class UnitArchetype {
@@ -123,7 +125,9 @@ enum class UnitArchetype {
     CARNIFEX,
     HIVE_TYRANT,
     BIOVORE,
-    SPORE_MINE
+    SPORE_MINE,
+    INVADER_ATV,
+    PLAGUEBEARER
 }
 
 enum class TraitorSquadWeaponChoice(val label: String, val shortLabel: String) {
@@ -613,12 +617,19 @@ data class UnitTemplate(
                 role.contains("Death Company", ignoreCase = true) ->
                 UnitRoleCategory.ALLIANCE_IMPERIUM
 
+            archetype == UnitArchetype.PLAGUEBEARER ||
+                role.contains("Allies Chaos", ignoreCase = true) ->
+                UnitRoleCategory.ALLIES_CHAOS
+
             archetype == UnitArchetype.CHAOS_LORD || archetype == UnitArchetype.POSSESSED_CHAMPION || role.contains("Character", ignoreCase = true) ->
                 UnitRoleCategory.CHARACTER
 
             isHero || archetype == UnitArchetype.CAPTAIN || archetype == UnitArchetype.CAPTAIN_TITUS || archetype == UnitArchetype.TITUS_BLACKSHIELD || archetype == UnitArchetype.MALUM_CAEDO || archetype == UnitArchetype.HIVE_TYRANT ||
                 role.contains("Hero", ignoreCase = true) || role.contains("Leader", ignoreCase = true) ->
                 UnitRoleCategory.HERO
+
+            archetype == UnitArchetype.INVADER_ATV || role.contains("Mounted", ignoreCase = true) ->
+                UnitRoleCategory.MOUNTED
 
             role.contains("Battleline", ignoreCase = true) ||
                 archetype == UnitArchetype.INTERCESSOR || archetype == UnitArchetype.ASSAULT_MARINE ||
@@ -749,8 +760,12 @@ data class BattleUnit(
 ) {
     val isDevastatorCenturion: Boolean
         get() = template.archetype == UnitArchetype.DEVASTATOR_CENTURION || template.id == "devastator_centurion"
+    val isInvaderAtv: Boolean
+        get() = template.archetype == UnitArchetype.INVADER_ATV || template.id == "invader_atvs"
+    val isPlaguebearer: Boolean
+        get() = template.archetype == UnitArchetype.PLAGUEBEARER || template.id == "plaguebearers"
     val canFireAllRanged: Boolean
-        get() = isMonsterOrVehicle || isDevastatorCenturion
+        get() = isMonsterOrVehicle || isDevastatorCenturion || isInvaderAtv
     val isCaptainTitus: Boolean
         get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
     val isTitusBlackshield: Boolean
@@ -829,7 +844,8 @@ data class BattleUnit(
         get() = template.archetype == UnitArchetype.DREADNOUGHT ||
             template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT ||
             template.archetype == UnitArchetype.CARNIFEX ||
-            template.archetype == UnitArchetype.HIVE_TYRANT
+            template.archetype == UnitArchetype.HIVE_TYRANT ||
+            template.archetype == UnitArchetype.INVADER_ATV
     val hasRangedProfile: Boolean
         get() = template.range > 1 ||
             template.hasPistol ||

@@ -155,6 +155,22 @@ data class SetupUiState(
                 val t = templates[it.templateId]
                 t != null && (t.archetype == UnitArchetype.DEVASTATOR_CENTURION || t.id == "devastator_centurion")
             }
+            val team1InvaderAtvs = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.INVADER_ATV || t.id == "invader_atvs")
+            }
+            val team2InvaderAtvs = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.INVADER_ATV || t.id == "invader_atvs")
+            }
+            val team1Plaguebearers = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.PLAGUEBEARER || t.id == "plaguebearers")
+            }
+            val team2Plaguebearers = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.PLAGUEBEARER || t.id == "plaguebearers")
+            }
 
             return when {
                 playerFaction == enemyFaction -> "Team 1 and Team 2 must be different factions."
@@ -174,6 +190,10 @@ data class SetupUiState(
                 team2InnerCircle > 3 -> "Team 2 can have at most 3 Inner Circle Companion units."
                 team1DevCenturions > 3 -> "Team 1 can have at most 3 Devastator Centurion units."
                 team2DevCenturions > 3 -> "Team 2 can have at most 3 Devastator Centurion units."
+                team1InvaderAtvs > 3 -> "Team 1 can have at most 3 Invader ATV units."
+                team2InvaderAtvs > 3 -> "Team 2 can have at most 3 Invader ATV units."
+                team1Plaguebearers > 3 -> "Team 1 can have at most 3 Plaguebearers units."
+                team2Plaguebearers > 3 -> "Team 2 can have at most 3 Plaguebearers units."
                 else -> null
             }
         }
@@ -871,6 +891,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
+        if (isInvaderAtvTemplate(unitTpl)) {
+            val atvCount = current.assignedUnits.count { u ->
+                u.ownerPlayerId == playerId && isInvaderAtvTemplate(templates[u.templateId])
+            }
+            if (atvCount >= 3) {
+                sound.play(SoundType.CLICK)
+                _coopState.update {
+                    it.copy(lobbyError = "Maximum 3 Invader ATV units allowed per army.")
+                }
+                return
+            }
+        }
+        if (isPlaguebearerTemplate(unitTpl)) {
+            val plagueCount = current.assignedUnits.count { u ->
+                u.ownerPlayerId == playerId && isPlaguebearerTemplate(templates[u.templateId])
+            }
+            if (plagueCount >= 3) {
+                sound.play(SoundType.CLICK)
+                _coopState.update {
+                    it.copy(lobbyError = "Maximum 3 Plaguebearers units allowed per army.")
+                }
+                return
+            }
+        }
         val unitCost = unitTpl?.startingPoints ?: 0
         val currentUsed = current.assignedUnits
             .filter { it.ownerPlayerId == playerId }
@@ -1051,6 +1095,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (overDevCenturionPlayer != null) {
             _coopState.update {
                 it.copy(lobbyError = "${overDevCenturionPlayer.name} has more than 3 Devastator Centurion units. Maximum 3 per army.")
+            }
+            return
+        }
+        val overInvaderAtvPlayer = activePlayers.firstOrNull { p ->
+            coop.assignedUnits.count { it.ownerPlayerId == p.id && isInvaderAtvTemplate(templates[it.templateId]) } > 3
+        }
+        if (overInvaderAtvPlayer != null) {
+            _coopState.update {
+                it.copy(lobbyError = "${overInvaderAtvPlayer.name} has more than 3 Invader ATV units. Maximum 3 per army.")
+            }
+            return
+        }
+        val overPlaguebearerPlayer = activePlayers.firstOrNull { p ->
+            coop.assignedUnits.count { it.ownerPlayerId == p.id && isPlaguebearerTemplate(templates[it.templateId]) } > 3
+        }
+        if (overPlaguebearerPlayer != null) {
+            _coopState.update {
+                it.copy(lobbyError = "${overPlaguebearerPlayer.name} has more than 3 Plaguebearers units. Maximum 3 per army.")
             }
             return
         }
@@ -1891,6 +1953,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun isDevastatorCenturionTemplate(tpl: UnitTemplate?): Boolean =
         tpl != null && (tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.id == "devastator_centurion")
 
+    private fun isInvaderAtvTemplate(tpl: UnitTemplate?): Boolean =
+        tpl != null && (tpl.archetype == UnitArchetype.INVADER_ATV || tpl.id == "invader_atvs")
+
+    private fun isPlaguebearerTemplate(tpl: UnitTemplate?): Boolean =
+        tpl != null && (tpl.archetype == UnitArchetype.PLAGUEBEARER || tpl.id == "plaguebearers")
+
     fun toggleP2Enabled() {
         sound.play(SoundType.CLICK)
         _setupState.update { it.copy(p2Enabled = !it.p2Enabled) }
@@ -1961,6 +2029,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (existingCent >= 3) {
                     return@update state.copy(
                         statusMessage = "Maximum 3 Devastator Centurion units allowed per team!",
+                        statusIsError = true
+                    )
+                }
+            }
+            if (isInvaderAtvTemplate(tpl)) {
+                val existingAtvs = teamRosters.count { isInvaderAtvTemplate(state.templates[it.templateId]) }
+                if (existingAtvs >= 3) {
+                    return@update state.copy(
+                        statusMessage = "Maximum 3 Invader ATV units allowed per team!",
+                        statusIsError = true
+                    )
+                }
+            }
+            if (isPlaguebearerTemplate(tpl)) {
+                val existingPlagues = teamRosters.count { isPlaguebearerTemplate(state.templates[it.templateId]) }
+                if (existingPlagues >= 3) {
+                    return@update state.copy(
+                        statusMessage = "Maximum 3 Plaguebearers units allowed per team!",
                         statusIsError = true
                     )
                 }
@@ -2066,6 +2152,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val teammateChaosLordCount = teammateRoster.count { isChaosLordTemplate(state.templates[it.templateId]) }
             val teammateInnerCircleCount = teammateRoster.count { isInnerCircleTemplate(state.templates[it.templateId]) }
             val teammateDevCenturionCount = teammateRoster.count { isDevastatorCenturionTemplate(state.templates[it.templateId]) }
+            val teammateInvaderAtvCount = teammateRoster.count { isInvaderAtvTemplate(state.templates[it.templateId]) }
+            val teammatePlaguebearerCount = teammateRoster.count { isPlaguebearerTemplate(state.templates[it.templateId]) }
             val availableBudget = (state.pointLimit - teammatePoints).coerceAtLeast(0)
 
             val pool = state.templates.values.filter { it.faction == faction }
@@ -2077,6 +2165,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var chaosLordCount = teammateChaosLordCount
             var innerCircleCount = teammateInnerCircleCount
             var devCenturionCount = teammateDevCenturionCount
+            var invaderAtvCount = teammateInvaderAtvCount
+            var plaguebearerCount = teammatePlaguebearerCount
             val rng = Random(System.nanoTime())
             var guard = 0
             while (guard < 30) {
@@ -2088,7 +2178,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!isPossessedChampionTemplate(tpl) || possessedChampCount < 2) &&
                         (!isChaosLordTemplate(tpl) || chaosLordCount < 2) &&
                         (!isInnerCircleTemplate(tpl) || innerCircleCount < 3) &&
-                        (!isDevastatorCenturionTemplate(tpl) || devCenturionCount < 3)
+                        (!isDevastatorCenturionTemplate(tpl) || devCenturionCount < 3) &&
+                        (!isInvaderAtvTemplate(tpl) || invaderAtvCount < 3) &&
+                        (!isPlaguebearerTemplate(tpl) || plaguebearerCount < 3)
                 }
                 if (affordable.isEmpty()) break
                 val pick = affordable[rng.nextInt(affordable.size)]
@@ -2098,6 +2190,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (isChaosLordTemplate(pick)) chaosLordCount++
                 if (isInnerCircleTemplate(pick)) innerCircleCount++
                 if (isDevastatorCenturionTemplate(pick)) devCenturionCount++
+                if (isInvaderAtvTemplate(pick)) invaderAtvCount++
+                if (isPlaguebearerTemplate(pick)) plaguebearerCount++
                 chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id, pick.activeWeaponOptionKey()))
                 spent += pick.startingPoints
                 if (chosen.size >= 4) break
@@ -2109,7 +2203,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!isPossessedChampionTemplate(it) || possessedChampCount < 2) &&
                         (!isChaosLordTemplate(it) || chaosLordCount < 2) &&
                         (!isInnerCircleTemplate(it) || innerCircleCount < 3) &&
-                        (!isDevastatorCenturionTemplate(it) || devCenturionCount < 3)
+                        (!isDevastatorCenturionTemplate(it) || devCenturionCount < 3) &&
+                        (!isInvaderAtvTemplate(it) || invaderAtvCount < 3) &&
+                        (!isPlaguebearerTemplate(it) || plaguebearerCount < 3)
                 }.minByOrNull { it.startingPoints } ?: pool.minBy { it.startingPoints }
                 if (cheapest.startingPoints <= availableBudget) {
                     chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id, cheapest.activeWeaponOptionKey()))
@@ -3054,8 +3150,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val charger = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
         val d1 = Random.nextInt(1, 7)
         val d2 = Random.nextInt(1, 7)
-        val total = d1 + d2
+        val chargeBonus = TacticalRules.chargeRollBonus(charger, state.units)
+        val total = d1 + d2 + chargeBonus
         val chargeSuccess = total >= preview.requiredRoll
+        val rollExpr = if (chargeBonus > 0) "$d1+$d2+$chargeBonus=$total" else "$d1+$d2=$total"
         val chargeLog = CombatLogEntry(
             id = nextIdCounter++,
             round = state.round,
@@ -3065,27 +3163,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             steps = listOf(
                 DiceStepDetail(
                     phaseName = "CHARGE",
-                    stepLabel = "2D6 (${preview.requiredRoll}+)",
+                    stepLabel = if (chargeBonus > 0) "2D6+$chargeBonus (${preview.requiredRoll}+)" else "2D6 (${preview.requiredRoll}+)",
                     targetNeeded = preview.requiredRoll,
                     rolled = 2,
                     passed = if (chargeSuccess) 1 else 0,
                     failed = if (chargeSuccess) 0 else 1,
                     diceValues = listOf(d1, d2),
-                    note = "TOTAL $total"
+                    note = if (chargeBonus > 0) "RAW ${d1 + d2} +$chargeBonus = $total" else "TOTAL $total"
                 )
             ),
-            resultSummary = if (chargeSuccess) "CHARGE SUCCESS ($d1+$d2=$total)" else "CHARGE FAILED ($d1+$d2=$total)",
+            resultSummary = if (chargeSuccess) "CHARGE SUCCESS ($rollExpr)" else "CHARGE FAILED ($rollExpr)",
             isSuccess = chargeSuccess
         )
 
         if (chargeSuccess) {
             sound.play(SoundType.MELEE)
-            spawnFloatingText(charger.pos, "CHARGE $d1+$d2=$total! (${preview.requiredRoll}+)", 0xFFFFD166L)
+            spawnFloatingText(charger.pos, "CHARGE $rollExpr! (${preview.requiredRoll}+)", 0xFFFFD166L)
             _battleState.update { st -> st.copy(combatLogs = appendCombatLogs(st.combatLogs, listOf(chargeLog))) }
             performChargeDash(unitUid, preview)
         } else {
             sound.play(SoundType.CLICK)
-            spawnFloatingText(charger.pos, "CHARGE FAIL $d1+$d2=$total (${preview.requiredRoll}+)", 0xFFFF4D58L)
+            spawnFloatingText(charger.pos, "CHARGE FAIL $rollExpr (${preview.requiredRoll}+)", 0xFFFF4D58L)
             val partnerUid = charger.attachedLeaderUid ?: charger.bodyguardUid
             val updatedUnits = state.units.map { u ->
                 if (u.uid != unitUid && u.uid != partnerUid) u else u.copy(hasCharged = true, moveCmLeft = 0f)
@@ -4499,6 +4597,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     UnitArchetype.LEGIONARY -> spawnFloatingText(selected.pos, "⛧ VETERANS: REROLL WOUND 1s (1T)", 0xFFFFB703L)
                     UnitArchetype.CHAOS_LORD -> spawnFloatingText(selected.pos, "⚔️ CHANCE FOR GLORY! (+1 A/S/AP/D)", 0xFFFFD166L)
                     UnitArchetype.DEVASTATOR_CENTURION -> spawnFloatingText(selected.pos, "🎯 TARGETING PROTOCOLS: REROLL HIT 1s (RANGED)", 0xFF4CC9F0L)
+                    UnitArchetype.INVADER_ATV -> spawnFloatingText(selected.pos, "🏎️ RAPID ADVANCE & FIRE SUPPORT!", 0xFF38D96CL)
                     else -> spawnFloatingText(selected.pos, "BOUNDING LEAP!", 0xFF38D96CL)
                 }
                 val next = recomputeSelectionOverlays(

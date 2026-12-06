@@ -88,6 +88,7 @@ object AiController {
                     UnitArchetype.TITUS_BLACKSHIELD -> false // Auto passive & Xenos Slayer
                     UnitArchetype.DEATHWATCH_BLACKSHIELD -> false // Auto passive on attacking Xenos
                     UnitArchetype.INNER_CIRCLE_COMPANION -> false // Auto passive & melee kill stacks
+                    UnitArchetype.PLAGUEBEARER -> false // Auto passive -1 enemy OC aura in melee
                     UnitArchetype.DEVASTATOR_CENTURION -> !isEngaged && unit.canShoot
                     else -> distToNearest > 2
                 }
@@ -131,10 +132,12 @@ object AiController {
             if (unit.canCharge && (unit.template.range <= 1 || unit.hasShot || unit.moveCmLeft < 3.0f)) {
                 var bestCharge: ChargePreview? = null
                 var bestReq = Int.MAX_VALUE
+                val chargeBonus = TacticalRules.chargeRollBonus(unit, units)
                 for (eIdx in enemies.indices) {
                     val preview = TacticalRules.findChargeEngagementSpot(unit, enemies[eIdx], units, map) ?: continue
-                    if (preview.requiredRoll <= 8 && preview.requiredRoll < bestReq) {
-                        bestReq = preview.requiredRoll
+                    val effNeeded = (preview.requiredRoll - chargeBonus).coerceAtLeast(2)
+                    if (effNeeded <= 8 && effNeeded < bestReq) {
+                        bestReq = effNeeded
                         bestCharge = preview
                     }
                 }

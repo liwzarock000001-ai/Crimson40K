@@ -14,10 +14,69 @@ import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 30
+    const val CATALOG_EDITION = 32
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
+        UnitTemplate(
+            id = "invader_atvs",
+            name = "Invader ATVs",
+            faction = Faction.MARINES,
+            archetype = UnitArchetype.INVADER_ATV,
+            role = "Mounted • Fast Attack",
+            points = 65,
+            squadSize = 1,
+            woundsPerModel = 8,
+            toughness = 6,
+            save = 3,
+            invulnSave = null,
+            armorPen = 1,
+            moveCm = 30, // M10 (10")
+            strength = 5,
+            damage = 1,
+            attacksPerModel = 8,
+            range = 8, // 24"
+            ballisticSkill = 3,
+            weaponSkill = 3,
+            leadership = 6,
+            objectiveControl = 2,
+            baseDiameterMm = 80,
+            skillName = "Fire Support & Advance",
+            skillDesc = "Active Skill (CD 1): Invader ATVs unleash rapid suppressive fire and reposition at high speed.",
+            skillCooldown = 1,
+            passiveName = "Invader Protocol (Auto + Charge AP/D)",
+            passiveDesc = "MAX 3 per army • 80mm Tabletop Base • M10\" T6 Sv3+ 8W Ld6 OC2 • 1 Model Mounted Vehicle (65 pt) • Passive 1: +1 to wound rolls when attacking targets not in melee. Passive 2: Successful charge grants +2 AP and +1 Damage to melee attacks until end of turn. Fires ALL weapons (Onslaught Gatling Cannon, Twin Bolt Rifle & Auxiliary Heavy Bolter).",
+            mainWeaponName = "Onslaught Gatling Cannon",
+            mainSustainedHits = 1,
+            mainDevastatingWounds = true,
+            auxRangedProfile = WeaponProfile(
+                name = "Twin Bolt Rifle",
+                range = 8, // 24"
+                attacksPerModel = 4,
+                skill = 3,
+                strength = 5,
+                armorPen = 1,
+                damage = 1,
+                assault = true,
+                rapidFire = 2,
+                twinLinked = true
+            ),
+            auxRangedProfile2 = WeaponProfile(
+                name = "Auxiliary Heavy Bolter",
+                range = 4, // 12"
+                attacksPerModel = 1,
+                skill = 3,
+                strength = 5,
+                armorPen = 1,
+                damage = 1
+            ),
+            meleeWeaponName = "Armoured Impact",
+            meleeAttacks = 4,
+            meleeWeaponSkill = 3,
+            meleeStrength = 5,
+            meleeArmorPen = 0,
+            meleeDamage = 1
+        ),
         UnitTemplate(
             id = "intercessors",
             name = "Intercessor Squad",
@@ -1071,6 +1130,45 @@ object DefaultCatalog {
             meleeArmorPen = 0,
             meleeDamage = 1
         ),
+        UnitTemplate(
+            id = "plaguebearers",
+            name = "Plaguebearers",
+            faction = Faction.BLACK_LEGION,
+            archetype = UnitArchetype.PLAGUEBEARER,
+            role = "Allies Chaos • Plague Legions",
+            points = 115,
+            squadSize = 10,
+            woundsPerModel = 2,
+            toughness = 5,
+            save = 7,
+            invulnSave = 5,
+            armorPen = 1,
+            moveCm = 12, // 5"
+            strength = 4,
+            damage = 1,
+            attacksPerModel = 2,
+            range = 1, // Melee
+            ballisticSkill = 4,
+            weaponSkill = 3,
+            leadership = 7,
+            objectiveControl = 2,
+            baseDiameterMm = 32,
+            skillName = "Plague Aura (Auto)",
+            skillDesc = "Auto Skill (Always Active): Enemy units within melee range suffer -1 Objective Control (OC).",
+            skillCooldown = 0,
+            passiveName = "Locus of Nurgle • 5++ Invuln",
+            passiveDesc = "MAX 3 per army • 32mm Base • 10 models (115 pt) • M5\" T5 Sv7+ 5++ Invuln W2 Ld7+ OC2 • Plaguesword (Melee A2 WS3+ S4 AP-1 D1 [LETHAL HITS]). Passive: The bearer's unit gets +1 on its Charge rolls. Auto Skill: Enemies within melee range suffer -1 OC.",
+            mainWeaponName = "Plaguesword",
+            mainWeaponAssault = false,
+            mainLethalHits = true,
+            meleeWeaponName = "Plaguesword",
+            meleeAttacks = 2,
+            meleeWeaponSkill = 3,
+            meleeStrength = 4,
+            meleeArmorPen = 1,
+            meleeDamage = 1,
+            pistolDamage = 0
+        ),
 
         // --- TYRANIDS (Warhammer 40,000 11th Edition) ---
         UnitTemplate(
@@ -1394,7 +1492,8 @@ object DefaultCatalog {
         RosterSlot("m6", "bladeguard_veterans"),
         RosterSlot("m7", "brutalis_dreadnought"),
         RosterSlot("m8", "captain_titus"),
-        RosterSlot("m9", "death_company_assault_intercessor")
+        RosterSlot("m9", "death_company_assault_intercessor"),
+        RosterSlot("m10", "invader_atvs")
     )
 
     fun defaultXenosRoster(): List<RosterSlot> = listOf(
@@ -1532,6 +1631,7 @@ object DefaultCatalog {
                 put("pistolRapidFire", t.pistolRapidFire)
                 put("pistolAntiFly", t.pistolAntiFly)
                 t.auxRangedProfile?.let { put("auxRangedProfile", profileToJson(it)) }
+                t.auxRangedProfile2?.let { put("auxRangedProfile2", profileToJson(it)) }
                 t.warriorMeleeProfile?.let { put("warriorMeleeProfile", profileToJson(it)) }
                 t.warriorRangedProfile?.let { put("warriorRangedProfile", profileToJson(it)) }
                 t.terminatorHammerProfile?.let { put("terminatorHammerProfile", profileToJson(it)) }
@@ -1628,7 +1728,7 @@ object DefaultCatalog {
                     squadSize = obj.optInt("squadSize", existing.squadSize).coerceIn(1, 20),
                     woundsPerModel = if (isLegacyTerminator) existing.woundsPerModel else obj.optInt("woundsPerModel", existing.woundsPerModel).coerceIn(1, 30),
                     toughness = obj.optInt("toughness", existing.toughness).coerceIn(1, 14),
-                    save = obj.optInt("save", existing.save).coerceIn(2, 6),
+                    save = obj.optInt("save", existing.save).coerceIn(2, 7),
                     invulnSave = parsedInv,
                     armorPen = if (isLegacyTerminator) existing.armorPen else obj.optInt("armorPen", existing.armorPen).coerceIn(0, 5),
                     moveCm = obj.optInt("moveCm", existing.moveCm).coerceIn(3, 45),
@@ -1694,6 +1794,7 @@ object DefaultCatalog {
                     pistolRapidFire = obj.optInt("pistolRapidFire", existing.pistolRapidFire).coerceIn(0, 10),
                     pistolAntiFly = obj.optInt("pistolAntiFly", existing.pistolAntiFly).coerceIn(0, 6),
                     auxRangedProfile = jsonToProfile(obj.optJSONObject("auxRangedProfile"), existing.auxRangedProfile),
+                    auxRangedProfile2 = jsonToProfile(obj.optJSONObject("auxRangedProfile2"), existing.auxRangedProfile2),
                     warriorMeleeProfile = jsonToProfile(obj.optJSONObject("warriorMeleeProfile"), existing.warriorMeleeProfile),
                     warriorRangedProfile = jsonToProfile(obj.optJSONObject("warriorRangedProfile"), existing.warriorRangedProfile),
                     terminatorHammerProfile = jsonToProfile(obj.optJSONObject("terminatorHammerProfile"), existing.terminatorHammerProfile),

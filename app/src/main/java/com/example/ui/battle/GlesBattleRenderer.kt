@@ -7,6 +7,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import com.example.engine.MapGenerator
+import com.example.engine.SquadFormation
 import com.example.engine.TacticalRules
 import com.example.model.Faction
 import com.example.model.GridPos
@@ -94,6 +95,8 @@ class GlesBattleRenderer(
     private var startTimeMs = System.currentTimeMillis()
     private var lastFrameTimeNs = System.nanoTime()
     private val unitVisPos = HashMap<String, FloatArray>(32)
+    private val squadOffsetScratch = FloatArray(2)
+    private val cachedMeshBaseDiam = HashMap<Pair<UnitArchetype, String>, Float>(32)
 
     private class VisibleModelItem {
         var wx = 0f
@@ -147,6 +150,7 @@ class GlesBattleRenderer(
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
         MeshCatalog3D.clearUnitMeshCache()
+        cachedMeshBaseDiam.clear()
         vboCache.clear()
         bakedMapId = Long.MIN_VALUE
         floorBatchVbo = null
@@ -287,30 +291,46 @@ class GlesBattleRenderer(
             val selVis = unitVisPos[selectedUnit.uid]
             val sx = selVis?.get(0) ?: selectedUnit.worldX
             val sz = selVis?.get(1) ?: selectedUnit.worldY
-            val selRingScale = baseRingScaleFor(selectedUnit)
+            val selSingleScale = baseRingScaleFor(selectedUnit)
+            val selRingScale = squadRingScaleFor(selectedUnit, state.units)
+            val selTileColR: Float
+            val selTileColG: Float
+            val selTileColB: Float
+            val selTileColA: Float
+            val selRingColR: Float
+            val selRingColG: Float
+            val selRingColB: Float
+            when {
+                selectedUnit.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> {
+                    selTileColR = 0.76f; selTileColG = 0.22f; selTileColB = 0.26f; selTileColA = 0.22f
+                    selRingColR = 0.92f; selRingColG = 0.30f; selRingColB = 0.34f
+                }
+                selectedUnit.faction == Faction.MARINES -> {
+                    selTileColR = 0.72f; selTileColG = 0.78f; selTileColB = 0.86f; selTileColA = 0.20f
+                    selRingColR = 0.84f; selRingColG = 0.89f; selRingColB = 0.96f
+                }
+                selectedUnit.faction == Faction.BLACK_LEGION -> {
+                    selTileColR = 0.78f; selTileColG = 0.58f; selTileColB = 0.22f; selTileColA = 0.22f
+                    selRingColR = 0.94f; selRingColG = 0.74f; selRingColB = 0.30f
+                }
+                else -> {
+                    selTileColR = 0.65f; selTileColG = 0.36f; selTileColB = 0.78f; selTileColA = 0.20f
+                    selRingColR = 0.78f; selRingColG = 0.56f; selRingColB = 0.86f
+                }
+            }
+            Matrix.setIdentityM(modelMat, 0)
+            Matrix.translateM(modelMat, 0, sx, 0.012f, sz)
+            if (selSingleScale != 1f) {
+                Matrix.scaleM(modelMat, 0, selSingleScale, 1f, selSingleScale)
+            }
+            drawVbo(tileVbo, selTileColR, selTileColG, selTileColB, selTileColA, unlit = true)
+
             Matrix.setIdentityM(modelMat, 0)
             Matrix.translateM(modelMat, 0, sx, 0.012f, sz)
             if (selRingScale != 1f) {
                 Matrix.scaleM(modelMat, 0, selRingScale, 1f, selRingScale)
             }
-            when {
-                selectedUnit.template.archetype == UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> {
-                    drawVbo(tileVbo, 0.76f, 0.22f, 0.26f, 0.22f, unlit = true)
-                    drawVbo(ringVbo, 0.92f, 0.30f, 0.34f, 0.94f, unlit = true)
-                }
-                selectedUnit.faction == Faction.MARINES -> {
-                    drawVbo(tileVbo, 0.72f, 0.78f, 0.86f, 0.20f, unlit = true)
-                    drawVbo(ringVbo, 0.84f, 0.89f, 0.96f, 0.92f, unlit = true)
-                }
-                selectedUnit.faction == Faction.BLACK_LEGION -> {
-                    drawVbo(tileVbo, 0.78f, 0.58f, 0.22f, 0.22f, unlit = true)
-                    drawVbo(ringVbo, 0.94f, 0.74f, 0.30f, 0.92f, unlit = true)
-                }
-                else -> {
-                    drawVbo(tileVbo, 0.65f, 0.36f, 0.78f, 0.20f, unlit = true)
-                    drawVbo(ringVbo, 0.78f, 0.56f, 0.86f, 0.92f, unlit = true)
-                }
-            }
+            drawVbo(ringVbo, selRingColR, selRingColG, selRingColB, 0.92f, unlit = true)
 
             // Range Rings & Preview Paths
             if (!isTeleportMode && !isSeedSporeMineMode && state.canCommandUnit(selectedUnit)) {
@@ -406,13 +426,19 @@ class GlesBattleRenderer(
         if (previewTargetUid != null) {
             val targetUnit = state.units.firstOrNull { it.uid == previewTargetUid }
             if (targetUnit != null) {
-                val tgtRingScale = baseRingScaleFor(targetUnit)
+                val tgtSingleScale = baseRingScaleFor(targetUnit)
+                val tgtRingScale = squadRingScaleFor(targetUnit, state.units)
+                Matrix.setIdentityM(modelMat, 0)
+                Matrix.translateM(modelMat, 0, targetUnit.worldX, 0.014f, targetUnit.worldY)
+                if (tgtSingleScale != 1f) {
+                    Matrix.scaleM(modelMat, 0, tgtSingleScale, 1f, tgtSingleScale)
+                }
+                drawVbo(tileVbo, 0.68f, 0.14f, 0.18f, 0.32f, unlit = true)
                 Matrix.setIdentityM(modelMat, 0)
                 Matrix.translateM(modelMat, 0, targetUnit.worldX, 0.014f, targetUnit.worldY)
                 if (tgtRingScale != 1f) {
                     Matrix.scaleM(modelMat, 0, tgtRingScale, 1f, tgtRingScale)
                 }
-                drawVbo(tileVbo, 0.68f, 0.14f, 0.18f, 0.32f, unlit = true)
                 drawVbo(ringVbo, 0.85f, 0.18f, 0.22f, 0.92f, unlit = true)
             }
         }
@@ -448,13 +474,39 @@ class GlesBattleRenderer(
 
             val count = unit.aliveModels.coerceIn(1, 20)
             val archetype = unit.template.archetype
+            val hasAttachedLeader = unit.attachedLeaderUid != null
+            val attachedLeader = if (hasAttachedLeader) {
+                state.units.firstOrNull { it.uid == unit.attachedLeaderUid && it.isAlive }
+            } else {
+                null
+            }
+            val effectiveBaseDiam = if (count > 1 || attachedLeader != null) {
+                effectiveBaseDiamFor(unit, loadMeshIfNeeded = true)
+            } else {
+                SquadFormation.tabletopBaseDiameterTiles(unit.template.baseDiameterMm)
+            }
+            val leaderBaseDiam = if (attachedLeader != null) {
+                effectiveBaseDiamFor(attachedLeader, loadMeshIfNeeded = true)
+            } else {
+                effectiveBaseDiam
+            }
+            val formationOuterRadius = SquadFormation.formationOuterRadius(
+                count = count,
+                effectiveBaseDiamTiles = effectiveBaseDiam,
+                hasAttachedLeader = attachedLeader != null,
+                leaderBaseDiamTiles = leaderBaseDiam
+            )
             val isDread = archetype == UnitArchetype.DREADNOUGHT ||
                 archetype == UnitArchetype.BRUTALIS_DREADNOUGHT
             val isLargeMonsterOrWalker = isDread ||
                 archetype == UnitArchetype.CARNIFEX ||
                 archetype == UnitArchetype.HIVE_TYRANT ||
-                archetype == UnitArchetype.BIOVORE
-            val squadRadius = if (isLargeMonsterOrWalker) 2.25f else (0.95f + count * 0.13f).coerceIn(1.35f, 2.8f)
+                archetype == UnitArchetype.BIOVORE ||
+                archetype == UnitArchetype.INVADER_ATV
+            val squadRadius = maxOf(
+                if (isLargeMonsterOrWalker) 2.25f else 1.35f,
+                formationOuterRadius + effectiveBaseDiam + 0.50f
+            )
             val squadInFrustum = isSphereInFrustum(ux, 0.5f, uz, squadRadius)
             if (!squadInFrustum) {
                 // Squad is completely off-screen; skip UI rings, arrows, and model transforms
@@ -488,7 +540,12 @@ class GlesBattleRenderer(
                 else -> { rr = 0.44f; rg = 0.21f; rb = 0.52f }
             }
 
-            val baseRingScale = baseRingScaleFor(unit)
+            val singleBaseRingScale = baseRingScaleFor(unit)
+            val baseRingScale = if (count <= 1 && attachedLeader == null) {
+                singleBaseRingScale
+            } else {
+                maxOf(singleBaseRingScale, (formationOuterRadius + effectiveBaseDiam * 0.54f) / 0.44f)
+            }
 
             Matrix.setIdentityM(modelMat, 0)
             Matrix.translateM(modelMat, 0, ux, 0.01f, uz)
@@ -539,6 +596,7 @@ class GlesBattleRenderer(
             val shadowScale = when {
                 isDread -> 1.85f
                 archetype == UnitArchetype.CARNIFEX -> 1.78f
+                archetype == UnitArchetype.INVADER_ATV -> 1.82f
                 archetype == UnitArchetype.HIVE_TYRANT -> 1.65f
                 archetype == UnitArchetype.BIOVORE -> 1.48f
                 archetype == UnitArchetype.SPORE_MINE -> 0.72f
@@ -572,7 +630,6 @@ class GlesBattleRenderer(
                         unit.template.mainWeaponName.contains("chainsword", ignoreCase = true))
                 )
 
-            val hasAttachedLeader = unit.attachedLeaderUid != null
             for (mIdx in 0 until count) {
                 val isTraitorGuards = archetype == UnitArchetype.TRAITOR_GUARDSMAN
                 val subVariant = when {
@@ -583,17 +640,17 @@ class GlesBattleRenderer(
                     archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
                     else -> ""
                 }
-                val ox: Float
-                val oz: Float
-                if (hasAttachedLeader) {
-                    val angle = (2.0 * Math.PI * mIdx / count.toDouble()).toFloat()
-                    val radius = 0.78f
-                    ox = cos(angle) * radius
-                    oz = sin(angle) * radius
-                } else {
-                    ox = subOffsetX(count, mIdx, unit.uid)
-                    oz = subOffsetZ(count, mIdx, unit.uid)
-                }
+                SquadFormation.writeModelOffset(
+                    count = count,
+                    idx = mIdx,
+                    effectiveBaseDiamTiles = effectiveBaseDiam,
+                    hasAttachedLeader = attachedLeader != null,
+                    leaderBaseDiamTiles = leaderBaseDiam,
+                    unitUid = unit.uid,
+                    outOffset = squadOffsetScratch
+                )
+                val ox = squadOffsetScratch[0]
+                val oz = squadOffsetScratch[1]
                 val wx = ux + ox
                 val wz = uz + oz
 
@@ -826,6 +883,7 @@ class GlesBattleRenderer(
         UnitArchetype.CARNIFEX -> 1.75f
         UnitArchetype.BIOVORE -> 1.75f
         UnitArchetype.HIVE_TYRANT -> 1.48f
+        UnitArchetype.INVADER_ATV -> 1.12f
 
         // Heavy Infantry / 40–50mm Elites & Characters
         UnitArchetype.WARRIOR -> 1.32f
@@ -853,6 +911,7 @@ class GlesBattleRenderer(
         UnitArchetype.HELLBLASTER -> 1.30f
         UnitArchetype.INCURSOR -> if (useHighPoly) 1.24f else 1.30f
         UnitArchetype.LEGIONARY -> if (subVariant == "CHAINSWORD") 1.22f else 1.18f
+        UnitArchetype.PLAGUEBEARER -> 1.14f
 
         // Light Infantry & Swarm Bioforms (25–32mm peers)
         UnitArchetype.TRAITOR_GUARDSMAN -> 1.38f
@@ -862,22 +921,72 @@ class GlesBattleRenderer(
         UnitArchetype.SPORE_MINE -> 1.42f
     }
 
-    private fun subOffsetX(count: Int, idx: Int, unitUid: String = ""): Float {
-        if (count <= 1) return 0f
-        val seed = (unitUid.hashCode() * 31) + idx * 53
-        val goldenAngle = 2.3999632f
-        val angle = idx * goldenAngle + ((seed % 100) * 0.01f)
-        val radius = 0.30f + 0.14f * Math.sqrt(idx.toDouble() + 0.5).toFloat() + ((seed % 11) * 0.015f)
-        return cos(angle) * radius.coerceIn(0.25f, 1.35f)
+    private fun baseSubVariantFor(unit: com.example.model.BattleUnit): String {
+        val archetype = unit.template.archetype
+        val useClaws = archetype == UnitArchetype.TERMINATOR && (
+            unit.template.terminatorWeapon == com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS ||
+                (unit.template.terminatorWeapon == null &&
+                    unit.template.mainWeaponName.contains("claw", ignoreCase = true) &&
+                    !unit.template.mainWeaponName.contains("hammer", ignoreCase = true))
+            )
+        val useLegionaryChainsword = archetype == UnitArchetype.LEGIONARY && (
+            unit.template.legionaryWeapon == com.example.model.LegionaryWeaponChoice.CHAINSWORD ||
+                (unit.template.legionaryWeapon == null &&
+                    !unit.template.isRangedMain &&
+                    unit.template.mainWeaponName.contains("chainsword", ignoreCase = true))
+            )
+        return when {
+            useClaws -> "CLAWS"
+            useLegionaryChainsword -> "CHAINSWORD"
+            archetype == UnitArchetype.CHAOS_LORD -> unit.template.activeWeaponOptionKey()
+            else -> ""
+        }
     }
 
-    private fun subOffsetZ(count: Int, idx: Int, unitUid: String = ""): Float {
-        if (count <= 1) return 0f
-        val seed = (unitUid.hashCode() * 31) + idx * 53
-        val goldenAngle = 2.3999632f
-        val angle = idx * goldenAngle + ((seed % 100) * 0.01f)
-        val radius = 0.30f + 0.14f * Math.sqrt(idx.toDouble() + 0.5).toFloat() + ((seed % 11) * 0.015f)
-        return sin(angle) * radius.coerceIn(0.25f, 1.35f)
+    private fun effectiveBaseDiamFor(
+        unit: com.example.model.BattleUnit,
+        loadMeshIfNeeded: Boolean = true
+    ): Float {
+        val archetype = unit.template.archetype
+        val subVariant = baseSubVariantFor(unit)
+        val key = archetype to subVariant
+        val visualDiam = cachedMeshBaseDiam[key] ?: if (loadMeshIfNeeded) {
+            val mesh = MeshCatalog3D.getUnitMesh(archetype, subVariant)
+            val scale = modelScaleFor(archetype, subVariant, useHighPoly = true)
+            (mesh.baseFootprintDiameter * scale).also { cachedMeshBaseDiam[key] = it }
+        } else {
+            0f
+        }
+        return SquadFormation.effectiveBaseDiameterTiles(
+            baseDiameterMm = unit.template.baseDiameterMm,
+            visualBaseDiameterTiles = visualDiam
+        )
+    }
+
+    private fun squadRingScaleFor(
+        unit: com.example.model.BattleUnit,
+        allUnits: List<com.example.model.BattleUnit>,
+        loadMeshIfNeeded: Boolean = true
+    ): Float {
+        val singleScale = baseRingScaleFor(unit)
+        val count = unit.aliveModels.coerceIn(1, 20)
+        val hasAttachedLeader = unit.attachedLeaderUid != null
+        if (count <= 1 && !hasAttachedLeader) return singleScale
+        val effectiveDiam = effectiveBaseDiamFor(unit, loadMeshIfNeeded)
+        val leader = if (hasAttachedLeader) {
+            allUnits.firstOrNull { it.uid == unit.attachedLeaderUid && it.isAlive }
+        } else {
+            null
+        }
+        val leaderDiam = if (leader != null) effectiveBaseDiamFor(leader, loadMeshIfNeeded) else effectiveDiam
+        val outerRadius = SquadFormation.formationOuterRadius(
+            count = count,
+            effectiveBaseDiamTiles = effectiveDiam,
+            hasAttachedLeader = leader != null,
+            leaderBaseDiamTiles = leaderDiam
+        )
+        val outerEdge = outerRadius + effectiveDiam * 0.54f
+        return maxOf(singleScale, outerEdge / 0.44f)
     }
 
     private fun rebuildStaticMapVbos(map: com.example.model.SectorMap) {

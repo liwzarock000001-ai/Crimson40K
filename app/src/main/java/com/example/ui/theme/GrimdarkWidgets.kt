@@ -186,8 +186,10 @@ fun TabletopCategoryBadge(
         UnitRoleCategory.CHARACTER, UnitRoleCategory.HERO -> Triple(ImperialGold, Color(0x33E5B338), ImperialGold.copy(alpha = 0.85f))
         UnitRoleCategory.BATTLELINE -> Triple(TacticalCyan, Color(0x2838BDF8), TacticalCyan.copy(alpha = 0.8f))
         UnitRoleCategory.INFANTRY -> Triple(EmeraldBuff, Color(0x2434D399), EmeraldBuff.copy(alpha = 0.7f))
+        UnitRoleCategory.MOUNTED -> Triple(Color(0xFFFF9E00), Color(0x33FF9E00), Color(0xFFFFB703).copy(alpha = 0.85f))
         UnitRoleCategory.VEHICLE_MONSTER -> Triple(WarmAmber, Color(0x2ECA8A04), WarmAmber.copy(alpha = 0.8f))
         UnitRoleCategory.ALLIANCE_IMPERIUM -> Triple(CrimsonBright, Color(0x33DC2626), CrimsonBright.copy(alpha = 0.85f))
+        UnitRoleCategory.ALLIES_CHAOS -> Triple(Color(0xFFA3E635), Color(0x3365A30D), Color(0xFF84CC16).copy(alpha = 0.85f))
         UnitRoleCategory.ALL -> Triple(TextMuted, InputDark, DividerIron)
     }
 

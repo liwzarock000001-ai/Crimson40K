@@ -549,6 +549,7 @@ fun BattleScreen(
                 if (cPreview != null) {
                     ChargePreviewBanner(
                         preview = cPreview,
+                        chargeBonus = selectedUnit?.let { TacticalRules.chargeRollBonus(it, state.units) } ?: 0,
                         onConfirmCharge = onConfirmCharge,
                         onCancelCharge = onCancelCharge
                     )
@@ -1354,8 +1355,14 @@ private fun UnitStatusCard(
                     StatPill("T", "${unit.template.toughness}", TextPrimary)
                     StatPill("SV", svLabel, if (hasProximitySaveBonus) EmeraldBuff else if (unit.template.invulnSave != null) TacticalCyan else TextPrimary)
                     StatPill("W", "${unit.template.woundsPerModel}", TextPrimary)
+                    val effOc = TacticalRules.effectiveObjectiveControl(unit, allUnits)
+                    val ocPenalty = TacticalRules.ocReductionFromEnemyPlaguebearers(unit, allUnits)
                     StatPill("LD", "${unit.template.leadership}+", TextPrimary)
-                    StatPill("OC", "${unit.template.objectiveControl}", TextPrimary)
+                    StatPill(
+                        "OC",
+                        if (ocPenalty > 0) "$effOc (-$ocPenalty)" else "$effOc",
+                        if (ocPenalty > 0) CrimsonSoft else TextPrimary
+                    )
                     StatPill("FACE", unit.facing.label, pal.trimBorder)
                     if (unit.hasRangedProfile) {
                         val shootLabel = when {
@@ -1514,6 +1521,16 @@ private fun UnitStatusCard(
                             "$icStacks/2 (+${icStacks}A, +1 HIT CHAR)",
                             if (icStacks > 0) EmeraldBuff else WarmAmber
                         )
+                    }
+                    if (TacticalRules.chargeRollBonus(unit, allUnits) > 0) {
+                        StatPill("CHARGE", "+1 ROLL", EmeraldBuff)
+                    }
+                    if (unit.isPlaguebearer) {
+                        StatPill("PLAGUE AURA", "-1 ENEMY OC (MELEE)", EmeraldBuff)
+                    }
+                    val activeOcPenalty = TacticalRules.ocReductionFromEnemyPlaguebearers(unit, allUnits)
+                    if (activeOcPenalty > 0) {
+                        StatPill("PLAGUE AURA", "-$activeOcPenalty OC (MELEE)", CrimsonSoft)
                     }
                 }
 
@@ -2059,6 +2076,7 @@ private fun StatPill(label: String, value: String, valueColor: Color) {
 @Composable
 private fun ChargePreviewBanner(
     preview: ChargePreview,
+    chargeBonus: Int = 0,
     onConfirmCharge: () -> Unit,
     onCancelCharge: () -> Unit
 ) {
@@ -2084,7 +2102,8 @@ private fun ChargePreviewBanner(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "DIST ${"%.1f".format(preview.distanceCm)} cm • NEED ${preview.requiredRoll}+ ON 2D6",
+                    text = "DIST ${"%.1f".format(preview.distanceCm)} cm • NEED ${preview.requiredRoll}+ ON 2D6" +
+                        if (chargeBonus > 0) " (+$chargeBonus CHARGE)" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextPrimary,
                     maxLines = 1
@@ -3047,7 +3066,8 @@ private fun ActionDock(
                 selected.template.archetype != UnitArchetype.MALUM_CAEDO &&
                 selected.template.archetype != UnitArchetype.TITUS_BLACKSHIELD &&
                 selected.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD &&
-                selected.template.archetype != UnitArchetype.INNER_CIRCLE_COMPANION
+                selected.template.archetype != UnitArchetype.INNER_CIRCLE_COMPANION &&
+                selected.template.archetype != UnitArchetype.PLAGUEBEARER
             ) {
                 val isTerminator = selected.template.archetype == UnitArchetype.TERMINATOR || selected.template.archetype == UnitArchetype.CHAOS_TERMINATOR
                 val isBiovore = selected.template.archetype == UnitArchetype.BIOVORE

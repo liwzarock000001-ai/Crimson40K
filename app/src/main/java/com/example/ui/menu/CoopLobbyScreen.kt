@@ -1531,6 +1531,18 @@ private fun CommanderLoadoutPane(
                     t != null && (t.archetype == UnitArchetype.DEVASTATOR_CENTURION || t.id == "devastator_centurion")
                 }
             }
+            val invaderAtvCount = remember(assignedUnits, templates) {
+                assignedUnits.count { entry ->
+                    val t = templates[entry.templateId]
+                    t != null && (t.archetype == UnitArchetype.INVADER_ATV || t.id == "invader_atvs")
+                }
+            }
+            val plaguebearerCount = remember(assignedUnits, templates) {
+                assignedUnits.count { entry ->
+                    val t = templates[entry.templateId]
+                    t != null && (t.archetype == UnitArchetype.PLAGUEBEARER || t.id == "plaguebearers")
+                }
+            }
             var selectedCategory by remember(player.id, player.faction) { mutableStateOf(UnitRoleCategory.ALL) }
             val sortedAvailable = remember(availableTemplates) {
                 availableTemplates.sortedWith(compareBy<UnitTemplate> { it.category.sortOrder }.thenBy { it.startingPoints })
@@ -1616,6 +1628,8 @@ private fun CommanderLoadoutPane(
                                 val isChaosLord = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord")
                                 val isInnerCircle = tpl != null && (tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion")
                                 val isDevCenturion = tpl != null && (tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.id == "devastator_centurion")
+                                val isInvaderAtv = tpl != null && (tpl.archetype == UnitArchetype.INVADER_ATV || tpl.id == "invader_atvs")
+                                val isPlaguebearer = tpl != null && (tpl.archetype == UnitArchetype.PLAGUEBEARER || tpl.id == "plaguebearers")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: entry.templateId,
@@ -1643,7 +1657,7 @@ private fun CommanderLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isInnerCircle || isDevCenturion) {
+                                    } else if (isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer) {
                                         Text(
                                             text = "MAX 3",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1656,7 +1670,7 @@ private fun CommanderLoadoutPane(
                                     val weaponSummary = if (tpl.archetype == UnitArchetype.CHAOS_LORD) {
                                         val secondName = tpl.auxMeleeProfile?.name ?: tpl.pistolWeaponName
                                         "${tpl.mainWeaponName} + $secondName"
-                                    } else if ((tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION) && tpl.auxRangedProfile != null) {
+                                    } else if ((tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.archetype == UnitArchetype.INVADER_ATV) && tpl.auxRangedProfile != null) {
                                         "${tpl.mainWeaponName} + ${tpl.auxRangedProfile.name}"
                                     } else {
                                         tpl.mainWeaponName
@@ -2001,6 +2015,8 @@ private fun CommanderLoadoutPane(
                             val isChaosLord = tpl.archetype == UnitArchetype.CHAOS_LORD || tpl.id == "chaos_lord"
                             val isInnerCircle = tpl.archetype == UnitArchetype.INNER_CIRCLE_COMPANION || tpl.id == "inner_circle_companion"
                             val isDevCenturion = tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.id == "devastator_centurion"
+                            val isInvaderAtv = tpl.archetype == UnitArchetype.INVADER_ATV || tpl.id == "invader_atvs"
+                            val isPlaguebearer = tpl.archetype == UnitArchetype.PLAGUEBEARER || tpl.id == "plaguebearers"
                             val canAfford = totalPts + tpl.startingPoints <= pointLimit
                             val heroLocked = isHero && hasHero
                             val spawnLocked = isChaosSpawn && chaosSpawnCount >= 2
@@ -2008,7 +2024,9 @@ private fun CommanderLoadoutPane(
                             val lordLocked = isChaosLord && chaosLordCount >= 2
                             val innerCircleLocked = isInnerCircle && innerCircleCount >= 3
                             val devCenturionLocked = isDevCenturion && devCenturionCount >= 3
-                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked && !lordLocked && !innerCircleLocked && !devCenturionLocked
+                            val invaderAtvLocked = isInvaderAtv && invaderAtvCount >= 3
+                            val plaguebearerLocked = isPlaguebearer && plaguebearerCount >= 3
+                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked && !lordLocked && !innerCircleLocked && !devCenturionLocked && !invaderAtvLocked && !plaguebearerLocked
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2016,7 +2034,7 @@ private fun CommanderLoadoutPane(
                                     .background(RowSlate)
                                     .border(
                                         1.dp,
-                                        if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord || isInnerCircle || isDevCenturion) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                        if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord || isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                         CutCornerShape(5.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2049,7 +2067,7 @@ private fun CommanderLoadoutPane(
                                                 color = ImperialGold,
                                                 fontWeight = FontWeight.Bold
                                             )
-                                        } else if (isInnerCircle || isDevCenturion) {
+                                        } else if (isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer) {
                                             Text(
                                                 text = "MAX 3",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -2111,7 +2129,7 @@ private fun CommanderLoadoutPane(
                                     Text("1 HERO", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else if (spawnLocked || champLocked || lordLocked) {
                                     Text("MAX 2", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                } else if (innerCircleLocked || devCenturionLocked) {
+                                } else if (innerCircleLocked || devCenturionLocked || invaderAtvLocked || plaguebearerLocked) {
                                     Text("MAX 3", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else {
                                     Text("LIMIT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)

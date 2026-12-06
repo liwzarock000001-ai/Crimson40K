@@ -353,7 +353,7 @@ fun StatEditDialog(
                         )
                         TwoFieldRow("Point Cost", points, { points = it }, "Squad Size (1-10)", squadSize, { squadSize = it })
                         TwoFieldRow("Wounds / Model (W)", woundsPerModel, { woundsPerModel = it }, "Toughness T (1-14)", toughness, { toughness = it })
-                        TwoFieldRow("Armor Save Sv (2-6+)", save, { save = it }, "Invuln (0=None,2-6)", invulnSave, { invulnSave = it })
+                        TwoFieldRow("Armor Save Sv (2-7+)", save, { save = it }, "Invuln (0=None,2-6)", invulnSave, { invulnSave = it })
                         TwoFieldRow("Movement M (cm)", moveCm, { moveCm = it }, "Skill Cooldown", skillCooldown, { skillCooldown = it })
                         TwoFieldRow("Leadership Ld (4-10+)", leadership, { leadership = it }, "Objective Control OC (0-8)", objectiveControl, { objectiveControl = it })
 
@@ -778,7 +778,7 @@ fun StatEditDialog(
                                 val commonSquad = squadSize.toIntOrNull()?.coerceIn(1, 10) ?: template.squadSize
                                 val commonWounds = woundsPerModel.toIntOrNull()?.coerceIn(1, 30) ?: template.woundsPerModel
                                 val commonTough = toughness.toIntOrNull()?.coerceIn(1, 14) ?: template.toughness
-                                val commonSave = save.toIntOrNull()?.coerceIn(2, 6) ?: template.save
+                                val commonSave = save.toIntOrNull()?.coerceIn(2, 7) ?: template.save
                                 val commonMove = moveCm.toIntOrNull()?.coerceIn(3, 45) ?: template.moveCm
                                 val commonLd = leadership.toIntOrNull()?.coerceIn(4, 10) ?: template.leadership
                                 val commonOc = objectiveControl.toIntOrNull()?.coerceIn(0, 8) ?: template.objectiveControl

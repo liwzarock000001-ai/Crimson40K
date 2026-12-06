@@ -339,7 +339,7 @@ object GlbLoader3D {
             primitives[pIdx] = null
         }
 
-        return MeshGeometry(out, uvOut, sharedTextureBytes)
+        return MeshGeometry(out, uvOut, sharedTextureBytes, measureBaseFootprint = true)
     }
 
     private fun transformX(pos: FloatArray, vi: Int, nm: FloatArray?, cx: Float, scale: Float): Float {

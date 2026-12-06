@@ -4,6 +4,7 @@ import com.example.engine.AiController
 import com.example.engine.AiDecision
 import com.example.engine.DefaultCatalog
 import com.example.engine.MapGenerator
+import com.example.engine.SquadFormation
 import com.example.engine.TacticalRules
 import com.example.model.BattleUnit
 import com.example.model.CoverTag
@@ -14,6 +15,7 @@ import com.example.model.RosterSlot
 import com.example.model.TerrainType
 import com.example.model.TerminatorWeaponChoice
 import com.example.model.UnitArchetype
+import com.example.model.UnitRoleCategory
 import com.example.model.UnitTemplate
 import com.example.model.WarriorWeaponChoice
 import com.example.model.WeaponMode
@@ -25,6 +27,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.hypot
 import kotlin.random.Random
 
 class TacticalEngineTest {
@@ -1281,11 +1284,30 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(30, byId.size)
+        assertEquals(32, byId.size)
         assertTrue(
             "All Space Marines (Faction.MARINES) must have Toughness >= 5",
             DefaultCatalog.defaultTemplates.filter { it.faction == Faction.MARINES }.all { it.toughness >= 5 }
         )
+
+        val invaderAtv = byId.getValue("invader_atvs")
+        assertEquals(UnitArchetype.INVADER_ATV, invaderAtv.archetype)
+        assertEquals(UnitRoleCategory.MOUNTED, invaderAtv.category)
+        assertEquals(65, invaderAtv.points)
+        assertEquals(1, invaderAtv.squadSize)
+        assertEquals(1, invaderAtv.startingSquadSize)
+        assertEquals(1, invaderAtv.maxSquadSize)
+        assertEquals(6, invaderAtv.toughness)
+        assertEquals(3, invaderAtv.save)
+        assertEquals(8, invaderAtv.woundsPerModel)
+        assertEquals(30, invaderAtv.moveCm)
+        assertEquals(6, invaderAtv.leadership)
+        assertEquals(2, invaderAtv.objectiveControl)
+        assertEquals(80, invaderAtv.baseDiameterMm)
+        assertEquals("Onslaught Gatling Cannon", invaderAtv.mainWeaponName)
+        assertEquals(8, invaderAtv.attacksPerModel)
+        assertEquals(1, invaderAtv.mainSustainedHits)
+        assertTrue(invaderAtv.mainDevastatingWounds)
 
         // --- Ultramarines (11e) ---
         val titus = byId.getValue("captain_titus")
@@ -2789,6 +2811,9 @@ class TacticalEngineTest {
         assertEquals(com.example.model.UnitRoleCategory.VEHICLE_MONSTER, byId["brutalis_dreadnought"]!!.category)
         assertEquals(com.example.model.UnitRoleCategory.VEHICLE_MONSTER, byId["carnifex"]!!.category)
         assertEquals(com.example.model.UnitRoleCategory.VEHICLE_MONSTER, byId["spore_mine"]!!.category)
+
+        // Allies Chaos
+        assertEquals(com.example.model.UnitRoleCategory.ALLIES_CHAOS, byId["plaguebearers"]!!.category)
 
         // Every template resolves to a specific non-ALL category
         DefaultCatalog.defaultTemplates.forEach { tpl ->
@@ -5946,6 +5971,253 @@ class TacticalEngineTest {
         assertEquals(0, failLdStep.passed)
         assertEquals(2, failLdStep.failed)
         assertEquals(cent.totalWounds - 2, fullDmgOutcome.updatedTargets.first().totalWounds)
+    }
+
+    @Test
+    fun squadFormationRespectsTabletopBaseSizeAndNeverOverlapsBases() {
+        val d28 = SquadFormation.effectiveBaseDiameterTiles(28)
+        val d32 = SquadFormation.effectiveBaseDiameterTiles(32)
+        val d40 = SquadFormation.effectiveBaseDiameterTiles(40)
+        val d50 = SquadFormation.effectiveBaseDiameterTiles(50)
+        assertTrue("Tabletop base diameters must increase strictly: 28 < 32 < 40 < 50", d28 < d32 && d32 < d40 && d40 < d50)
+
+        // Check all squad sizes 2..20 across all common tabletop base sizes (regular & with leader)
+        val baseSizesMm = listOf(28, 32, 40, 50)
+        for (mm in baseSizesMm) {
+            val baseDiam = SquadFormation.effectiveBaseDiameterTiles(mm)
+            val leaderDiam = SquadFormation.effectiveBaseDiameterTiles(40)
+            for (count in 2..20) {
+                val regular = SquadFormation.computeOffsets(
+                    count = count,
+                    effectiveBaseDiamTiles = baseDiam,
+                    hasAttachedLeader = false,
+                    unitUid = "sq_${mm}_$count"
+                )
+                assertEquals(count, regular.size)
+                for (i in 0 until regular.size) {
+                    for (j in i + 1 until regular.size) {
+                        val dist = hypot(regular[i].x - regular[j].x, regular[i].y - regular[j].y)
+                        assertTrue(
+                            "Bases overlap in ${mm}mm squad ($count models) between $i and $j: dist=$dist < baseDiam=$baseDiam",
+                            dist >= baseDiam * 1.15f
+                        )
+                    }
+                }
+
+                val led = SquadFormation.computeOffsets(
+                    count = count,
+                    effectiveBaseDiamTiles = baseDiam,
+                    hasAttachedLeader = true,
+                    leaderBaseDiamTiles = leaderDiam,
+                    unitUid = "led_${mm}_$count"
+                )
+                assertEquals(count, led.size)
+                val minLeaderDist = (baseDiam + leaderDiam) * 0.5f * 1.15f
+                for (i in 0 until led.size) {
+                    val distToLeader = hypot(led[i].x, led[i].y)
+                    assertTrue(
+                        "Bodyguard $i overlaps attached leader in ${mm}mm squad ($count): dist=$distToLeader < $minLeaderDist",
+                        distToLeader >= minLeaderDist
+                    )
+                    for (j in i + 1 until led.size) {
+                        val dist = hypot(led[i].x - led[j].x, led[i].y - led[j].y)
+                        assertTrue(
+                            "Bodyguard bases overlap in led ${mm}mm squad ($count) between $i and $j: dist=$dist < baseDiam=$baseDiam",
+                            dist >= baseDiam * 1.15f
+                        )
+                    }
+                }
+            }
+        }
+
+        // Verify actual GLB base footprint measurement prevents overlap for 6x Inner Circle Companions (40mm) & 6x Centurions (50mm)
+        val iccMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.INNER_CIRCLE_COMPANION, "")
+        assertTrue("Inner Circle Companion GLB should measure circular base footprint", iccMesh.baseFootprintDiameter > 0.25f)
+        val iccVisualDiam = iccMesh.baseFootprintDiameter * 1.32f
+        val iccEffDiam = SquadFormation.effectiveBaseDiameterTiles(40, iccVisualDiam)
+        val iccOffsets = SquadFormation.computeOffsets(6, iccEffDiam, hasAttachedLeader = false, unitUid = "icc_6")
+        for (i in 0 until iccOffsets.size) {
+            for (j in i + 1 until iccOffsets.size) {
+                val dist = hypot(iccOffsets[i].x - iccOffsets[j].x, iccOffsets[i].y - iccOffsets[j].y)
+                assertTrue(
+                    "6x Inner Circle Companion visual bases must not overlap: dist=$dist < visual=$iccVisualDiam",
+                    dist >= iccVisualDiam * 1.10f
+                )
+            }
+        }
+
+        val centMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.DEVASTATOR_CENTURION, "")
+        assertTrue("Devastator Centurion GLB should measure base footprint", centMesh.baseFootprintDiameter > 0.25f)
+        val centVisualDiam = centMesh.baseFootprintDiameter * 1.20f
+        val centEffDiam = SquadFormation.effectiveBaseDiameterTiles(50, centVisualDiam)
+        assertTrue("50mm Centurion spacing base must exceed 40mm ICC spacing base", centEffDiam > d40)
+        val centOffsets = SquadFormation.computeOffsets(6, centEffDiam, hasAttachedLeader = false, unitUid = "cent_6")
+        for (i in 0 until centOffsets.size) {
+            for (j in i + 1 until centOffsets.size) {
+                val dist = hypot(centOffsets[i].x - centOffsets[j].x, centOffsets[i].y - centOffsets[j].y)
+                assertTrue(
+                    "6x Centurion bases must not overlap: dist=$dist < visual=$centVisualDiam",
+                    dist >= centVisualDiam * 1.10f
+                )
+            }
+        }
+    }
+
+    @Test
+    fun invaderAtvMountedVehicleStatsWeaponsPassivesAndTabletopScale() {
+        val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val atvTpl = byId.getValue("invader_atvs")
+        assertEquals(65, atvTpl.points)
+        assertEquals(1, atvTpl.squadSize)
+        assertEquals(1, atvTpl.maxSquadSize)
+        assertFalse(atvTpl.supportsReinforcedSquad)
+        assertEquals(UnitRoleCategory.MOUNTED, atvTpl.category)
+        assertEquals(80, atvTpl.baseDiameterMm)
+        assertEquals(30, atvTpl.moveCm)
+        assertEquals(6, atvTpl.toughness)
+        assertEquals(3, atvTpl.save)
+        assertEquals(8, atvTpl.woundsPerModel)
+
+        val atv = BattleUnit(
+            uid = "atv_1",
+            template = atvTpl,
+            faction = Faction.MARINES,
+            x = 2,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = atvTpl.maxTotalWounds,
+            maxTotalWounds = atvTpl.maxTotalWounds,
+            moveCmLeft = atvTpl.moveCm.toFloat()
+        )
+        assertTrue(atv.canFireAllRanged)
+        assertTrue(TacticalRules.isMonsterOrVehicle(atv))
+
+        val marineTpl = byId.getValue("intercessors")
+        val dreadTpl = byId.getValue("dreadnought")
+        val enemyOutOfMelee = BattleUnit("e_open", marineTpl, Faction.BLACK_LEGION, 6, 5, Facing.WEST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f)
+        val enemyInMelee = BattleUnit("e_melee", marineTpl, Faction.BLACK_LEGION, 12, 5, Facing.WEST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f)
+        val friendlyEngager = BattleUnit("f_eng", marineTpl, Faction.MARINES, 13, 5, Facing.WEST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f)
+        val enemyVehicle = BattleUnit("e_veh", dreadTpl, Faction.BLACK_LEGION, 6, 8, Facing.WEST, dreadTpl.maxTotalWounds, dreadTpl.maxTotalWounds, 20f)
+        val all = listOf(atv, enemyOutOfMelee, enemyInMelee, friendlyEngager, enemyVehicle)
+
+        // Shooting S5 vs T5 normally needs 4+, Invader ATV gains +1 wound roll (3+) only if target is not in melee
+        assertEquals(3, TacticalRules.computeWoundRollNeeded(atv, enemyOutOfMelee, WeaponMode.MAIN, CoverTag.OPEN, false, all))
+        assertEquals(4, TacticalRules.computeWoundRollNeeded(atv, enemyInMelee, WeaponMode.MAIN, CoverTag.OPEN, false, all))
+
+        // Onslaught Gatling Cannon Devastating Wounds applies vs non-Monster/Vehicle, NOT vs Monster/Vehicle
+        assertTrue(TacticalRules.weaponDevastatingWounds(atv, WeaponMode.MAIN, allUnits = all, target = enemyOutOfMelee))
+        assertFalse(TacticalRules.weaponDevastatingWounds(atv, WeaponMode.MAIN, allUnits = all, target = enemyVehicle))
+
+        // Melee without charge: AP0 D1; with successful charge: AP-2 D2
+        assertEquals(0, TacticalRules.weaponAp(atv, WeaponMode.MELEE, isMeleeOverride = true, allUnits = all))
+        val openMap = Array(16) { Array(16) { TerrainType.OPEN } }
+        val adjacentEnemy = enemyOutOfMelee.copy(x = 3, y = 5)
+        val chargedAtv = atv.copy(hasCharged = true)
+        assertEquals(2, TacticalRules.weaponAp(chargedAtv, WeaponMode.MELEE, isMeleeOverride = true, allUnits = listOf(chargedAtv, adjacentEnemy)))
+        val unchargedPreview = TacticalRules.canTarget(atv, adjacentEnemy, WeaponMode.MELEE, openMap, listOf(atv, adjacentEnemy))!!
+        val chargedPreview = TacticalRules.canTarget(chargedAtv, adjacentEnemy, WeaponMode.MELEE, openMap, listOf(chargedAtv, adjacentEnemy))!!
+        assertEquals(0, unchargedPreview.weaponAp)
+        assertEquals(2, chargedPreview.weaponAp)
+        assertTrue(chargedPreview.expectedTotalDamage > unchargedPreview.expectedTotalDamage)
+
+        // Mesh loads cleanly and scales to tabletop proportions (wider than infantry base, smaller than dreadnought)
+        val atvMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.INVADER_ATV, "")
+        assertTrue("Invader ATV mesh should have vertices", atvMesh.vertexCount > 0)
+        assertTrue("Invader ATV base footprint should be positive", atvMesh.baseFootprintDiameter > 0.5f)
+    }
+
+    @Test
+    fun plaguebearersAlliesChaosStatsPassivesOcAuraAndArmyLimit() {
+        val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val pbTpl = byId.getValue("plaguebearers")
+        assertEquals(Faction.BLACK_LEGION, pbTpl.faction)
+        assertEquals(UnitArchetype.PLAGUEBEARER, pbTpl.archetype)
+        assertEquals(UnitRoleCategory.ALLIES_CHAOS, pbTpl.category)
+        assertEquals(115, pbTpl.points)
+        assertEquals(10, pbTpl.squadSize)
+        assertEquals(12, pbTpl.moveCm) // M5"
+        assertEquals(5, pbTpl.toughness)
+        assertEquals(7, pbTpl.save)
+        assertEquals(5, pbTpl.invulnSave)
+        assertEquals(2, pbTpl.woundsPerModel)
+        assertEquals(7, pbTpl.leadership)
+        assertEquals(2, pbTpl.objectiveControl)
+        assertEquals(32, pbTpl.baseDiameterMm)
+        assertEquals(0, pbTpl.skillCooldown)
+        assertEquals("Plaguesword", pbTpl.mainWeaponName)
+        assertEquals(2, pbTpl.attacksPerModel)
+        assertEquals(3, pbTpl.weaponSkill)
+        assertEquals(4, pbTpl.strength)
+        assertEquals(1, pbTpl.armorPen)
+        assertEquals(1, pbTpl.damage)
+        assertTrue(pbTpl.mainLethalHits)
+
+        val pb = BattleUnit(
+            uid = "pb_1",
+            template = pbTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 5,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = pbTpl.maxTotalWounds,
+            maxTotalWounds = pbTpl.maxTotalWounds,
+            moveCmLeft = pbTpl.moveCm.toFloat()
+        )
+        assertTrue(pb.isPlaguebearer)
+        assertTrue(TacticalRules.weaponLethalHits(pb, WeaponMode.MAIN, isMelee = true))
+        // 5++ invuln save takes priority over 7+ armor save even at AP0
+        assertEquals(5 to true, TacticalRules.computeEffectiveSave(pb, 0, CoverTag.OPEN))
+        // +1 Charge roll bonus
+        assertEquals(1, TacticalRules.chargeRollBonus(pb, listOf(pb)))
+
+        val marineTpl = byId.getValue("intercessors") // OC 2
+        val enemyInMelee = BattleUnit("e_near", marineTpl, Faction.MARINES, 6, 5, Facing.EAST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f)
+        val enemyOutOfMelee = BattleUnit("e_far", marineTpl, Faction.MARINES, 10, 5, Facing.EAST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f)
+        val friendlyInMelee = BattleUnit("f_near", byId.getValue("legionaries"), Faction.BLACK_LEGION, 5, 6, Facing.WEST, 20, 20, 15f)
+        val all = listOf(pb, enemyInMelee, enemyOutOfMelee, friendlyInMelee)
+
+        // Plaguebearers reduce enemy OC by 1 only when in melee reach, and never reduce allies
+        assertEquals(1, TacticalRules.ocReductionFromEnemyPlaguebearers(enemyInMelee, all))
+        assertEquals(marineTpl.objectiveControl - 1, TacticalRules.effectiveObjectiveControl(enemyInMelee, all))
+        assertEquals(0, TacticalRules.ocReductionFromEnemyPlaguebearers(enemyOutOfMelee, all))
+        assertEquals(marineTpl.objectiveControl, TacticalRules.effectiveObjectiveControl(enemyOutOfMelee, all))
+        assertEquals(0, TacticalRules.ocReductionFromEnemyPlaguebearers(friendlyInMelee, all))
+
+        // Floor OC at 0 (never negative)
+        val zeroOcTpl = byId.getValue("spore_mine")
+        val zeroOcEnemy = BattleUnit("e_zero", zeroOcTpl, Faction.MARINES, 5, 4, Facing.EAST, zeroOcTpl.maxTotalWounds, zeroOcTpl.maxTotalWounds, 10f)
+        assertEquals(0, TacticalRules.effectiveObjectiveControl(zeroOcEnemy, listOf(pb, zeroOcEnemy)))
+
+        // Auto skill should not expose a manual active SKILL mode button
+        assertFalse(TacticalRules.canUseMode(pb, WeaponMode.SKILL, all))
+
+        // Max 3 Plaguebearers per army validation
+        val validThree = com.example.viewmodel.SetupUiState(
+            playerFaction = Faction.MARINES,
+            enemyFaction = Faction.BLACK_LEGION,
+            p1Roster = listOf(RosterSlot("m1", "intercessors")),
+            p3Roster = listOf(
+                RosterSlot("pb1", "plaguebearers"),
+                RosterSlot("pb2", "plaguebearers"),
+                RosterSlot("pb3", "plaguebearers")
+            ),
+            pointLimit = 1000
+        )
+        assertNull(validThree.validationWarning)
+        assertTrue(validThree.canDeploy)
+
+        val invalidFour = validThree.copy(
+            p3Roster = validThree.p3Roster + RosterSlot("pb4", "plaguebearers")
+        )
+        assertNotNull(invalidFour.validationWarning)
+        assertTrue(invalidFour.validationWarning!!.contains("Plaguebearers"))
+        assertFalse(invalidFour.canDeploy)
+
+        // Procedural fallback and GLB mesh check
+        val sculpted = com.example.ui.battle.UnitMeshSculptor3D.build(UnitArchetype.PLAGUEBEARER)
+        assertTrue("Procedural Plaguebearer fallback mesh should have vertices", sculpted.vertexCount > 0)
+        val mesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.PLAGUEBEARER, "")
+        assertTrue("Plaguebearer mesh should have vertices", mesh.vertexCount > 0)
     }
 }
 

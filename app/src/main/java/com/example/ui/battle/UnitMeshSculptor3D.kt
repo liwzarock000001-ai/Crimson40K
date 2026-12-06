@@ -55,6 +55,7 @@ object UnitMeshSculptor3D {
             UnitArchetype.POSSESSED,
             UnitArchetype.POSSESSED_CHAMPION -> buildPossessedDaemonkin(m, isChampion = archetype == UnitArchetype.POSSESSED_CHAMPION)
             UnitArchetype.TRAITOR_GUARDSMAN -> buildTraitorGuardsman(m, isSergeant = variant == "SERGEANT")
+            UnitArchetype.PLAGUEBEARER -> buildPlaguebearer(m)
 
             UnitArchetype.TERMAGANT -> buildTermagant(m)
             UnitArchetype.HORMAGAUNT -> buildHormagaunt(m)
@@ -65,8 +66,9 @@ object UnitMeshSculptor3D {
             UnitArchetype.HIVE_TYRANT -> buildHiveTyrant(m)
             UnitArchetype.BIOVORE -> buildBiovore(m)
             UnitArchetype.SPORE_MINE -> buildSporeMine(m)
+            UnitArchetype.INVADER_ATV -> buildInvaderAtv(m)
         }
-        return m.build()
+        return m.build(measureBaseFootprint = true)
     }
 
     private fun buildBlackLegionLegionary(m: MeshAccumulator, useChainsword: Boolean = false) {
@@ -3292,6 +3294,56 @@ object UnitMeshSculptor3D {
         }
         // Heavy ammunition backpack
         m.addOrientedBox(-0.175f * s, by + 0.495f * s, 0f, 0.145f * s, 0.245f * s, 0.230f * s, r = IRON_R, g = IRON_G, b = IRON_B)
+    }
+
+    private fun buildInvaderAtv(m: MeshAccumulator) {
+        val s = 1.12f
+        m.addCylinder(0f, 0.002f, 0f, 0.38f * s, 0.36f * s, 0.032f, 18, 0.18f, 0.18f, 0.19f)
+        val by = 0.034f
+        for (wx in floatArrayOf(-0.22f, 0.22f)) {
+            for (wz in floatArrayOf(-0.24f, 0.24f)) {
+                m.addCylinder(wx * s, by + 0.08f * s, wz * s, 0.11f * s, 0.11f * s, 0.16f, 10, 0.15f, 0.15f, 0.16f)
+            }
+        }
+        m.addOrientedBox(0f, by + 0.24f * s, 0f, 0.44f * s, 0.26f * s, 0.52f * s, r = BLUE_R, g = BLUE_G, b = BLUE_B)
+        m.addOrientedBox(0.02f * s, by + 0.44f * s, -0.05f * s, 0.28f * s, 0.18f * s, 0.32f * s, r = BLUE_HI_R, g = BLUE_HI_G, b = BLUE_HI_B)
+        m.addOrientedCylinder(0.05f * s, by + 0.56f * s, -0.15f * s, 0.05f * s, by + 0.56f * s, 0.35f * s, 0.045f * s, 0.042f * s, 10, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+        m.addOrientedBox(0.05f * s, by + 0.58f * s, 0.10f * s, 0.07f * s, 0.07f * s, 0.22f * s, r = GOLD_R, g = GOLD_G, b = GOLD_B)
+    }
+
+    private fun buildPlaguebearer(m: MeshAccumulator) {
+        val s = 1.0f
+        val skinR = 0.44f; val skinG = 0.56f; val skinB = 0.28f
+        val skinDkR = 0.30f; val skinDkG = 0.39f; val skinDkB = 0.18f
+        val hornR = 0.22f; val hornG = 0.20f; val hornB = 0.16f
+        val rustR = 0.46f; val rustG = 0.24f; val rustB = 0.12f
+
+        // 32mm Tabletop Base
+        m.addCylinder(0f, 0.002f, 0f, 0.175f, 0.168f, 0.026f, 16, 0.25f, 0.27f, 0.18f)
+        m.addCylinder(0f, 0.026f, 0f, 0.168f, 0.164f, 0.005f, 16, 0.28f, 0.33f, 0.17f)
+        val by = 0.031f
+
+        // Gaunt Nurgle legs
+        for (side in floatArrayOf(-1f, 1f)) {
+            val fz = side * 0.078f * s
+            m.addOrientedBox(0.018f * s, by + 0.014f * s, fz, 0.095f * s, 0.028f * s, 0.052f * s, r = skinDkR, g = skinDkG, b = skinDkB)
+            m.addOrientedCylinder(0.005f * s, by + 0.032f * s, fz, 0f, by + 0.230f * s, side * 0.062f * s, 0.036f * s, 0.044f * s, 8, r = skinR, g = skinG, b = skinB)
+        }
+
+        // Bloated Plaguebearer torso
+        m.addOrientedEllipsoid(0.018f * s, by + 0.340f * s, 0f, 0.118f * s, 0.138f * s, 0.112f * s, latSegs = 6, lonSegs = 10, r = skinR, g = skinG, b = skinB)
+        m.addOrientedEllipsoid(0.068f * s, by + 0.320f * s, 0f, 0.065f * s, 0.082f * s, 0.075f * s, latSegs = 4, lonSegs = 8, r = skinDkR, g = skinDkG, b = skinDkB)
+
+        // Cyclopean head + single sweeping Nurgle horn + glowing yellow eye
+        val headY = by + 0.515f * s
+        m.addOrientedEllipsoid(0.022f * s, headY, 0f, 0.068f * s, 0.078f * s, 0.064f * s, latSegs = 5, lonSegs = 8, r = skinR, g = skinG, b = skinB)
+        m.addOrientedEllipsoid(0.084f * s, headY + 0.012f * s, 0f, 0.018f * s, 0.022f * s, 0.022f * s, latSegs = 4, lonSegs = 6, r = 0.96f, g = 0.85f, b = 0.18f, a = E)
+        m.addOrientedCylinder(0.024f * s, headY + 0.068f * s, 0f, -0.028f * s, headY + 0.195f * s, 0f, 0.022f * s, 0.005f * s, 8, r = hornR, g = hornG, b = hornB)
+
+        // Arms & Rusted Plaguesword
+        m.addOrientedCylinder(0.012f * s, by + 0.420f * s, -0.105f * s, 0.080f * s, by + 0.280f * s, -0.135f * s, 0.028f * s, 0.022f * s, 8, r = skinR, g = skinG, b = skinB)
+        m.addOrientedCylinder(0.012f * s, by + 0.420f * s, 0.105f * s, 0.110f * s, by + 0.320f * s, 0.145f * s, 0.028f * s, 0.024f * s, 8, r = skinR, g = skinG, b = skinB)
+        m.addOrientedBox(0.165f * s, by + 0.425f * s, 0.150f * s, 0.024f * s, 0.280f * s, 0.044f * s, rotZDeg = -28f, r = rustR, g = rustG, b = rustB)
     }
 
     private fun baseYOr(v: Float): Float = v

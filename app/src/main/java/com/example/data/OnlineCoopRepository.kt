@@ -530,6 +530,8 @@ object RtdbBattleCodec {
                 put("chaosLordWeapons", t.chaosLordWeapons)
                 val auxR = weaponProfileToMap(t.auxRangedProfile)
                 if (auxR.isNotEmpty()) put("auxRangedProfile", auxR)
+                val auxR2 = weaponProfileToMap(t.auxRangedProfile2)
+                if (auxR2.isNotEmpty()) put("auxRangedProfile2", auxR2)
                 val auxM = weaponProfileToMap(t.auxMeleeProfile)
                 if (auxM.isNotEmpty()) put("auxMeleeProfile", auxM)
                 val wM = weaponProfileToMap(t.warriorMeleeProfile)
@@ -655,6 +657,7 @@ object RtdbBattleCodec {
                 chaosLordWeaponChoice = parsedChaosLordChoice,
                 chaosLordWeapons = parsedChaosLordWeapons,
                 auxRangedProfile = parseWeaponProfile(row["auxRangedProfile"]) ?: base.auxRangedProfile,
+                auxRangedProfile2 = parseWeaponProfile(row["auxRangedProfile2"]) ?: base.auxRangedProfile2,
                 auxMeleeProfile = parseWeaponProfile(row["auxMeleeProfile"]) ?: base.auxMeleeProfile,
                 warriorMeleeProfile = parseWeaponProfile(row["warriorMeleeProfile"]) ?: base.warriorMeleeProfile,
                 warriorRangedProfile = parseWeaponProfile(row["warriorRangedProfile"]) ?: base.warriorRangedProfile,

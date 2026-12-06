@@ -23,7 +23,8 @@ import kotlin.math.sqrt
 class MeshGeometry(
     data: FloatArray,
     texCoords: FloatArray? = null,
-    textureBytes: ByteArray? = null
+    textureBytes: ByteArray? = null,
+    measureBaseFootprint: Boolean = false
 ) {
     @Volatile
     private var _data: FloatArray? = data
@@ -35,6 +36,12 @@ class MeshGeometry(
     private var _textureBytes: ByteArray? = textureBytes
 
     val vertexCount: Int = data.size / 10
+
+    val baseFootprintDiameter: Float = if (measureBaseFootprint) {
+        computeBaseFootprintDiameter(data)
+    } else {
+        0f
+    }
 
     val data: FloatArray
         get() = _data ?: FloatArray(0)
@@ -74,6 +81,46 @@ class MeshGeometry(
         _data = null
         _texCoords = null
         _textureBytes = null
+    }
+
+    companion object {
+        private fun computeBaseFootprintDiameter(data: FloatArray): Float {
+            if (data.size < 30) return 0f
+            var minY = Float.POSITIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            var i = 0
+            while (i + 2 < data.size) {
+                val y = data[i + 1]
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+                i += 10
+            }
+            val height = (maxY - minY).coerceAtLeast(1e-4f)
+            val sliceMaxY = minY + height * 0.10f
+            var bMinX = Float.POSITIVE_INFINITY
+            var bMaxX = Float.NEGATIVE_INFINITY
+            var bMinZ = Float.POSITIVE_INFINITY
+            var bMaxZ = Float.NEGATIVE_INFINITY
+            var hits = 0
+            i = 0
+            while (i + 2 < data.size) {
+                val y = data[i + 1]
+                if (y <= sliceMaxY) {
+                    val x = data[i]
+                    val z = data[i + 2]
+                    if (x < bMinX) bMinX = x
+                    if (x > bMaxX) bMaxX = x
+                    if (z < bMinZ) bMinZ = z
+                    if (z > bMaxZ) bMaxZ = z
+                    hits++
+                }
+                i += 10
+            }
+            if (hits == 0) return 0f
+            val spanX = (bMaxX - bMinX).coerceAtLeast(0f)
+            val spanZ = (bMaxZ - bMinZ).coerceAtLeast(0f)
+            return (spanX + spanZ) * 0.5f
+        }
     }
 }
 
@@ -594,7 +641,8 @@ class MeshAccumulator {
         }
     }
 
-    fun build(): MeshGeometry = MeshGeometry(floats.toFloatArray())
+    fun build(measureBaseFootprint: Boolean = false): MeshGeometry =
+        MeshGeometry(floats.toFloatArray(), measureBaseFootprint = measureBaseFootprint)
 }
 
 object MeshCatalog3D {
@@ -905,6 +953,8 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.DEATHWATCH_BLACKSHIELD to "")
                 archetypeMeshes.remove(UnitArchetype.INNER_CIRCLE_COMPANION to "")
                 archetypeMeshes.remove(UnitArchetype.DEVASTATOR_CENTURION to "")
+                archetypeMeshes.remove(UnitArchetype.INVADER_ATV to "")
+                archetypeMeshes.remove(UnitArchetype.PLAGUEBEARER to "")
             }
             synchronized(archetypeLodMeshes) {
                 archetypeLodMeshes.clear()
@@ -989,6 +1039,19 @@ object MeshCatalog3D {
                         GlbLoader3D.loadMesh(
                             stream = stream,
                             targetHeight = 0.923f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.INVADER_ATV) {
+                    loadGlbSafe(
+                        "invaderatvs.glb",
+                        "InvaderATVs.glb",
+                        "invader_atvs.glb"
+                    ) { stream ->
+                        GlbLoader3D.loadMesh(
+                            stream = stream,
+                            targetHeight = 0.95f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )
@@ -1247,6 +1310,19 @@ object MeshCatalog3D {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 1.00f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.PLAGUEBEARER) {
+                    loadGlbSafe(
+                        "plaguebearers.glb",
+                        "Plaguebearers.glb",
+                        "plaguebearer.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )
