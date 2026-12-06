@@ -2827,11 +2827,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // 1. Check if tapped an alive unit (continuous hitbox or tile match)
+        // 1. Check if tapped an alive unit (model base footprint, continuous center hitbox, or tile match)
         val unitHit = state.units
             .filter { it.isAlive }
-            .minByOrNull { hypot(it.worldX - wx, it.worldY - wy) }
-            ?.takeIf { hypot(it.worldX - wx, it.worldY - wy) < 0.65f || it.pos == pos }
+            .minByOrNull { TacticalRules.minPointToModelEdgeTiles(it, wx, wy, state.units) }
+            ?.takeIf {
+                TacticalRules.minPointToModelEdgeTiles(it, wx, wy, state.units) < 0.36f ||
+                    hypot(it.worldX - wx, it.worldY - wy) < 0.65f ||
+                    it.pos == pos
+            }
 
         if (unitHit != null) {
             val activeTeam = if (state.isCoopMode) {
@@ -2882,12 +2886,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     syncCoopHostIfNeeded(_battleState.value)
                 } else {
-                    val curDist = hypot(sel.worldX - unitHit.worldX, sel.worldY - unitHit.worldY)
+                    val minEdgeDist = TacticalRules.minModelEdgeDistanceTiles(sel, sel.worldX, sel.worldY, unitHit, state.units)
+                    val hasWrath = sel.wrathChargeBonusDice > 0 || (TacticalRules.partnerOf(sel, state.units)?.wrathChargeBonusDice ?: 0) > 0
+                    val maxChargeCm = 12.0f + (if (hasWrath) 6.0f else 0f)
                     val msg = when {
                         unitHit.isCloaked -> "CHAMELEONIC CLOAK: UNTARGETABLE"
                         !sel.canCharge -> if (sel.hasAdvanced) "NO CHARGE AFTER ADVANCE" else "ALREADY CHARGED"
-                        curDist <= TacticalRules.MELEE_MAX_CENTER_TILES -> "ALREADY IN MELEE"
-                        curDist > 12.45f -> "OUT OF 12 CM CHARGE"
+                        TacticalRules.isWithinMeleeReach(sel, unitHit, state.units) -> "ALREADY IN MELEE"
+                        (minEdgeDist - TacticalRules.MELEE_REACH_TILES) * TacticalRules.CM_PER_TILE > maxChargeCm + 0.05f -> "OUT OF ${maxChargeCm.toInt()} CM CHARGE"
                         else -> "NO CHARGE PATH"
                     }
                     spawnFloatingText(pos, msg, 0xFFFF4D58L)
@@ -2908,8 +2914,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     syncCoopHostIfNeeded(_battleState.value)
                 } else {
                     val isEngaged = TacticalRules.isEngagedInMelee(sel, state.units)
-                    val distToHit = hypot(sel.worldX - unitHit.worldX, sel.worldY - unitHit.worldY)
-                    val isMeleeStrike = TacticalRules.effectiveIsMelee(sel, state.weaponMode, distToHit)
+                    val isMeleeStrike = TacticalRules.effectiveIsMelee(sel, state.weaponMode, unitHit, allUnits = state.units)
                     val hasPistolPrivilege = (state.weaponMode == WeaponMode.PISTOL && sel.template.pistolIsPistol) ||
                         sel.template.mainWeaponPistol ||
                         (state.weaponMode == WeaponMode.AUX_RANGED && sel.template.auxRangedProfile?.pistol == true)
@@ -3859,8 +3864,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val adjEnemy = state.units
             .filter { it.isAlive && !it.isCloaked && selected.isEnemyOf(it) }
-            .minByOrNull { hypot(it.worldX - selected.worldX, it.worldY - selected.worldY) }
-            ?.takeIf { TacticalRules.isWithinMeleeReach(selected, it) }
+            .minByOrNull { TacticalRules.minModelEdgeDistanceTiles(selected, selected.worldX, selected.worldY, it, state.units) }
+            ?.takeIf { TacticalRules.isWithinMeleeReach(selected, it, state.units) }
         if (adjEnemy == null) {
             spawnFloatingText(selected.pos, "NO ADJACENT ENEMY", 0xFFFF4D58L)
             return
@@ -3890,8 +3895,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return
             }
-            val distTiles = hypot(attacker.worldX - target.worldX, attacker.worldY - target.worldY)
-            val isMelee = TacticalRules.effectiveIsMelee(attacker, mode, distTiles)
+            val isMelee = TacticalRules.effectiveIsMelee(attacker, mode, target, allUnits = state.units)
 
         // Von Ryan's Leaper Tabletop Passive: Fight First pre-strike when engaged in melee
         var leaperPreStruck = false
@@ -4173,7 +4177,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val counterDefenders = if (isMelee && mode != WeaponMode.EXTRA_MELEE && !skipCounterAttack && !leaperPreStruck && survivingAttacker != null && survivingAttacker.isAlive) {
             val baseDefs = outcome.updatedTargets.mapNotNull { t ->
                 newUnits.firstOrNull { it.uid == t.uid && it.isAlive && it.aliveModels > 0 && !it.isCloaked }?.takeIf { def ->
-                    def.aliveModels > 0 && TacticalRules.isWithinMeleeReach(def, survivingAttacker)
+                    def.aliveModels > 0 && TacticalRules.isWithinMeleeReach(def, survivingAttacker, newUnits)
                 }
             }
             val withPartners = mutableListOf<BattleUnit>()
@@ -4182,7 +4186,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val pUid = def.attachedLeaderUid ?: def.bodyguardUid
                 if (pUid != null && withPartners.none { it.uid == pUid }) {
                     val partner = newUnits.firstOrNull { it.uid == pUid && it.isAlive && it.aliveModels > 0 && !it.isCloaked }
-                    if (partner != null && TacticalRules.isWithinMeleeReach(partner, survivingAttacker)) {
+                    if (partner != null && TacticalRules.isWithinMeleeReach(partner, survivingAttacker, newUnits)) {
                         withPartners.add(partner)
                     }
                 }
@@ -4566,7 +4570,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (selected.template.archetype == UnitArchetype.SPORE_MINE) {
                 val adjEnemy = state.units.firstOrNull {
-                    it.isAlive && selected.isEnemyOf(it) && TacticalRules.isWithinMeleeReach(selected, it)
+                    it.isAlive && selected.isEnemyOf(it) && TacticalRules.isWithinMeleeReach(selected, it, state.units)
                 }
                 if (adjEnemy != null) {
                     launchAction {

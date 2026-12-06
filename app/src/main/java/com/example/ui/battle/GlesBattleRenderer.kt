@@ -334,8 +334,11 @@ class GlesBattleRenderer(
 
             // Range Rings & Preview Paths
             if (!isTeleportMode && !isSeedSporeMineMode && state.canCommandUnit(selectedUnit)) {
+                val selMeleeReachTiles = TacticalRules.unitFormationOuterRadiusTiles(selectedUnit, state.units) +
+                    TacticalRules.modelBaseRadiusTiles(selectedUnit) +
+                    TacticalRules.MELEE_REACH_TILES
                 if (state.chargeModeActive) {
-                    val chargeRadiusTiles = (12.0f / TacticalRules.CM_PER_TILE) + TacticalRules.MELEE_MAX_CENTER_TILES
+                    val chargeRadiusTiles = (12.0f / TacticalRules.CM_PER_TILE) + selMeleeReachTiles
                     Matrix.setIdentityM(modelMat, 0)
                     Matrix.translateM(modelMat, 0, sx, 0.020f, sz)
                     Matrix.scaleM(modelMat, 0, chargeRadiusTiles, 1f, chargeRadiusTiles)
@@ -384,7 +387,7 @@ class GlesBattleRenderer(
                         }
                         val isMeleeRange = atkRange <= 1
                         val attackReady = TacticalRules.canUseMode(selectedUnit, activeMode, state.units)
-                        val rangeRadiusTiles = if (isMeleeRange) TacticalRules.MELEE_MAX_CENTER_TILES else atkRange.toFloat() + 0.45f
+                        val rangeRadiusTiles = if (isMeleeRange) selMeleeReachTiles else atkRange.toFloat() + 0.45f
                         val rangeAlpha = if (attackReady) 0.72f + pulse * 0.18f else 0.28f
                         Matrix.setIdentityM(modelMat, 0)
                         Matrix.translateM(modelMat, 0, sx, 0.020f, sz)
@@ -665,7 +668,7 @@ class GlesBattleRenderer(
                     val camDz = wz - eyePos[2]
                     val camDist = sqrt(camDx * camDx + camDy * camDy + camDz * camDz)
                     val isHeroOrChampion = count == 1 || mIdx == 0 || unit.isCharacterLeader
-                    val useHighPoly = when (state.graphicsLevel) {
+                    val useHighPoly = count == 1 || when (state.graphicsLevel) {
                         1 -> isSelected || (isHeroOrChampion && camDist < 6.0f)
                         2 -> isSelected || (isHeroOrChampion && camDist < 10.0f)
                         3 -> isSelected || (isHeroOrChampion && camDist < 16.0f) || count <= 5
@@ -699,13 +702,18 @@ class GlesBattleRenderer(
                     item.vbo = try {
                         getOrUploadVbo(mesh, releaseCpuAfterUpload = useHighPoly)
                     } catch (_: OutOfMemoryError) {
-                        mesh.releaseCpuMemory()
-                        if (useHighPoly) {
-                            MeshCatalog3D.evictUnitMesh(unit.template.archetype, subVariant)
-                        }
                         System.gc()
-                        val lodMesh = MeshCatalog3D.getUnitLodMesh(unit.template.archetype, subVariant)
-                        getOrUploadVbo(lodMesh, releaseCpuAfterUpload = false)
+                        try {
+                            getOrUploadVbo(mesh, releaseCpuAfterUpload = useHighPoly)
+                        } catch (_: OutOfMemoryError) {
+                            mesh.releaseCpuMemory()
+                            if (useHighPoly) {
+                                MeshCatalog3D.evictUnitMesh(unit.template.archetype, subVariant)
+                            }
+                            System.gc()
+                            val lodMesh = MeshCatalog3D.getUnitLodMesh(unit.template.archetype, subVariant)
+                            getOrUploadVbo(lodMesh, releaseCpuAfterUpload = false)
+                        }
                     }
                     visibleModelCount++
                 }

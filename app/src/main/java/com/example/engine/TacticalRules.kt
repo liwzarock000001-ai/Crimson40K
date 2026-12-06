@@ -62,13 +62,115 @@ object TacticalRules {
     const val CM_PER_TILE = 3.0f
     const val BASE_SEPARATION_TILES = 0.78f
     const val MELEE_RANGE_CM = 2.0f
-    const val MELEE_MAX_CENTER_TILES = BASE_SEPARATION_TILES + (MELEE_RANGE_CM / CM_PER_TILE)
+    const val MELEE_REACH_TILES = MELEE_RANGE_CM / CM_PER_TILE
+    const val MELEE_MAX_CENTER_TILES = BASE_SEPARATION_TILES + MELEE_REACH_TILES
+    private const val MELEE_EPSILON_TILES = 0.002f
 
     fun isWithinMeleeReach(ax: Float, ay: Float, bx: Float, by: Float): Boolean =
         hypot(ax - bx, ay - by) <= MELEE_MAX_CENTER_TILES
 
-    fun isWithinMeleeReach(a: BattleUnit, b: BattleUnit): Boolean =
-        isWithinMeleeReach(a.worldX, a.worldY, b.worldX, b.worldY)
+    fun modelBaseRadiusTiles(unit: BattleUnit): Float =
+        SquadFormation.effectiveBaseDiameterTiles(unit.template.baseDiameterMm) * 0.5f
+
+    fun unitFormationOuterRadiusTiles(unit: BattleUnit, allUnits: List<BattleUnit>? = null): Float {
+        val count = unit.aliveModels.coerceIn(1, 20)
+        val hasAttachedLeader = if (allUnits != null) {
+            unit.attachedLeaderUid != null && allUnits.any { it.uid == unit.attachedLeaderUid && it.isAlive }
+        } else {
+            unit.attachedLeaderUid != null
+        }
+        val baseDiam = SquadFormation.effectiveBaseDiameterTiles(unit.template.baseDiameterMm)
+        val leaderDiam = SquadFormation.tabletopBaseDiameterTiles(40)
+        return SquadFormation.formationOuterRadius(
+            count = count,
+            effectiveBaseDiamTiles = baseDiam,
+            hasAttachedLeader = hasAttachedLeader,
+            leaderBaseDiamTiles = leaderDiam
+        )
+    }
+
+    private fun appendModelsWithRadiusAt(
+        unit: BattleUnit,
+        atX: Float,
+        atY: Float,
+        allUnits: List<BattleUnit>?,
+        outPos: MutableList<WorldPos>,
+        outRadii: MutableList<Float>
+    ) {
+        val positions = modelWorldPositionsAt(unit, atX, atY, allUnits)
+        val radius = modelBaseRadiusTiles(unit)
+        for (i in positions.indices) {
+            outPos.add(positions[i])
+            outRadii.add(radius)
+        }
+    }
+
+    fun minModelEdgeDistanceTiles(
+        a: BattleUnit,
+        ax: Float,
+        ay: Float,
+        b: BattleUnit,
+        allUnits: List<BattleUnit>? = null
+    ): Float {
+        val posA = ArrayList<WorldPos>(a.aliveModels.coerceIn(1, 20) + 6)
+        val radA = ArrayList<Float>(a.aliveModels.coerceIn(1, 20) + 6)
+        appendModelsWithRadiusAt(a, ax, ay, allUnits, posA, radA)
+        val partnerA = partnerOf(a, allUnits)
+        if (partnerA != null && partnerA.uid != b.uid) {
+            appendModelsWithRadiusAt(partnerA, ax, ay, allUnits, posA, radA)
+        }
+
+        val posB = ArrayList<WorldPos>(b.aliveModels.coerceIn(1, 20) + 6)
+        val radB = ArrayList<Float>(b.aliveModels.coerceIn(1, 20) + 6)
+        appendModelsWithRadiusAt(b, b.worldX, b.worldY, allUnits, posB, radB)
+        val partnerB = partnerOf(b, allUnits)
+        if (partnerB != null && partnerB.uid != a.uid) {
+            appendModelsWithRadiusAt(partnerB, b.worldX, b.worldY, allUnits, posB, radB)
+        }
+
+        var minEdge = Float.POSITIVE_INFINITY
+        for (i in posA.indices) {
+            val pa = posA[i]
+            val ra = radA[i]
+            for (j in posB.indices) {
+                val pb = posB[j]
+                val edge = hypot(pa.x - pb.x, pa.y - pb.y) - (ra + radB[j])
+                if (edge < minEdge) minEdge = edge
+            }
+        }
+        return minEdge
+    }
+
+    fun isWithinMeleeReachAt(
+        a: BattleUnit,
+        ax: Float,
+        ay: Float,
+        b: BattleUnit,
+        allUnits: List<BattleUnit>? = null
+    ): Boolean = minModelEdgeDistanceTiles(a, ax, ay, b, allUnits) <= MELEE_REACH_TILES + MELEE_EPSILON_TILES
+
+    fun isWithinMeleeReach(
+        a: BattleUnit,
+        b: BattleUnit,
+        allUnits: List<BattleUnit>? = null
+    ): Boolean = isWithinMeleeReachAt(a, a.worldX, a.worldY, b, allUnits)
+
+    fun minPointToModelEdgeTiles(
+        unit: BattleUnit,
+        px: Float,
+        py: Float,
+        allUnits: List<BattleUnit>? = null
+    ): Float {
+        val positions = modelWorldPositions(unit, allUnits)
+        val radius = modelBaseRadiusTiles(unit)
+        var minEdge = Float.POSITIVE_INFINITY
+        for (i in positions.indices) {
+            val m = positions[i]
+            val edge = hypot(m.x - px, m.y - py) - radius
+            if (edge < minEdge) minEdge = edge
+        }
+        return minEdge
+    }
 
     fun isAttachedPartner(a: BattleUnit, b: BattleUnit): Boolean =
         a.attachedLeaderUid == b.uid || a.bodyguardUid == b.uid ||
@@ -112,7 +214,7 @@ object TacticalRules {
             other.isAlive &&
                 other.isEnemyOf(unit) &&
                 (other.isPlaguebearer || hasEffectivePassive(other, "plaguebearers", allUnits)) &&
-                isWithinMeleeReach(unit.worldX, unit.worldY, other.worldX, other.worldY)
+                isWithinMeleeReach(unit, other, allUnits)
         }
         return if (affected) 1 else 0
     }
@@ -338,14 +440,30 @@ object TacticalRules {
         return partner.moveCmLeft >= partner.template.moveCm - 0.1f && !partner.hasAdvanced
     }
 
-    fun modelWorldPositions(unit: BattleUnit): List<WorldPos> {
+    fun modelWorldPositionsAt(
+        unit: BattleUnit,
+        atX: Float,
+        atY: Float,
+        allUnits: List<BattleUnit>? = null
+    ): List<WorldPos> {
         val count = unit.aliveModels.coerceIn(1, 20)
-        val hasAttachedLeader = unit.attachedLeaderUid != null
-        val out = ArrayList<WorldPos>(count + 1)
-        out.add(WorldPos(unit.worldX, unit.worldY))
-        if (count <= 1 && !hasAttachedLeader) return out
+        val hasAttachedLeader = if (allUnits != null) {
+            unit.attachedLeaderUid != null && allUnits.any { it.uid == unit.attachedLeaderUid && it.isAlive }
+        } else {
+            unit.attachedLeaderUid != null
+        }
+        if (count <= 1 && !hasAttachedLeader) {
+            return listOf(WorldPos(atX, atY))
+        }
         val baseDiam = SquadFormation.effectiveBaseDiameterTiles(unit.template.baseDiameterMm)
-        val leaderDiam = SquadFormation.tabletopBaseDiameterTiles(40)
+        val leaderDiam = if (allUnits != null && unit.attachedLeaderUid != null) {
+            allUnits.firstOrNull { it.uid == unit.attachedLeaderUid && it.isAlive }
+                ?.let { SquadFormation.effectiveBaseDiameterTiles(it.template.baseDiameterMm) }
+                ?: SquadFormation.tabletopBaseDiameterTiles(40)
+        } else {
+            SquadFormation.tabletopBaseDiameterTiles(40)
+        }
+        val out = ArrayList<WorldPos>(count)
         val offsetBuf = FloatArray(2)
         for (mIdx in 0 until count) {
             SquadFormation.writeModelOffset(
@@ -357,10 +475,13 @@ object TacticalRules {
                 unitUid = unit.uid,
                 outOffset = offsetBuf
             )
-            out.add(WorldPos(unit.worldX + offsetBuf[0], unit.worldY + offsetBuf[1]))
+            out.add(WorldPos(atX + offsetBuf[0], atY + offsetBuf[1]))
         }
         return out
     }
+
+    fun modelWorldPositions(unit: BattleUnit, allUnits: List<BattleUnit>? = null): List<WorldPos> =
+        modelWorldPositionsAt(unit, unit.worldX, unit.worldY, allUnits)
 
     fun isWorldWalkable(
         wx: Float,
@@ -848,11 +969,26 @@ object TacticalRules {
             (mode == WeaponMode.MAIN && !attacker.hasAdvanced && distTiles <= MELEE_MAX_CENTER_TILES && !isMonsterOrVehicle(attacker) && (!attacker.template.mainWeaponPistol || attacker.hasShot || attacker.hasFiredMain)) ||
             (mode == WeaponMode.SKILL && modeUsesMelee(attacker, mode))
 
+    fun effectiveIsMelee(
+        attacker: BattleUnit,
+        mode: WeaponMode,
+        defender: BattleUnit,
+        atkX: Float = attacker.worldX,
+        atkY: Float = attacker.worldY,
+        allUnits: List<BattleUnit>? = null
+    ): Boolean =
+        mode == WeaponMode.MELEE ||
+            mode == WeaponMode.EXTRA_MELEE ||
+            weaponRange(attacker, mode) <= 1 ||
+            (mode == WeaponMode.MAIN && attacker.hasCharged && !isMonsterOrVehicle(attacker) && isWithinMeleeReachAt(attacker, atkX, atkY, defender, allUnits)) ||
+            (mode == WeaponMode.MAIN && !attacker.hasAdvanced && !isMonsterOrVehicle(attacker) && (!attacker.template.mainWeaponPistol || attacker.hasShot || attacker.hasFiredMain) && isWithinMeleeReachAt(attacker, atkX, atkY, defender, allUnits)) ||
+            (mode == WeaponMode.SKILL && modeUsesMelee(attacker, mode))
+
     fun isEngagedInMelee(unit: BattleUnit, allUnits: List<BattleUnit>?): Boolean {
         if (!unit.isAlive || allUnits == null) return false
         return allUnits.any { other ->
             other.isAlive && other.isEnemyOf(unit) &&
-                isWithinMeleeReach(unit.worldX, unit.worldY, other.worldX, other.worldY)
+                isWithinMeleeReach(unit, other, allUnits)
         }
     }
 
@@ -860,7 +996,7 @@ object TacticalRules {
         if (!unit.isAlive || allUnits == null) return false
         return allUnits.any { other ->
             other.isAlive && other.isEnemyOf(unit) &&
-                isWithinMeleeReach(atX, atY, other.worldX, other.worldY)
+                isWithinMeleeReachAt(unit, atX, atY, other, allUnits)
         }
     }
 
@@ -1052,51 +1188,87 @@ object TacticalRules {
         map: Array<Array<TerrainType>>
     ): ChargePreview? {
         if (!charger.canCharge || isEngagedInMelee(charger, allUnits) || !target.isAlive || target.isCloaked || charger.isAllyOf(target) || isAttachedPartner(charger, target)) return null
-        val curDist = hypot(charger.worldX - target.worldX, charger.worldY - target.worldY)
+        if (isWithinMeleeReach(charger, target, allUnits)) return null
+        val curCenterDist = hypot(charger.worldX - target.worldX, charger.worldY - target.worldY)
         val hasWrathCharge = charger.wrathChargeBonusDice > 0 || (partnerOf(charger, allUnits)?.wrathChargeBonusDice ?: 0) > 0
         val maxChargeCmAllowed = 12.0f + (if (hasWrathCharge) 6.0f else 0f)
-        val maxChargeCenterDist = (maxChargeCmAllowed / CM_PER_TILE) + MELEE_MAX_CENTER_TILES
-        if (curDist <= MELEE_MAX_CENTER_TILES || curDist > maxChargeCenterDist) return null
+        val curMinEdgeDist = minModelEdgeDistanceTiles(charger, charger.worldX, charger.worldY, target, allUnits)
+        val minNeededTiles = (curMinEdgeDist - MELEE_REACH_TILES).coerceAtLeast(0f)
+        if (minNeededTiles * CM_PER_TILE > maxChargeCmAllowed + 0.05f) return null
 
-        // Check direct straight-line charge point at 1.05 tiles from target
-        val dirX = (charger.worldX - target.worldX) / curDist
-        val dirY = (charger.worldY - target.worldY) / curDist
-        val directX = (target.worldX + dirX * 1.05f).coerceIn(0f, (W - 1).toFloat())
-        val directY = (target.worldY + dirY * 1.05f).coerceIn(0f, (H - 1).toFloat())
-        if (isWorldWalkable(directX, directY, charger.uid, allUnits, map) &&
-            canWalkStraightCm(charger.worldX, charger.worldY, directX, directY, charger.uid, allUnits, map)
-        ) {
-            val dTiles = hypot(directX - charger.worldX, directY - charger.worldY)
-            val dCm = dTiles * CM_PER_TILE
-            if (dCm <= maxChargeCmAllowed + 0.05f) {
-                val reqRoll = ceil(dCm.toDouble()).toInt().coerceIn(2, if (hasWrathCharge) 18 else 12)
-                return ChargePreview(
-                    targetUid = target.uid,
-                    targetName = target.template.name,
-                    distanceTiles = dTiles,
-                    distanceCm = dCm,
-                    requiredRoll = reqRoll,
-                    destinationX = directX,
-                    destinationY = directY,
-                    path = listOf(WorldPos(directX, directY))
-                )
+        // Direct straight-line charge toward target: enter 2cm model-edge reach cleanly without base overlap
+        if (curCenterDist > 0.001f) {
+            val dirX = (charger.worldX - target.worldX) / curCenterDist
+            val dirY = (charger.worldY - target.worldY) / curCenterDist
+            val maxMoveTiles = minOf(curCenterDist - 0.10f, maxChargeCmAllowed / CM_PER_TILE)
+            var bestX: Float? = null
+            var bestY: Float? = null
+            var bestMoveTiles = 0f
+            var s = 0.10f
+            while (s <= maxMoveTiles + 0.001f) {
+                val moveDist = minOf(s, maxMoveTiles)
+                val px = (charger.worldX - dirX * moveDist).coerceIn(0f, (W - 1).toFloat())
+                val py = (charger.worldY - dirY * moveDist).coerceIn(0f, (H - 1).toFloat())
+                if (!isWorldWalkable(px, py, charger.uid, allUnits, map)) {
+                    break
+                }
+                val edgeDist = minModelEdgeDistanceTiles(charger, px, py, target, allUnits)
+                if (edgeDist <= MELEE_REACH_TILES + MELEE_EPSILON_TILES) {
+                    if (edgeDist >= 0.02f || bestX == null) {
+                        bestX = px
+                        bestY = py
+                        bestMoveTiles = moveDist
+                    }
+                    // Stop cleanly once front bases sit ~0.36cm apart instead of overlapping
+                    if (edgeDist <= 0.12f) {
+                        break
+                    }
+                }
+                if (moveDist >= maxMoveTiles - 0.001f) break
+                s += 0.08f
+            }
+            if (bestX != null && bestY != null &&
+                canWalkStraightCm(charger.worldX, charger.worldY, bestX, bestY, charger.uid, allUnits, map)
+            ) {
+                val dCm = bestMoveTiles * CM_PER_TILE
+                if (dCm <= maxChargeCmAllowed + 0.05f) {
+                    val reqRoll = ceil(dCm.toDouble()).toInt().coerceIn(2, if (hasWrathCharge) 18 else 12)
+                    return ChargePreview(
+                        targetUid = target.uid,
+                        targetName = target.template.name,
+                        distanceTiles = bestMoveTiles,
+                        distanceCm = dCm,
+                        requiredRoll = reqRoll,
+                        destinationX = bestX,
+                        destinationY = bestY,
+                        path = listOf(WorldPos(bestX, bestY))
+                    )
+                }
             }
         }
 
-        // Fallback BFS around obstacles to find closest walkable engagement tile adjacent to target
+        // Fallback BFS around obstacles to find closest walkable engagement tile within 2cm of any target model
         val maxChargeTilesBfs = ceil(maxChargeCmAllowed / CM_PER_TILE).toInt() + 1
         val search = computeReachableTiles(charger, map, allUnits, maxMpOverride = maxChargeTilesBfs)
+        val maxTileRadius = ceil(
+            unitFormationOuterRadiusTiles(charger, allUnits) +
+                unitFormationOuterRadiusTiles(target, allUnits) +
+                modelBaseRadiusTiles(charger) +
+                modelBaseRadiusTiles(target) +
+                MELEE_REACH_TILES + 1.0f
+        ).toInt().coerceIn(1, 5)
         var bestTile: GridPos? = null
         var bestWorldDist = Float.MAX_VALUE
-        for (dy in -1..1) {
-            for (dx in -1..1) {
+        var bestNonOverlapping = false
+        for (dy in -maxTileRadius..maxTileRadius) {
+            for (dx in -maxTileRadius..maxTileRadius) {
                 if (dx == 0 && dy == 0) continue
                 val tx = target.x + dx
                 val ty = target.y + dy
                 if (tx !in 0 until W || ty !in 0 until H) continue
                 val gp = GridPos(tx, ty)
                 if (gp in search.costs &&
-                    isWithinMeleeReach(tx.toFloat(), ty.toFloat(), target.worldX, target.worldY) &&
+                    isWithinMeleeReachAt(charger, tx.toFloat(), ty.toFloat(), target, allUnits) &&
                     isWorldWalkable(tx.toFloat(), ty.toFloat(), charger.uid, allUnits, map)
                 ) {
                     val path = reconstructPath(gp, charger.pos, search.parents)
@@ -1109,9 +1281,19 @@ object TacticalRules {
                         py = step.y.toFloat()
                     }
                     val pathCm = pathLen * CM_PER_TILE
-                    if (pathCm <= maxChargeCmAllowed + 0.05f && pathLen < bestWorldDist) {
-                        bestWorldDist = pathLen
-                        bestTile = gp
+                    if (pathCm <= maxChargeCmAllowed + 0.05f) {
+                        val edgeGap = minModelEdgeDistanceTiles(charger, tx.toFloat(), ty.toFloat(), target, allUnits)
+                        val nonOverlapping = edgeGap >= 0f
+                        val isBetter = when {
+                            nonOverlapping && !bestNonOverlapping -> true
+                            nonOverlapping == bestNonOverlapping -> pathLen < bestWorldDist
+                            else -> false
+                        }
+                        if (isBetter) {
+                            bestWorldDist = pathLen
+                            bestTile = gp
+                            bestNonOverlapping = nonOverlapping
+                        }
                     }
                 }
             }
@@ -1540,8 +1722,7 @@ object TacticalRules {
         if (attacker.uid == effectiveDefender.uid || attacker.isAllyOf(effectiveDefender) || isAttachedPartner(attacker, effectiveDefender)) return null
 
         if (attacker.template.archetype == UnitArchetype.SPORE_MINE) {
-            val distTiles = hypot(atkX - effectiveDefender.worldX, atkY - effectiveDefender.worldY)
-            if (distTiles > MELEE_MAX_CENTER_TILES) return null
+            if (!isWithinMeleeReachAt(attacker, atkX, atkY, effectiveDefender, allUnits)) return null
             val hitProb = 3f / 6f
             val expectedTotal = (effectiveDefender.aliveModels * hitProb).roundToInt().coerceAtLeast(1)
             return TargetPreview(
@@ -1569,7 +1750,7 @@ object TacticalRules {
         }
 
         val distTiles = hypot(atkX - effectiveDefender.worldX, atkY - effectiveDefender.worldY)
-        val isMelee = effectiveIsMelee(attacker, mode, distTiles)
+        val isMelee = effectiveIsMelee(attacker, mode, effectiveDefender, atkX, atkY, allUnits)
         if (attacker.hasCharged && !isMelee) return null
         if (!isMelee && !attacker.canFireAllRanged && (attacker.hasShot || (mode == WeaponMode.MAIN && attacker.hasFiredMain))) return null
 
@@ -1582,8 +1763,11 @@ object TacticalRules {
         if (isAttackerEngaged && !isMelee && !canShootWhileEngaged) return null
 
         val range = if (isMelee) 1 else weaponRange(attacker, mode)
-        val maxReachTiles = if (isMelee) MELEE_MAX_CENTER_TILES else range.toFloat() + 0.45f
-        val inRange = distTiles <= maxReachTiles
+        val inRange = if (isMelee) {
+            isWithinMeleeReachAt(attacker, atkX, atkY, effectiveDefender, allUnits)
+        } else {
+            distTiles <= range.toFloat() + 0.45f
+        }
         val needsLos = range > 1 && attacker.template.archetype != UnitArchetype.HIVE_TYRANT
         val los = if (!inRange) false else if (!needsLos) true else hasLineOfSight(
             atkX.roundToInt().coerceIn(0, W - 1),
@@ -1818,7 +2002,7 @@ object TacticalRules {
         if (!a.isAlive || !b.isAlive || a.uid == b.uid) return false
         val posA = modelWorldPositions(a)
         val posB = modelWorldPositions(b)
-        val reachLimit = MELEE_MAX_CENTER_TILES + 0.08f
+        val reachLimit = modelBaseRadiusTiles(a) + modelBaseRadiusTiles(b) + MELEE_REACH_TILES + 0.08f
         for (i in posA.indices) {
             val pa = posA[i]
             for (j in posB.indices) {
@@ -1941,7 +2125,7 @@ object TacticalRules {
                     other.isAlive &&
                         other.faction == com.example.model.Faction.XENOS &&
                         other.isEnemyOf(u) &&
-                        isWithinMeleeReach(u, other)
+                        isWithinMeleeReach(u, other, units)
                 }
                 val partnerBane = p?.titusXenosBaneActive == true
                 val nextBane = u.titusXenosBaneActive || engagedXenos || partnerBane
@@ -3175,9 +3359,8 @@ object TacticalRules {
         if (!counterAttacker.isAlive || counterAttacker.aliveModels <= 0) return null
         if (!target.isAlive || target.aliveModels <= 0 || target.isCloaked) return null
         if (counterAttacker.isAllyOf(target) || isAttachedPartner(counterAttacker, target) || counterAttacker.uid == target.uid) return null
-        if (!isWithinMeleeReach(counterAttacker, target)) return null
-
         val allCtx = if (allUnits.isEmpty()) listOf(counterAttacker, target) else allUnits
+        if (!isWithinMeleeReach(counterAttacker, target, allCtx)) return null
         val actualTarget = if (target.bodyguardUid != null) {
             allCtx.firstOrNull { it.uid == target.bodyguardUid && it.isAlive } ?: target
         } else target

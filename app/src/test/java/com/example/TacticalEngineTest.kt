@@ -165,9 +165,9 @@ class TacticalEngineTest {
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
         val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
 
-        val rangedMarine = BattleUnit("m", intercessorTpl, Faction.MARINES, 1, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
-        val meleeMarine = BattleUnit("m_adj", intercessorTpl, Faction.MARINES, 2, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
-        val warrior = BattleUnit("w", warriorTpl, Faction.XENOS, 3, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
+        val rangedMarine = BattleUnit("m", intercessorTpl, Faction.MARINES, 0, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
+        val meleeMarine = BattleUnit("m_adj", intercessorTpl, Faction.MARINES, 4, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
+        val warrior = BattleUnit("w", warriorTpl, Faction.XENOS, 5, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
 
         val rangedPreview = TacticalRules.canTarget(rangedMarine, warrior, WeaponMode.MAIN, map, listOf(rangedMarine, warrior))
         assertNotNull(rangedPreview)
@@ -235,9 +235,9 @@ class TacticalEngineTest {
         val assaultTpl = DefaultCatalog.defaultTemplates.first { it.id == "assault_intercessors" }
         val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
 
-        val shooter = BattleUnit("m1", intercessorTpl, Faction.MARINES, 1, 5, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
-        val brawler = BattleUnit("m2", assaultTpl, Faction.MARINES, 2, 6, Facing.EAST, assaultTpl.maxTotalWounds, assaultTpl.maxTotalWounds, 18f)
-        val enemy = BattleUnit("x1", warriorTpl, Faction.XENOS, 3, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
+        val shooter = BattleUnit("m1", intercessorTpl, Faction.MARINES, 0, 5, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
+        val brawler = BattleUnit("m2", assaultTpl, Faction.MARINES, 4, 6, Facing.EAST, assaultTpl.maxTotalWounds, assaultTpl.maxTotalWounds, 18f)
+        val enemy = BattleUnit("x1", warriorTpl, Faction.XENOS, 5, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
 
         // Ranged shooter fires once -> hasShot becomes true and blocks further ranged shots this turn
         val shootOutcome = TacticalRules.resolveAttack(shooter, enemy, listOf(shooter, enemy), WeaponMode.MAIN, map, Random(1))
@@ -472,8 +472,8 @@ class TacticalEngineTest {
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
         val leaperTpl = DefaultCatalog.defaultTemplates.first { it.id == "von_ryans_leaper" }
 
-        val shooter = BattleUnit("m1", intercessorTpl, Faction.MARINES, 2, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
-        val leaper = BattleUnit("x_vr", leaperTpl, Faction.XENOS, 4, 6, Facing.WEST, leaperTpl.maxTotalWounds, leaperTpl.maxTotalWounds, 20f)
+        val shooter = BattleUnit("m1", intercessorTpl, Faction.MARINES, 1, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
+        val leaper = BattleUnit("x_vr", leaperTpl, Faction.XENOS, 6, 6, Facing.WEST, leaperTpl.maxTotalWounds, leaperTpl.maxTotalWounds, 20f)
 
         // Ranged shot at Von Ryan's Leaper has -1 BS (+1 to hit roll needed: stationary 2+ becomes 3+)
         val rangedPreview = TacticalRules.canTarget(shooter, leaper, WeaponMode.MAIN, map, listOf(shooter, leaper))
@@ -491,7 +491,7 @@ class TacticalEngineTest {
 
         // Cloaked Leaper cannot be targeted in ranged, melee, charge, or counter-attack
         assertEquals(null, TacticalRules.canTarget(shooter, cloakedLeaper, WeaponMode.MAIN, map, listOf(shooter, cloakedLeaper)))
-        val adjMarine = shooter.copy(x = 3, y = 6, worldX = 3f, worldY = 6f)
+        val adjMarine = shooter.copy(x = 5, y = 6, worldX = 5f, worldY = 6f)
         assertEquals(null, TacticalRules.canTarget(adjMarine, cloakedLeaper, WeaponMode.MAIN, map, listOf(adjMarine, cloakedLeaper)))
         assertEquals(null, TacticalRules.findChargeEngagementSpot(shooter, cloakedLeaper, listOf(shooter, cloakedLeaper), map))
         assertEquals(null, TacticalRules.resolveMeleeCounterAttack(adjMarine, cloakedLeaper, map, Random(1)))
@@ -510,8 +510,8 @@ class TacticalEngineTest {
         assertNotNull(nearPreview)
         assertTrue(nearPreview!!.distanceCm <= 12.0f)
 
-        // 6 tiles away = ~15+ cm needed even to reach adjacent engagement tile -> > 12 cm, denied!
-        val chargerFar = BattleUnit("m_far", intercessorTpl, Faction.MARINES, 2, 8, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 0f)
+        // 9 tiles center-to-center -> outer model edge gap > 14 cm (needs > 12 cm move even to reach 2cm engagement) -> denied!
+        val chargerFar = BattleUnit("m_far", intercessorTpl, Faction.MARINES, 0, 8, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 0f)
         val farPreview = TacticalRules.findChargeEngagementSpot(chargerFar, enemy, listOf(chargerFar, enemy), map)
         assertEquals(null, farPreview)
     }
@@ -523,7 +523,7 @@ class TacticalEngineTest {
         val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
         val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
 
-        // Edge gap = 1.0 - 0.78 = 0.22 tiles (~0.66cm) <= 2.0cm -> WITHIN melee reach
+        // Adjacent squads -> outer models within 2.0cm -> WITHIN melee reach
         val closeMarine = BattleUnit("m1", assaultTpl, Faction.MARINES, 2, 6, Facing.EAST, assaultTpl.maxTotalWounds, assaultTpl.maxTotalWounds, 18f)
         val closeTermi = BattleUnit("m2", termiTpl, Faction.MARINES, 2, 5, Facing.EAST, termiTpl.maxTotalWounds, termiTpl.maxTotalWounds, 12f)
         val enemy = BattleUnit("x1", warriorTpl, Faction.XENOS, 3, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
@@ -547,8 +547,11 @@ class TacticalEngineTest {
         assertTrue(closeTermiHammer!!.inRange)
         assertTrue(closeTermiHammer.isMelee)
 
-        // 1.48 tiles center-to-center => 1.48 - 0.78 = 0.70 tiles (~2.1cm > 2.0cm) -> OUT OF 2CM MELEE REACH
-        val outOf2CmEnemy = enemy.copy(x = 3, y = 6, worldX = 3.48f, worldY = 6.0f)
+        // Move enemy out so nearest model edge-to-edge gap exceeds 2.0 cm (~0.667 tiles) for both Assault Intercessors & Terminators
+        val outOf2CmEnemy = enemy.copy(x = 6, y = 6, worldX = 6.0f, worldY = 6.0f)
+        assertTrue(TacticalRules.minModelEdgeDistanceTiles(closeMarine, closeMarine.worldX, closeMarine.worldY, outOf2CmEnemy, listOf(closeMarine, outOf2CmEnemy)) > TacticalRules.MELEE_REACH_TILES)
+        assertTrue(TacticalRules.minModelEdgeDistanceTiles(closeTermi, closeTermi.worldX, closeTermi.worldY, outOf2CmEnemy, listOf(closeTermi, outOf2CmEnemy)) > TacticalRules.MELEE_REACH_TILES)
+
         val tooFarMain = TacticalRules.canTarget(closeMarine, outOf2CmEnemy, WeaponMode.MAIN, map, listOf(closeMarine, outOf2CmEnemy))
         assertEquals(false, tooFarMain?.inRange ?: false)
 
@@ -1228,12 +1231,12 @@ class TacticalEngineTest {
             moveCmLeft = 0f
         )
 
-        // 1. Not engaged & not charged -> Skill blocked
+        // 1. Not engaged & not charged -> Skill blocked (placed well outside 105mm Carnifex base + 5-model formation + 2cm)
         val unchargedFar = BattleUnit(
             uid = "u_ai_1",
             template = assaultTpl,
             faction = Faction.MARINES,
-            x = 3,
+            x = 1,
             y = 10,
             facing = Facing.EAST,
             totalWounds = assaultTpl.maxTotalWounds,
@@ -1250,7 +1253,7 @@ class TacticalEngineTest {
         assertNull(TacticalRules.activateSelfSkillIfApplicable(engagedNoCharge, listOf(engagedNoCharge, enemy)))
 
         // 3. Charged but failed to reach melee (hasCharged = true, not engaged) -> Skill blocked!
-        val failedChargeNotEngaged = unchargedFar.copy(x = 3, worldX = 3f, hasCharged = true)
+        val failedChargeNotEngaged = unchargedFar.copy(x = 1, worldX = 1f, hasCharged = true)
         assertFalse(TacticalRules.canUseMode(failedChargeNotEngaged, WeaponMode.SKILL, listOf(failedChargeNotEngaged, enemy)))
         assertNull(TacticalRules.activateSelfSkillIfApplicable(failedChargeNotEngaged, listOf(failedChargeNotEngaged, enemy)))
 
@@ -1669,7 +1672,7 @@ class TacticalEngineTest {
             uid = "m_log",
             template = intercessorTpl,
             faction = Faction.MARINES,
-            x = 2,
+            x = 1,
             y = 10,
             facing = Facing.EAST,
             totalWounds = intercessorTpl.maxTotalWounds,
@@ -6120,9 +6123,12 @@ class TacticalEngineTest {
         assertEquals(2, chargedPreview.weaponAp)
         assertTrue(chargedPreview.expectedTotalDamage > unchargedPreview.expectedTotalDamage)
 
-        // Mesh loads cleanly and scales to tabletop proportions (wider than infantry base, smaller than dreadnought)
+        // Mesh loads cleanly from invaderatvs.glb with embedded texture and bounded triangle count
         val atvMesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.INVADER_ATV, "")
         assertTrue("Invader ATV mesh should have vertices", atvMesh.vertexCount > 0)
+        assertTrue("Invader ATV GLB should load real high-poly geometry (not procedural fallback)", atvMesh.vertexCount > 50_000)
+        assertTrue("Invader ATV GLB should cluster safely within mobile GPU budget", atvMesh.vertexCount <= 700_000)
+        assertNotNull("Invader ATV GLB should preserve embedded texture", atvMesh.textureBytes)
         assertTrue("Invader ATV base footprint should be positive", atvMesh.baseFootprintDiameter > 0.5f)
     }
 
@@ -6217,7 +6223,69 @@ class TacticalEngineTest {
         val sculpted = com.example.ui.battle.UnitMeshSculptor3D.build(UnitArchetype.PLAGUEBEARER)
         assertTrue("Procedural Plaguebearer fallback mesh should have vertices", sculpted.vertexCount > 0)
         val mesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.PLAGUEBEARER, "")
-        assertTrue("Plaguebearer mesh should have vertices", mesh.vertexCount > 0)
+        assertTrue("Plaguebearer GLB should load real high-poly geometry", mesh.vertexCount > 50_000)
+        assertNotNull("Plaguebearer GLB should preserve embedded texture", mesh.textureBytes)
+    }
+
+    @Test
+    fun everyModelInUnitHas2CmMeleeReachAcrossSquadsAndLargeBases() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val titusTpl = byId.getValue("captain_titus") // 1 model, 40mm base (radius 0.50 tiles)
+        val carnifexTpl = byId.getValue("carnifex") // 1 model, 105mm base (radius 1.3125 tiles)
+        val pbTpl = byId.getValue("plaguebearers") // 10 models, 32mm base (radius 0.40 tiles)
+        val marineTpl = byId.getValue("intercessors") // 5 models, 32mm base (radius 0.40 tiles)
+        val atvTpl = byId.getValue("invader_atvs") // 1 model, 80mm base (radius 1.00 tile)
+
+        // 1. Single-model exact 2.0 cm base-edge boundary (40mm vs 105mm base)
+        val singleHero = BattleUnit("h1", titusTpl, Faction.MARINES, 5, 8, Facing.EAST, titusTpl.maxTotalWounds, titusTpl.maxTotalWounds, 15f)
+        val carnifexCenterAt2Cm = 5.0f + 0.50f + 1.3125f + (2.0f / 3.0f) - 0.001f
+        val carnifexIn = BattleUnit("c1", carnifexTpl, Faction.XENOS, 7, 8, Facing.WEST, carnifexTpl.maxTotalWounds, carnifexTpl.maxTotalWounds, 20f, worldX = carnifexCenterAt2Cm, worldY = 8.0f)
+        val carnifexOut = carnifexIn.copy(worldX = carnifexCenterAt2Cm + 0.02f)
+
+        assertTrue(TacticalRules.isWithinMeleeReach(singleHero, carnifexIn, listOf(singleHero, carnifexIn)))
+        assertTrue(TacticalRules.isEngagedInMelee(singleHero, listOf(singleHero, carnifexIn)))
+        assertTrue(TacticalRules.canTarget(singleHero, carnifexIn, WeaponMode.MELEE, openMap, listOf(singleHero, carnifexIn))!!.inRange)
+
+        assertFalse(TacticalRules.isWithinMeleeReach(singleHero, carnifexOut, listOf(singleHero, carnifexOut)))
+        assertFalse(TacticalRules.isEngagedInMelee(singleHero, listOf(singleHero, carnifexOut)))
+        assertFalse(TacticalRules.canTarget(singleHero, carnifexOut, WeaponMode.MELEE, openMap, listOf(singleHero, carnifexOut))!!.inRange)
+
+        // 2. Multi-model squad (10x Plaguebearers): center is far (> 3 tiles away), outer model reaches 2cm!
+        val enemy = BattleUnit("m_tgt", marineTpl, Faction.MARINES, 12, 12, Facing.WEST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 15f)
+        val pbBase = BattleUnit("pb_multi", pbTpl, Faction.BLACK_LEGION, 9, 12, Facing.EAST, pbTpl.maxTotalWounds, pbTpl.maxTotalWounds, 12f)
+        val curGap = TacticalRules.minModelEdgeDistanceTiles(pbBase, pbBase.worldX, pbBase.worldY, enemy, listOf(pbBase, enemy))
+        // Position Plaguebearers so min model edge gap is ~0.58 tiles (~1.74 cm <= 2.0 cm) while centers stay > 2.5 tiles apart
+        val pbIn = pbBase.copy(worldX = pbBase.worldX + (curGap - 0.58f))
+        assertTrue("Multi-model unit centers should be separated beyond single-model center reach", kotlin.math.hypot(pbIn.worldX - enemy.worldX, pbIn.worldY - enemy.worldY) > TacticalRules.MELEE_MAX_CENTER_TILES)
+        assertTrue(TacticalRules.isWithinMeleeReach(pbIn, enemy, listOf(pbIn, enemy)))
+        assertTrue(TacticalRules.isEngagedInMelee(enemy, listOf(pbIn, enemy)))
+        assertEquals(enemy.template.objectiveControl - 1, TacticalRules.effectiveObjectiveControl(enemy, listOf(pbIn, enemy)))
+        val pbAttackPreview = TacticalRules.canTarget(pbIn, enemy, WeaponMode.MAIN, openMap, listOf(pbIn, enemy))
+        assertNotNull(pbAttackPreview)
+        assertTrue(pbAttackPreview!!.inRange && pbAttackPreview.isMelee)
+        val pbCounter = TacticalRules.resolveMeleeCounterAttack(pbIn, enemy, openMap, Random(5))
+        assertNotNull(pbCounter)
+
+        // Shift Plaguebearers 0.16 tiles further west (~2.22 cm > 2.0 cm) -> out of melee reach, no OC penalty, no melee target
+        val pbOut = pbIn.copy(worldX = pbIn.worldX - 0.16f)
+        assertFalse(TacticalRules.isWithinMeleeReach(pbOut, enemy, listOf(pbOut, enemy)))
+        assertFalse(TacticalRules.isEngagedInMelee(enemy, listOf(pbOut, enemy)))
+        assertEquals(enemy.template.objectiveControl, TacticalRules.effectiveObjectiveControl(enemy, listOf(pbOut, enemy)))
+        assertFalse(TacticalRules.canTarget(pbOut, enemy, WeaponMode.MAIN, openMap, listOf(pbOut, enemy))?.inRange ?: false)
+
+        // 3. Charge engagement spot for multi-model squad into 80mm Invader ATV lands within 2cm without overlapping bases
+        val charger = BattleUnit("chg", marineTpl, Faction.MARINES, 2, 16, Facing.EAST, marineTpl.maxTotalWounds, marineTpl.maxTotalWounds, 0f)
+        val atvTarget = BattleUnit("atv_t", atvTpl, Faction.BLACK_LEGION, 7, 16, Facing.WEST, atvTpl.maxTotalWounds, atvTpl.maxTotalWounds, 24f)
+        val chargeSpot = TacticalRules.findChargeEngagementSpot(charger, atvTarget, listOf(charger, atvTarget), openMap)
+        assertNotNull(chargeSpot)
+        val endEdgeGap = TacticalRules.minModelEdgeDistanceTiles(charger, chargeSpot!!.destinationX, chargeSpot.destinationY, atvTarget, listOf(charger, atvTarget))
+        assertTrue("Charge destination must place nearest model within 2cm", endEdgeGap <= TacticalRules.MELEE_REACH_TILES + 0.002f)
+        assertTrue("Charge destination should not overlap model bases", endEdgeGap >= 0f)
+
+        // 4. AI controller detects melee target from multi-model outer model reach
+        val aiDecision = AiController.decideNextAction(Faction.BLACK_LEGION, listOf(pbIn, enemy), openMap)
+        assertTrue("AI should attack from outer-model 2cm melee reach", aiDecision is AiDecision.Attack && aiDecision.targetUid == enemy.uid)
     }
 }
 

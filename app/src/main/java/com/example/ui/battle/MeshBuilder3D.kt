@@ -1002,17 +1002,27 @@ object MeshCatalog3D {
         vararg fileNames: String,
         loader: (InputStream) -> MeshGeometry?
     ): MeshGeometry? {
+        var matchedName: String? = null
         var stream: InputStream? = null
         for (name in fileNames) {
             stream = openAssetStream(name)
-            if (stream != null) break
+            if (stream != null) {
+                matchedName = name
+                break
+            }
         }
         if (stream == null) return null
         return try {
             stream.use { loader(it) }
         } catch (_: OutOfMemoryError) {
             System.gc()
-            null
+            val retryStream = matchedName?.let { openAssetStream(it) } ?: return null
+            try {
+                retryStream.use { loader(it) }
+            } catch (_: OutOfMemoryError) {
+                System.gc()
+                null
+            }
         }
     }
 

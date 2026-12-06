@@ -4,6 +4,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -105,9 +106,23 @@ object GlbLoader3D {
         stream: InputStream,
         targetHeight: Float = 0.923f,
         rotateYPlus90: Boolean = false,
-        rotationYDeg: Float = 0f
+        rotationYDeg: Float = 0f,
+        maxTriangles: Int = 160_000
     ): MeshGeometry? {
-        val primitives = parseGlbPrimitives(stream) ?: return null
+        val rawPrimitives = parseGlbPrimitives(stream) ?: return null
+        val totalRawTris = rawPrimitives.sumOf { (it?.indices?.size ?: 0) / 3 }
+        val primitives = if (maxTriangles > 0 && totalRawTris > maxTriangles) {
+            val perPrimBudget = maxOf(24_000, (maxTriangles * 1.05f / rawPrimitives.count { it != null }.coerceAtLeast(1)).toInt())
+            val clustered = ArrayList<PrimitiveSource?>(rawPrimitives.size)
+            for (i in rawPrimitives.indices) {
+                val p = rawPrimitives[i]
+                rawPrimitives[i] = null
+                clustered.add(if (p != null) clusterPrimitiveWatertight(p, perPrimBudget) else null)
+            }
+            clustered
+        } else {
+            rawPrimitives
+        }
         var totalTriVertices = 0
         for (p in primitives) {
             if (p != null) totalTriVertices += p.indices.size
@@ -340,6 +355,101 @@ object GlbLoader3D {
         }
 
         return MeshGeometry(out, uvOut, sharedTextureBytes, measureBaseFootprint = true)
+    }
+
+    private fun clusterPrimitiveWatertight(p: PrimitiveSource, targetMaxTris: Int): PrimitiveSource {
+        val pos = p.positions
+        val vCount = pos.size / 3
+        val origTris = p.indices.size / 3
+        if (vCount <= 3 || origTris <= targetMaxTris) return p
+
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        for (i in 0 until vCount) {
+            val x = pos[i * 3]
+            val y = pos[i * 3 + 1]
+            val z = pos[i * 3 + 2]
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            if (z < minZ) minZ = z
+            if (z > maxZ) maxZ = z
+        }
+        val maxSpan = maxOf(maxX - minX, maxY - minY, maxZ - minZ).coerceAtLeast(1e-4f)
+        val gridRes = (sqrt(targetMaxTris.toDouble() / origTris.coerceAtLeast(1)) * 240.0).toInt().coerceIn(72, 220)
+        val cellSize = maxSpan / gridRes.toFloat()
+
+        var cap = 16
+        while (cap < vCount * 2) cap = cap shl 1
+        val tableKeys = LongArray(cap)
+        val tableReps = IntArray(cap)
+        val mask = cap - 1
+        val remap = IntArray(vCount)
+        val uvs = p.texCoords
+
+        for (v in 0 until vCount) {
+            val cx = ((pos[v * 3] - minX) / cellSize).toLong().coerceIn(0L, 255L)
+            val cy = ((pos[v * 3 + 1] - minY) / cellSize).toLong().coerceIn(0L, 255L)
+            val cz = ((pos[v * 3 + 2] - minZ) / cellSize).toLong().coerceIn(0L, 255L)
+            val cu: Long
+            val cv: Long
+            if (uvs != null && v * 2 + 1 < uvs.size) {
+                val u = uvs[v * 2]
+                val vf = uvs[v * 2 + 1]
+                cu = ((u - floor(u)) * 127f).toLong().coerceIn(0L, 127L)
+                cv = ((vf - floor(vf)) * 127f).toLong().coerceIn(0L, 127L)
+            } else {
+                cu = 0L
+                cv = 0L
+            }
+            val key = ((cx shl 32) or (cy shl 24) or (cz shl 16) or (cu shl 8) or cv) + 1L
+            var h = (key xor (key ushr 33)) * -0xae502812aa7333L
+            h = h xor (h ushr 33)
+            var slot = h.toInt() and mask
+            var rep: Int
+            while (true) {
+                val existing = tableKeys[slot]
+                if (existing == 0L) {
+                    tableKeys[slot] = key
+                    tableReps[slot] = v
+                    rep = v
+                    break
+                } else if (existing == key) {
+                    rep = tableReps[slot]
+                    break
+                }
+                slot = (slot + 1) and mask
+            }
+            remap[v] = rep
+        }
+
+        val indices = p.indices
+        val kept = IntArray(indices.size)
+        var keptLen = 0
+        var t = 0
+        while (t + 2 < indices.size) {
+            val i0 = indices[t]
+            val i1 = indices[t + 1]
+            val i2 = indices[t + 2]
+            if (i0 in 0 until vCount && i1 in 0 until vCount && i2 in 0 until vCount) {
+                val r0 = remap[i0]
+                val r1 = remap[i1]
+                val r2 = remap[i2]
+                if (r0 != r1 && r1 != r2 && r2 != r0) {
+                    kept[keptLen++] = r0
+                    kept[keptLen++] = r1
+                    kept[keptLen++] = r2
+                }
+            }
+            t += 3
+        }
+        if (keptLen < 300) return p
+        return p.copy(indices = kept.copyOf(keptLen))
     }
 
     private fun transformX(pos: FloatArray, vi: Int, nm: FloatArray?, cx: Float, scale: Float): Float {
