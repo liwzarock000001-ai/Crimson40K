@@ -483,6 +483,29 @@ object TacticalRules {
     fun modelWorldPositions(unit: BattleUnit, allUnits: List<BattleUnit>? = null): List<WorldPos> =
         modelWorldPositionsAt(unit, unit.worldX, unit.worldY, allUnits)
 
+    fun leadingModelProjectionTiles(
+        unit: BattleUnit,
+        dirX: Float,
+        dirY: Float,
+        allUnits: List<BattleUnit>? = null
+    ): Float {
+        var maxProj = 0f
+        val own = modelWorldPositionsAt(unit, 0f, 0f, allUnits)
+        for (i in own.indices) {
+            val p = own[i].x * dirX + own[i].y * dirY
+            if (p > maxProj) maxProj = p
+        }
+        val partner = partnerOf(unit, allUnits)
+        if (partner != null) {
+            val partnerModels = modelWorldPositionsAt(partner, 0f, 0f, allUnits)
+            for (i in partnerModels.indices) {
+                val p = partnerModels[i].x * dirX + partnerModels[i].y * dirY
+                if (p > maxProj) maxProj = p
+            }
+        }
+        return maxProj
+    }
+
     fun isWorldWalkable(
         wx: Float,
         wy: Float,
@@ -552,19 +575,33 @@ object TacticalRules {
         val tx = destX.coerceIn(0f, (W - 1).toFloat())
         val ty = destY.coerceIn(0f, (H - 1).toFloat())
         if (!isWorldWalkable(tx, ty, unit.uid, allUnits, map)) return null
-        val straightDistTiles = hypot(tx - unit.worldX, ty - unit.worldY)
+        val rawCenterDist = hypot(tx - unit.worldX, ty - unit.worldY)
+        if (rawCenterDist < 0.05f) return null
+
+        val dirX = (tx - unit.worldX) / rawCenterDist
+        val dirY = (ty - unit.worldY) / rawCenterDist
+        val leadProj = leadingModelProjectionTiles(unit, dirX, dirY, allUnits)
+        val (targetX, targetY) = if (rawCenterDist > leadProj + 0.05f) {
+            val moveTiles = rawCenterDist - leadProj
+            (unit.worldX + dirX * moveTiles).coerceIn(0f, (W - 1).toFloat()) to
+                (unit.worldY + dirY * moveTiles).coerceIn(0f, (H - 1).toFloat())
+        } else {
+            tx to ty
+        }
+        if (!isWorldWalkable(targetX, targetY, unit.uid, allUnits, map)) return null
+        val straightDistTiles = hypot(targetX - unit.worldX, targetY - unit.worldY)
         if (straightDistTiles < 0.05f) return null
 
-        if (canWalkStraightCm(unit.worldX, unit.worldY, tx, ty, unit.uid, allUnits, map)) {
+        if (canWalkStraightCm(unit.worldX, unit.worldY, targetX, targetY, unit.uid, allUnits, map)) {
             val distCm = straightDistTiles * CM_PER_TILE
             if (distCm <= unit.moveCmLeft + 0.05f) {
-                return MovePreview(tx, ty, distCm, listOf(WorldPos(tx, ty)))
+                return MovePreview(targetX, targetY, distCm, listOf(WorldPos(targetX, targetY)))
             }
             return null
         }
 
         // Obstacle avoidance via BFS grid waypoints + final continuous endpoint
-        val destTile = GridPos(tx.roundToInt().coerceIn(0, W - 1), ty.roundToInt().coerceIn(0, H - 1))
+        val destTile = GridPos(targetX.roundToInt().coerceIn(0, W - 1), targetY.roundToInt().coerceIn(0, H - 1))
         val search = computeReachableTiles(unit, map, allUnits, allowExtraBuffer = true)
         val tilePath = reconstructPath(destTile, unit.pos, search.parents)
         if (tilePath.isEmpty() && destTile != unit.pos) return null
@@ -575,8 +612,8 @@ object TacticalRules {
         var totalTiles = 0f
         for (i in tilePath.indices) {
             val p = tilePath[i]
-            val wx = if (i == tilePath.lastIndex) tx else p.x.toFloat()
-            val wy = if (i == tilePath.lastIndex) ty else p.y.toFloat()
+            val wx = if (i == tilePath.lastIndex) targetX else p.x.toFloat()
+            val wy = if (i == tilePath.lastIndex) targetY else p.y.toFloat()
             totalTiles += hypot(wx - prevX, wy - prevY)
             worldPath.add(WorldPos(wx, wy))
             prevX = wx
@@ -584,11 +621,11 @@ object TacticalRules {
         }
         if (worldPath.isEmpty()) {
             totalTiles = straightDistTiles
-            worldPath.add(WorldPos(tx, ty))
+            worldPath.add(WorldPos(targetX, targetY))
         }
         val distCm = totalTiles * CM_PER_TILE
         return if (distCm <= unit.moveCmLeft + 0.05f) {
-            MovePreview(tx, ty, distCm, worldPath)
+            MovePreview(targetX, targetY, distCm, worldPath)
         } else null
     }
 
@@ -829,7 +866,7 @@ object TacticalRules {
     ): CoverTag = evaluateCoverTag(attacker.worldX, attacker.worldY, defender, map, ignoreCover)
 
     fun isWithinHalfRange(distTiles: Float?, range: Int): Boolean =
-        distTiles != null && range > 1 && distTiles <= (range * 0.5f) + 0.45f
+        distTiles != null && range > 1 && distTiles <= (range * 0.5f) + 0.05f
 
     fun weaponRange(attacker: BattleUnit, mode: WeaponMode): Int = when (mode) {
         WeaponMode.MAIN -> attacker.template.range
@@ -1749,7 +1786,7 @@ object TacticalRules {
             )
         }
 
-        val distTiles = hypot(atkX - effectiveDefender.worldX, atkY - effectiveDefender.worldY)
+        val edgeDistTiles = minModelEdgeDistanceTiles(attacker, atkX, atkY, effectiveDefender, allUnits).coerceAtLeast(0f)
         val isMelee = effectiveIsMelee(attacker, mode, effectiveDefender, atkX, atkY, allUnits)
         if (attacker.hasCharged && !isMelee) return null
         if (!isMelee && !attacker.canFireAllRanged && (attacker.hasShot || (mode == WeaponMode.MAIN && attacker.hasFiredMain))) return null
@@ -1766,7 +1803,7 @@ object TacticalRules {
         val inRange = if (isMelee) {
             isWithinMeleeReachAt(attacker, atkX, atkY, effectiveDefender, allUnits)
         } else {
-            distTiles <= range.toFloat() + 0.45f
+            edgeDistTiles <= range.toFloat() + 0.05f
         }
         val needsLos = range > 1 && attacker.template.archetype != UnitArchetype.HIVE_TYRANT
         val los = if (!inRange) false else if (!needsLos) true else hasLineOfSight(
@@ -1802,7 +1839,7 @@ object TacticalRules {
             (hasEffectivePassive(attacker, "legionaries", allUnits) &&
                 (effectiveLegionaryWoundReroll(attacker, allUnits) || (legOwner?.skillCooldownLeft ?: attacker.skillCooldownLeft) == 0))
 
-        val isHalfRange = !isMelee && isWithinHalfRange(distTiles, range)
+        val isHalfRange = !isMelee && isWithinHalfRange(edgeDistTiles, range)
         val meltaBonus = if (isHalfRange) weaponMelta(attacker, mode, false) else 0
         val rapidFireBonus = if (isHalfRange) weaponRapidFire(attacker, mode, false) else 0
         val isTwinLinked = weaponTwinLinked(attacker, mode, isMelee)
@@ -1812,11 +1849,11 @@ object TacticalRules {
         val heavyApplied = !isMelee && (mode == WeaponMode.MAIN || mode == WeaponMode.SKILL) &&
             attacker.template.mainWeaponHeavy && unitIsStationary(attacker, allUnits)
 
-        val perUnsavedDmg = damagePerUnsavedWound(attacker, effectiveDefender, mode, isMelee, distTiles, allUnits)
+        val perUnsavedDmg = damagePerUnsavedWound(attacker, effectiveDefender, mode, isMelee, edgeDistTiles, allUnits)
         val effectiveWoundsPerHit = minOf(perUnsavedDmg.toFloat(), effectiveDefender.template.woundsPerModel.toFloat())
         val cleaveX = if (isMelee) weaponCleave(attacker, mode, true, allUnits) else 0
         val cleaveBonus = if (cleaveX > 0) (effectiveDefender.aliveModels / 5) * cleaveX else 0
-        val attacks = attacksCount(attacker, mode, isMelee, distTiles, effectiveDefender, allUnits)
+        val attacks = attacksCount(attacker, mode, isMelee, edgeDistTiles, effectiveDefender, allUnits)
         val baseSustained = weaponSustainedHits(attacker, mode, isMelee, effectiveDefender, allUnits)
         val sustainedX = maxOf(baseSustained, if (effectiveDarkPact == DarkPactChoice.SUSTAINED_HITS_1) 1 else 0)
         val critRate = 1f / 6f
@@ -2569,7 +2606,13 @@ object TacticalRules {
         targetsToHit.forEachIndexed { idx, tgt ->
             val tgtPreview = if (idx == 0) preview else canTarget(effectiveAttacker, tgt, mode, map, allUnits, appliedDarkPact) ?: preview
             val lethalHitsEnabled = weaponLethalHits(effectiveAttacker, mode, tgtPreview.isMelee, appliedDarkPact)
-            val tgtDist = hypot(effectiveAttacker.worldX - tgt.worldX, effectiveAttacker.worldY - tgt.worldY)
+            val tgtDist = minModelEdgeDistanceTiles(
+                effectiveAttacker,
+                effectiveAttacker.worldX,
+                effectiveAttacker.worldY,
+                tgt,
+                allUnits
+            ).coerceAtLeast(0f)
             val attacks = if (idx == 0) tgtPreview.attacksCount else (tgtPreview.attacksCount / 2).coerceAtLeast(1)
             val hasCenturionArmour = hasEffectivePassive(tgt, "devastator_centurion", allUnits)
             var centurionLdStep: DiceStepDetail? = null

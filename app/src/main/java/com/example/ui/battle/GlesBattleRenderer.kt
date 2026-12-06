@@ -370,8 +370,13 @@ class GlesBattleRenderer(
                         drawVbo(ringVbo, 1.0f, 0.65f, 0.16f, 0.96f, unlit = true)
                     }
                 } else {
-                    // Blue Movement Range Circle (remaining move distance in cm)
-                    val moveRadiusTiles = (selectedUnit.moveCmLeft / TacticalRules.CM_PER_TILE).coerceAtLeast(0.5f)
+                    // Blue Movement Range Circle (extends moveCmLeft past outer formation models)
+                    val moveRadiusTiles = if (selectedUnit.moveCmLeft < 0.15f) {
+                        0.5f
+                    } else {
+                        TacticalRules.unitFormationOuterRadiusTiles(selectedUnit, state.units) +
+                            (selectedUnit.moveCmLeft / TacticalRules.CM_PER_TILE)
+                    }
                     Matrix.setIdentityM(modelMat, 0)
                     Matrix.translateM(modelMat, 0, sx, 0.019f, sz)
                     Matrix.scaleM(modelMat, 0, moveRadiusTiles, 1f, moveRadiusTiles)
@@ -387,7 +392,13 @@ class GlesBattleRenderer(
                         }
                         val isMeleeRange = atkRange <= 1
                         val attackReady = TacticalRules.canUseMode(selectedUnit, activeMode, state.units)
-                        val rangeRadiusTiles = if (isMeleeRange) selMeleeReachTiles else atkRange.toFloat() + 0.45f
+                        val rangeRadiusTiles = if (isMeleeRange) {
+                            selMeleeReachTiles
+                        } else {
+                            TacticalRules.unitFormationOuterRadiusTiles(selectedUnit, state.units) +
+                                TacticalRules.modelBaseRadiusTiles(selectedUnit) +
+                                atkRange.toFloat() + 0.05f
+                        }
                         val rangeAlpha = if (attackReady) 0.72f + pulse * 0.18f else 0.28f
                         Matrix.setIdentityM(modelMat, 0)
                         Matrix.translateM(modelMat, 0, sx, 0.020f, sz)
@@ -422,6 +433,12 @@ class GlesBattleRenderer(
                 Matrix.translateM(modelMat, 0, preview.targetX, 0.022f, preview.targetY)
                 Matrix.scaleM(modelMat, 0, 0.62f + pulse * 0.12f, 1f, 0.62f + pulse * 0.12f)
                 drawVbo(ringVbo, 0.30f, 0.96f, 1.0f, 0.95f, unlit = true)
+                if (selRingScale > 1f) {
+                    Matrix.setIdentityM(modelMat, 0)
+                    Matrix.translateM(modelMat, 0, preview.targetX, 0.021f, preview.targetY)
+                    Matrix.scaleM(modelMat, 0, selRingScale, 1f, selRingScale)
+                    drawVbo(ringVbo, 0.30f, 0.96f, 1.0f, 0.45f + pulse * 0.15f, unlit = true)
+                }
             }
         }
 

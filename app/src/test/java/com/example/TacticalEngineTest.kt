@@ -218,10 +218,12 @@ class TacticalEngineTest {
         assertEquals(3.0f, forward3.targetX, 0.05f)
         assertEquals(5.0f, forward3.targetY, 0.05f)
 
-        // Tap world point 1.5 tiles away in open lane -> 4.5 cm
-        val tapPreview = TacticalRules.computeCmMovePreview(marine, 3.5f, 5.0f, listOf(marine), map)
+        // Tap world point 1.5 tiles ahead of squad's leading model in open lane -> 4.5 cm
+        val leadEast = TacticalRules.leadingModelProjectionTiles(marine, 1f, 0f, listOf(marine))
+        val tapPreview = TacticalRules.computeCmMovePreview(marine, 3.5f + leadEast, 5.0f, listOf(marine), map)
         assertNotNull(tapPreview)
         assertEquals(4.5f, tapPreview!!.distanceCm, 0.05f)
+        assertEquals(3.5f, tapPreview.targetX, 0.05f)
 
         // Tapping directly inside/against PILLAR at (4, 4) should be blocked
         val blockedWall = TacticalRules.computeCmMovePreview(marine, 4.0f, 4.0f, listOf(marine), map)
@@ -2122,12 +2124,12 @@ class TacticalEngineTest {
             maxTotalWounds = brutalisTpl.maxTotalWounds,
             moveCmLeft = 20f
         )
-        // Flying enemy at distance 3 (within half range of Icarus range 6, outside half range of Multi-melta range 4)
+        // Flying enemy at center distance 4 (edge distance ~2.56 tiles: within half range 3 of Icarus range 6, outside half range 2 of Multi-melta range 4)
         val flyTarget = BattleUnit(
             uid = "fly1",
             template = sporeTpl.copy(isFly = true, toughness = 6),
             faction = Faction.XENOS,
-            x = 5,
+            x = 6,
             y = 6,
             facing = Facing.WEST,
             totalWounds = 6,
@@ -5652,28 +5654,28 @@ class TacticalEngineTest {
         // but world distance is 4.90 tiles (8.45 - 3.55 = 4.90 > range 4 + 0.45), so resolveAttack would reject.
         val aiUnit = BattleUnit(
             uid = "ai_gaunt",
-            template = termagantTpl.copy(range = 4),
+            template = termagantTpl.copy(range = 4, squadSize = 1),
             faction = Faction.XENOS,
             x = 4,
             y = 5,
             worldX = 3.55f,
             worldY = 5.0f,
             facing = Facing.EAST,
-            totalWounds = termagantTpl.maxTotalWounds,
-            maxTotalWounds = termagantTpl.maxTotalWounds,
+            totalWounds = termagantTpl.woundsPerModel,
+            maxTotalWounds = termagantTpl.woundsPerModel,
             moveCmLeft = 0f
         )
         val enemy = BattleUnit(
             uid = "m_target",
-            template = marineTpl,
+            template = marineTpl.copy(squadSize = 1),
             faction = Faction.MARINES,
             x = 8,
             y = 5,
             worldX = 8.45f,
             worldY = 5.0f,
             facing = Facing.WEST,
-            totalWounds = marineTpl.maxTotalWounds,
-            maxTotalWounds = marineTpl.maxTotalWounds,
+            totalWounds = marineTpl.woundsPerModel,
+            maxTotalWounds = marineTpl.woundsPerModel,
             moveCmLeft = 0f
         )
         val units = listOf(aiUnit, enemy)
@@ -6286,6 +6288,140 @@ class TacticalEngineTest {
         // 4. AI controller detects melee target from multi-model outer model reach
         val aiDecision = AiController.decideNextAction(Faction.BLACK_LEGION, listOf(pbIn, enemy), openMap)
         assertTrue("AI should attack from outer-model 2cm melee reach", aiDecision is AiDecision.Attack && aiDecision.targetUid == enemy.uid)
+    }
+
+    @Test
+    fun multiModelSquadMoveAnchorsToLeadingModelInsteadOfCenter() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val centTpl = DefaultCatalog.defaultTemplates.first { it.id == "devastator_centurion" }.resolveSquadSize(6)
+        val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+
+        // 6x Devastator Centurion has outer radius ~2.18 tiles (~6.5 cm) and M = 10 cm (3.33 tiles).
+        // With 6.0 cm remaining (2.0 tiles), tapping 6.0 cm ahead of the frontmost model must succeed and advance the front model a full 6.0 cm!
+        val centSquad = BattleUnit(
+            uid = "cent_mv",
+            template = centTpl,
+            faction = Faction.MARINES,
+            x = 6,
+            y = 10,
+            facing = Facing.EAST,
+            totalWounds = centTpl.maxTotalWounds,
+            maxTotalWounds = centTpl.maxTotalWounds,
+            moveCmLeft = 6.0f
+        )
+        val frontLeadEast = TacticalRules.leadingModelProjectionTiles(centSquad, 1f, 0f, listOf(centSquad))
+        assertTrue("6x Centurion formation must have significant leading offset (was $frontLeadEast)", frontLeadEast > 1.5f)
+
+        val tapAhead6Cm = centSquad.worldX + frontLeadEast + 2.0f // 2.0 tiles = 6.0 cm past frontmost model
+        val fullFrontPreview = TacticalRules.computeCmMovePreview(centSquad, tapAhead6Cm, centSquad.worldY, listOf(centSquad), openMap)
+        assertNotNull("Tapping 6cm ahead of front model must succeed even when center-to-tap > moveCmLeft", fullFrontPreview)
+        assertEquals(6.0f, fullFrontPreview!!.distanceCm, 0.05f)
+        assertEquals(centSquad.worldX + 2.0f, fullFrontPreview.targetX, 0.05f)
+
+        // Frontmost model at new center aligns with the tapped spot
+        val newFrontX = fullFrontPreview.targetX + frontLeadEast
+        assertEquals(tapAhead6Cm, newFrontX, 0.05f)
+
+        // Tapping beyond moveCmLeft past the frontmost model is still rejected
+        val tooFarPreview = TacticalRules.computeCmMovePreview(centSquad, tapAhead6Cm + 0.5f, centSquad.worldY, listOf(centSquad), openMap)
+        assertNull("Moving frontmost model beyond moveCmLeft must still be blocked", tooFarPreview)
+
+        // Small inward shift inside squad radius keeps center target behavior
+        val tinyInward = TacticalRules.computeCmMovePreview(
+            centSquad.copy(moveCmLeft = 10f),
+            centSquad.worldX + 0.8f,
+            centSquad.worldY,
+            listOf(centSquad),
+            openMap
+        )
+        assertNotNull(tinyInward)
+        assertEquals(centSquad.worldX + 0.8f, tinyInward!!.targetX, 0.05f)
+
+        // Single-model units still anchor from model center (leadProj == 0)
+        val singleHero = BattleUnit(
+            uid = "hero1",
+            template = intercessorTpl.copy(squadSize = 1),
+            faction = Faction.MARINES,
+            x = 12,
+            y = 12,
+            facing = Facing.EAST,
+            totalWounds = 5,
+            maxTotalWounds = 5,
+            moveCmLeft = 15f
+        )
+        assertEquals(0f, TacticalRules.leadingModelProjectionTiles(singleHero, 1f, 0f, listOf(singleHero)), 0.001f)
+    }
+
+    @Test
+    fun perModelRangedAndHalfRangeUseNearestModelBaseEdge() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" } // range = 5, Rapid Fire 1 at <= 2.5 edge tiles
+        val pbTpl = DefaultCatalog.defaultTemplates.first { it.id == "plaguebearers" } // 10 models
+
+        // Position 5x Intercessors (range 5) and 10x Plaguebearers so center-to-center is > 6.5 tiles (> range 5 + 0.45),
+        // while nearest model base edges are 4.80 tiles apart (<= range 5).
+        val shooters = BattleUnit(
+            uid = "m_shoot",
+            template = intercessorTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 12,
+            facing = Facing.EAST,
+            totalWounds = intercessorTpl.maxTotalWounds,
+            maxTotalWounds = intercessorTpl.maxTotalWounds,
+            moveCmLeft = 0f
+        )
+        val baseTargets = BattleUnit(
+            uid = "pb_shoot",
+            template = pbTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 13,
+            y = 12,
+            facing = Facing.WEST,
+            totalWounds = pbTpl.maxTotalWounds,
+            maxTotalWounds = pbTpl.maxTotalWounds,
+            moveCmLeft = 0f
+        )
+        val initialEdge = TacticalRules.minModelEdgeDistanceTiles(shooters, shooters.worldX, shooters.worldY, baseTargets, listOf(shooters, baseTargets))
+        // Place Plaguebearers so nearest model edge is 4.80 tiles (<= 5.05) while center-to-center stays > 6.5 tiles
+        val targetsInRange = baseTargets.copy(worldX = baseTargets.worldX + (4.80f - initialEdge))
+        val centerDist = kotlin.math.hypot(shooters.worldX - targetsInRange.worldX, shooters.worldY - targetsInRange.worldY)
+        assertTrue("Centers must be far beyond weapon range 5 ($centerDist)", centerDist > intercessorTpl.range + 1.5f)
+
+        val rangedPreview = TacticalRules.canTarget(shooters, targetsInRange, WeaponMode.MAIN, openMap, listOf(shooters, targetsInRange))
+        assertNotNull(rangedPreview)
+        assertTrue("Shooting must succeed when any model base edge is within range", rangedPreview!!.inRange)
+        assertTrue(rangedPreview.hasLos)
+
+        // AI controller also finds and fires at outer-model ranged target
+        val aiShot = AiController.decideNextAction(Faction.MARINES, listOf(shooters, targetsInRange), openMap)
+        assertTrue("AI must shoot when nearest model edge is in range", aiShot is AiDecision.Attack && aiShot.targetUid == targetsInRange.uid)
+
+        // Shift targets 0.40 tiles farther East -> nearest edge ~5.20 > 5.05 -> out of range
+        val targetsOutOfRange = targetsInRange.copy(worldX = targetsInRange.worldX + 0.40f)
+        val outPreview = TacticalRules.canTarget(shooters, targetsOutOfRange, WeaponMode.MAIN, openMap, listOf(shooters, targetsOutOfRange))
+        assertFalse("Shooting beyond nearest model base edge must fail", outPreview!!.inRange)
+
+        // Rapid Fire 2 (Centurion Heavy Bolter range 6 -> half-range <= 3.0) triggers from nearest model edge even if unit centers stay > 5 tiles apart
+        val centTpl = DefaultCatalog.defaultTemplates.first { it.id == "devastator_centurion" }
+        val centShooters = BattleUnit(
+            uid = "cent_shoot",
+            template = centTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 12,
+            facing = Facing.EAST,
+            totalWounds = centTpl.maxTotalWounds,
+            maxTotalWounds = centTpl.maxTotalWounds,
+            moveCmLeft = 0f
+        )
+        val edgeToCent = TacticalRules.minModelEdgeDistanceTiles(centShooters, centShooters.worldX, centShooters.worldY, baseTargets, listOf(centShooters, baseTargets))
+        val targetsHalfRange = baseTargets.copy(worldX = baseTargets.worldX + (2.75f - edgeToCent))
+        assertTrue("Centers stay beyond half range 3.0", kotlin.math.hypot(centShooters.worldX - targetsHalfRange.worldX, centShooters.worldY - targetsHalfRange.worldY) > 4.5f)
+        val halfPreview = TacticalRules.canTarget(centShooters, targetsHalfRange, WeaponMode.MAIN, openMap, listOf(centShooters, targetsHalfRange))!!
+        assertTrue(halfPreview.inRange)
+        assertEquals(2, halfPreview.rapidFireBonus)
+        assertEquals(15, halfPreview.attacksCount) // 3 models * (3 base + 2 rapid fire)
     }
 }
 

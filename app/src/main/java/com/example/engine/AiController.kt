@@ -286,15 +286,12 @@ object AiController {
             }
             for (eIdx in enemies.indices) {
                 val enemy = enemies[eIdx]
-                // Fast distance early-exit before LOS/cover math (accounts for formation spread + base radii in melee)
-                val maxReachBuffer = if (range <= 1) {
-                    TacticalRules.unitFormationOuterRadiusTiles(unit, allUnits) +
-                        TacticalRules.unitFormationOuterRadiusTiles(enemy, allUnits) +
-                        TacticalRules.modelBaseRadiusTiles(unit) +
-                        TacticalRules.modelBaseRadiusTiles(enemy) + 1.5f
-                } else {
-                    range + 1.5f
-                }
+                // Fast distance early-exit before LOS/cover math (accounts for formation spread + base radii for melee & ranged)
+                val maxReachBuffer = TacticalRules.unitFormationOuterRadiusTiles(unit, allUnits) +
+                    TacticalRules.unitFormationOuterRadiusTiles(enemy, allUnits) +
+                    TacticalRules.modelBaseRadiusTiles(unit) +
+                    TacticalRules.modelBaseRadiusTiles(enemy) +
+                    range.toFloat() + 1.5f
                 if (maxOf(abs(atkX - enemy.worldX), abs(atkY - enemy.worldY)) > maxReachBuffer) continue
                 val basePreview = TacticalRules.canTargetFromWorld(unit, atkX, atkY, enemy, mode, map, allUnits) ?: continue
                 if (!basePreview.inRange || !basePreview.hasLos) continue

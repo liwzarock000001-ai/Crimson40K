@@ -2977,8 +2977,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             syncCoopHostIfNeeded(_battleState.value)
         } else {
-            val rawDistCm = hypot(clampedX - sel.worldX, clampedY - sel.worldY) * TacticalRules.CM_PER_TILE
-            val msg = if (rawDistCm > sel.moveCmLeft + 0.05f) {
+            val rawCenterDist = hypot(clampedX - sel.worldX, clampedY - sel.worldY)
+            val leadProj = if (rawCenterDist > 0.001f) {
+                TacticalRules.leadingModelProjectionTiles(
+                    sel,
+                    (clampedX - sel.worldX) / rawCenterDist,
+                    (clampedY - sel.worldY) / rawCenterDist,
+                    state.units
+                )
+            } else 0f
+            val effectiveDistTiles = if (rawCenterDist > leadProj + 0.05f) {
+                rawCenterDist - leadProj
+            } else {
+                rawCenterDist
+            }
+            val effectiveDistCm = effectiveDistTiles * TacticalRules.CM_PER_TILE
+            val msg = if (effectiveDistCm > sel.moveCmLeft + 0.05f) {
                 "OUT OF CM (${"%.1f".format(sel.moveCmLeft)} cm)"
             } else {
                 "BLOCKED"
