@@ -403,7 +403,10 @@ object RtdbBattleCodec {
         "titusBlackshieldMeleeStacks" to u.titusBlackshieldMeleeStacks,
         "titusBlackshieldStacksThisTurn" to u.titusBlackshieldStacksThisTurn,
         "deathwatchXenosBuffActive" to u.deathwatchXenosBuffActive,
-        "innerCircleMeleeStacks" to u.innerCircleMeleeStacks
+        "innerCircleMeleeStacks" to u.innerCircleMeleeStacks,
+        "centurionRerollHit1sActive" to u.centurionRerollHit1sActive,
+        "bioStimulusActiveThisTurn" to u.bioStimulusActiveThisTurn,
+        "seededThisTurn" to u.seededThisTurn
     )
 
     fun weaponProfileToMap(p: WeaponProfile?): Map<String, Any> {
@@ -494,7 +497,12 @@ object RtdbBattleCodec {
                 put("mainAntiFly", t.mainAntiFly)
                 put("mainCleave", t.mainCleave)
                 put("mainSustainedNonMonsterVehicle", t.mainSustainedNonMonsterVehicle)
+                put("mainDevastatingWounds", t.mainDevastatingWounds)
                 put("mainLethalHits", t.mainLethalHits)
+                put("mainIgnoresCover", t.mainIgnoresCover)
+                put("mainWeaponTorrent", t.mainWeaponTorrent)
+                put("mainRandomAttacksDice", t.mainRandomAttacksDice)
+                put("isPsyker", t.isPsyker)
                 put("meleeWeaponName", t.meleeWeaponName)
                 put("meleeAttacks", t.meleeAttacks)
                 put("meleeWeaponSkill", t.meleeWeaponSkill)
@@ -504,6 +512,8 @@ object RtdbBattleCodec {
                 put("meleeSustainedHits", t.meleeSustainedHits)
                 put("meleeTwinLinked", t.meleeTwinLinked)
                 put("meleeAntiNonMonsterVehicle", t.meleeAntiNonMonsterVehicle)
+                put("meleeAntiPsyker", t.meleeAntiPsyker)
+                put("meleeDevastatingWounds", t.meleeDevastatingWounds)
                 put("leadableIds", t.leadableIds)
                 put("pistolWeaponName", t.pistolWeaponName)
                 put("pistolAttacks", t.pistolAttacks)
@@ -523,6 +533,8 @@ object RtdbBattleCodec {
                 put("skillCooldown", t.skillCooldown)
                 put("passiveName", t.passiveName)
                 put("passiveDesc", t.passiveDesc)
+                put("secondaryPassiveName", t.secondaryPassiveName)
+                put("secondaryPassiveDesc", t.secondaryPassiveDesc)
                 put("weaponChoice", (t.weaponChoice?.name ?: ""))
                 put("terminatorWeapon", (t.terminatorWeapon?.name ?: ""))
                 put("legionaryWeapon", (t.legionaryWeapon?.name ?: ""))
@@ -622,7 +634,12 @@ object RtdbBattleCodec {
                 mainAntiFly = (row["mainAntiFly"] as? Number)?.toInt() ?: base.mainAntiFly,
                 mainCleave = (row["mainCleave"] as? Number)?.toInt() ?: base.mainCleave,
                 mainSustainedNonMonsterVehicle = (row["mainSustainedNonMonsterVehicle"] as? Number)?.toInt() ?: base.mainSustainedNonMonsterVehicle,
+                mainDevastatingWounds = (row["mainDevastatingWounds"] as? Boolean) ?: base.mainDevastatingWounds,
                 mainLethalHits = (row["mainLethalHits"] as? Boolean) ?: base.mainLethalHits,
+                mainIgnoresCover = (row["mainIgnoresCover"] as? Boolean) ?: base.mainIgnoresCover,
+                mainWeaponTorrent = (row["mainWeaponTorrent"] as? Boolean) ?: base.mainWeaponTorrent,
+                mainRandomAttacksDice = (row["mainRandomAttacksDice"] as? Number)?.toInt() ?: base.mainRandomAttacksDice,
+                isPsyker = (row["isPsyker"] as? Boolean) ?: base.isPsyker,
                 meleeWeaponName = (row["meleeWeaponName"] as? String) ?: base.meleeWeaponName,
                 meleeAttacks = (row["meleeAttacks"] as? Number)?.toInt() ?: base.meleeAttacks,
                 meleeWeaponSkill = (row["meleeWeaponSkill"] as? Number)?.toInt() ?: base.meleeWeaponSkill,
@@ -632,6 +649,8 @@ object RtdbBattleCodec {
                 meleeSustainedHits = (row["meleeSustainedHits"] as? Number)?.toInt() ?: base.meleeSustainedHits,
                 meleeTwinLinked = (row["meleeTwinLinked"] as? Boolean) ?: base.meleeTwinLinked,
                 meleeAntiNonMonsterVehicle = (row["meleeAntiNonMonsterVehicle"] as? Number)?.toInt() ?: base.meleeAntiNonMonsterVehicle,
+                meleeAntiPsyker = (row["meleeAntiPsyker"] as? Number)?.toInt() ?: base.meleeAntiPsyker,
+                meleeDevastatingWounds = (row["meleeDevastatingWounds"] as? Boolean) ?: base.meleeDevastatingWounds,
                 leadableIds = parsedLeadables,
                 pistolWeaponName = (row["pistolWeaponName"] as? String) ?: base.pistolWeaponName,
                 pistolAttacks = (row["pistolAttacks"] as? Number)?.toInt() ?: base.pistolAttacks,
@@ -651,6 +670,8 @@ object RtdbBattleCodec {
                 skillCooldown = (row["skillCooldown"] as? Number)?.toInt() ?: base.skillCooldown,
                 passiveName = (row["passiveName"] as? String) ?: base.passiveName,
                 passiveDesc = (row["passiveDesc"] as? String) ?: base.passiveDesc,
+                secondaryPassiveName = (row["secondaryPassiveName"] as? String) ?: base.secondaryPassiveName,
+                secondaryPassiveDesc = (row["secondaryPassiveDesc"] as? String) ?: base.secondaryPassiveDesc,
                 weaponChoice = parsedChoice,
                 terminatorWeapon = parsedTermWeapon,
                 legionaryWeapon = parsedLegWeapon,
@@ -748,7 +769,10 @@ object RtdbBattleCodec {
             titusBlackshieldMeleeStacks = ((row["titusBlackshieldMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 5),
             titusBlackshieldStacksThisTurn = ((row["titusBlackshieldStacksThisTurn"] as? Number)?.toInt() ?: 0).coerceIn(0, 2),
             deathwatchXenosBuffActive = (row["deathwatchXenosBuffActive"] as? Boolean) ?: false,
-            innerCircleMeleeStacks = ((row["innerCircleMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 2)
+            innerCircleMeleeStacks = ((row["innerCircleMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 2),
+            centurionRerollHit1sActive = (row["centurionRerollHit1sActive"] as? Boolean) ?: false,
+            bioStimulusActiveThisTurn = (row["bioStimulusActiveThisTurn"] as? Boolean) ?: false,
+            seededThisTurn = (row["seededThisTurn"] as? Boolean) ?: false
         )
     }
 
@@ -912,6 +936,13 @@ object RtdbBattleCodec {
                 "darkPactChoice" to tp.darkPactChoice.name,
                 "markedBonusApplied" to tp.markedBonusApplied,
                 "devastatingWounds" to tp.devastatingWounds,
+                "torrent" to tp.torrent,
+                "randomAttacksDice" to tp.randomAttacksDice,
+                "ignoresCover" to tp.ignoresCover,
+                "antiPsykerTriggered" to tp.antiPsykerTriggered,
+                "feedingFrenzyHitBonus" to tp.feedingFrenzyHitBonus,
+                "feedingFrenzyWoundBonus" to tp.feedingFrenzyWoundBonus,
+                "bioStimulusApBonus" to tp.bioStimulusApBonus,
                 "inRange" to tp.inRange,
                 "hasLos" to tp.hasLos
             )
@@ -1150,6 +1181,13 @@ object RtdbBattleCodec {
                     darkPactChoice = enumValues<DarkPactChoice>().firstOrNull { it.name == dpRaw } ?: DarkPactChoice.NONE,
                     markedBonusApplied = (tp["markedBonusApplied"] as? Boolean) ?: false,
                     devastatingWounds = (tp["devastatingWounds"] as? Boolean) ?: false,
+                    torrent = (tp["torrent"] as? Boolean) ?: false,
+                    randomAttacksDice = (tp["randomAttacksDice"] as? Number)?.toInt() ?: 0,
+                    ignoresCover = (tp["ignoresCover"] as? Boolean) ?: false,
+                    antiPsykerTriggered = (tp["antiPsykerTriggered"] as? Boolean) ?: false,
+                    feedingFrenzyHitBonus = (tp["feedingFrenzyHitBonus"] as? Boolean) ?: false,
+                    feedingFrenzyWoundBonus = (tp["feedingFrenzyWoundBonus"] as? Boolean) ?: false,
+                    bioStimulusApBonus = (tp["bioStimulusApBonus"] as? Boolean) ?: false,
                     inRange = (tp["inRange"] as? Boolean) ?: true,
                     hasLos = (tp["hasLos"] as? Boolean) ?: true
                 )

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Rotate90DegreesCcw
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
@@ -171,6 +173,8 @@ fun BattleScreen(
     onSelectReserveUnit: (String) -> Unit = {},
     onSaveBattle: () -> Unit = {},
     onJoinSquad: (String, String) -> Unit = { _, _ -> },
+    onExecuteSporeMineAi: (String) -> Unit = {},
+    onToggleSupercharge: () -> Unit = {},
     onExitToSetup: () -> Unit
 ) {
     var showConfirmExit by remember { mutableStateOf(false) }
@@ -662,6 +666,8 @@ fun BattleScreen(
                     onActivatePartnerSkill = onActivatePartnerSkill,
                     onEndTurn = onEndTurn,
                     onJoinSquad = onJoinSquad,
+                    onExecuteSporeMineAi = onExecuteSporeMineAi,
+                    onToggleSupercharge = onToggleSupercharge,
                     onInspectSkill = { template -> viewingSkillInfoTemplate = template }
                 )
             }
@@ -1044,6 +1050,8 @@ private fun TargetPreviewBanner(
                 )
                 if (preview.markedBonusApplied ||
                     preview.heavyApplied ||
+                    preview.superchargeApplied ||
+                    preview.hazardous ||
                     preview.sustainedHits > 0 ||
                     preview.lethalHits ||
                     preview.rerollWoundOnes ||
@@ -1059,6 +1067,22 @@ private fun TargetPreviewBanner(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        if (preview.superchargeApplied) {
+                            Text(
+                                text = "[⚡ SUPERCHARGE]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WarmAmber,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (preview.hazardous) {
+                            Text(
+                                text = "[☢ HAZARDOUS: 1 = 3 MW]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonSoft,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         if (preview.markedBonusApplied) {
                             Text(
                                 text = "◎ MARKED (+1 HIT)",
@@ -1532,6 +1556,16 @@ private fun UnitStatusCard(
                     if (activeOcPenalty > 0) {
                         StatPill("PLAGUE AURA", "-$activeOcPenalty OC (MELEE)", CrimsonSoft)
                     }
+                    if (unit.template.archetype == UnitArchetype.CHAOS_BIKER) {
+                        StatPill(
+                            "TURBO-BOOST",
+                            if (unit.hasCharged) "ACTIVE (+1S MELEE)" else "CHARGE: +1S MELEE",
+                            if (unit.hasCharged) WarmAmber else TextMuted
+                        )
+                    }
+                    if (unit.superchargeEnabled && unit.template.hasAnySuperchargeWeapon) {
+                        StatPill("OVERCHARGE", "SUPERCHARGE (HAZ)", WarmAmber)
+                    }
                 }
 
                 HorizontalDivider(color = DividerIron, modifier = Modifier.padding(vertical = 5.dp))
@@ -1711,8 +1745,37 @@ private fun UnitStatusCard(
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
+                    val mainScActive = TacticalRules.isSuperchargeActive(unit, WeaponMode.MAIN, isMeleeOverride = !unit.template.isRangedMain)
+                    val mainHaz = TacticalRules.weaponHazardous(unit, WeaponMode.MAIN, isMeleeOverride = !unit.template.isRangedMain)
+                    if (mainScActive) {
+                        val tagShape = remember { CutCornerShape(3.dp) }
+                        Text(
+                            text = "SUPERCHARGE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarmAmber,
+                            modifier = Modifier
+                                .clip(tagShape)
+                                .background(Color(0xFF3A1A08))
+                                .border(0.8.dp, WarmAmber.copy(alpha = 0.75f), tagShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (mainHaz) {
+                        val tagShape = remember { CutCornerShape(3.dp) }
+                        Text(
+                            text = "HAZARDOUS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CrimsonSoft,
+                            modifier = Modifier
+                                .clip(tagShape)
+                                .background(CrimsonSurface)
+                                .border(0.8.dp, CrimsonSoft.copy(alpha = 0.7f), tagShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(3.dp))
+                val mainScActive = TacticalRules.isSuperchargeActive(unit, WeaponMode.MAIN, isMeleeOverride = !unit.template.isRangedMain)
                 val gloryBonus = if (TacticalRules.effectiveChaosLordGloryBuff(unit, allUnits)) 1 else 0
                 val xenosBaneBonus = if (TacticalRules.hasTitusXenosBane(unit, null, allUnits)) 1 else 0
                 val titusMeleeBonus = TacticalRules.titusMeleeAttackStackBonus(unit, allUnits)
@@ -1728,10 +1791,15 @@ private fun UnitStatusCard(
                 val extraDarkPactAp = if (darkPactApBonus > 0 && !unit.darkPactApBuffActive) 1 else 0
                 val extraBuffDmg = if (sharedBuffDmgBonus > 0 && unit.buffTurnsLeft <= 0) 1 else 0
                 val isDualMelee = unit.isChaosLord || unit.isInnerCircleCompanion
+                val baseMainAp = if (mainScActive && unit.template.mainSuperchargeArmorPen > 0) {
+                    unit.template.mainSuperchargeArmorPen
+                } else {
+                    unit.effectiveMainArmorPen
+                }
                 val effectiveAp = if (isDualMelee) {
                     (unit.template.armorPen + gloryBonus + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
                 } else {
-                    (unit.effectiveMainArmorPen + extraGlory + extraXenosBane + extraMeleeCharge + extraDarkPactAp).coerceAtMost(6)
+                    (baseMainAp + extraGlory + extraXenosBane + extraMeleeCharge + extraDarkPactAp).coerceAtMost(6)
                 }
                 val apLabel = if (effectiveAp == 0) "0" else "-$effectiveAp"
                 val meleeChargeGlow = (meleeChargeActive ||
@@ -1741,8 +1809,8 @@ private fun UnitStatusCard(
                 val atkStackGlow = (unit.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT && unit.brutalisAttackStacks > 0) ||
                     gloryBonus > 0 ||
                     (!unit.template.isRangedMain && (titusMeleeBonus > 0 || innerCircleBonus > 0))
-                val mainSGlow = xenosBaneBonus > 0 || meleeChargeGlow
-                val mainApGlow = xenosBaneBonus > 0 || darkPactApBonus > 0 || meleeChargeGlow
+                val mainSGlow = xenosBaneBonus > 0 || meleeChargeGlow || mainScActive
+                val mainApGlow = xenosBaneBonus > 0 || darkPactApBonus > 0 || meleeChargeGlow || mainScActive
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1754,15 +1822,25 @@ private fun UnitStatusCard(
                         unit.effectiveMainAttacksPerModel + (if (unit.template.isRangedMain) 0 else extraGlory + extraTitusMelee + extraInnerCircleMelee)
                     }
                     val slot1Ws = if (isDualMelee) (unit.template.weaponSkill - unit.effectiveHitBonus).coerceIn(2, 6) else unit.effectiveWeaponSkill
+                    val baseMainS = if (mainScActive && unit.template.mainSuperchargeStrength > 0) {
+                        unit.template.mainSuperchargeStrength
+                    } else {
+                        unit.effectiveMainStrength
+                    }
                     val slot1S = if (isDualMelee) {
                         unit.template.strength + gloryBonus + xenosBaneBonus
                     } else {
-                        unit.effectiveMainStrength + extraXenosBane + (if (unit.template.isRangedMain) 0 else extraGlory + extraMeleeCharge)
+                        baseMainS + extraXenosBane + (if (unit.template.isRangedMain) 0 else extraGlory + extraMeleeCharge)
+                    }
+                    val baseMainD = if (mainScActive && unit.template.mainSuperchargeDamage > 0) {
+                        unit.template.mainSuperchargeDamage
+                    } else {
+                        unit.effectiveDamage
                     }
                     val slot1D = if (isDualMelee) {
                         unit.template.damage + gloryBonus + sharedBuffDmgBonus
                     } else {
-                        unit.effectiveDamage + extraBuffDmg + (if (unit.template.isRangedMain) 0 else extraGlory)
+                        baseMainD + extraBuffDmg + (if (unit.template.isRangedMain) 0 else extraGlory)
                     }
                     StatPill("RNG", if (unit.template.isRangedMain) "${unit.template.range}" else "2 cm", TextPrimary)
                     StatPill("A", "$slot1A", if (atkStackGlow) EmeraldBuff else TextPrimary)
@@ -1773,7 +1851,7 @@ private fun UnitStatusCard(
                     }
                     StatPill("S", "$slot1S", if (mainSGlow) WarmAmber else TextPrimary)
                     StatPill("AP", apLabel, if (mainApGlow) WarmAmber else TextPrimary)
-                    StatPill("D", "$slot1D", if (!unit.template.isRangedMain && gloryBonus > 0) WarmAmber else TextPrimary)
+                    StatPill("D", "$slot1D", if ((!unit.template.isRangedMain && gloryBonus > 0) || mainScActive) WarmAmber else TextPrimary)
                 }
 
                 if (isDualMelee && unit.template.auxMeleeProfile != null) {
@@ -1859,8 +1937,9 @@ private fun UnitStatusCard(
                 if (unit.template.isRangedMain) {
                     Spacer(Modifier.height(5.dp))
                     val ccChargeBonus = if (meleeChargeActive) 1 else 0
+                    val bikerChargeBonus = if (unit.template.archetype == UnitArchetype.CHAOS_BIKER && unit.hasCharged) 1 else 0
                     val ccA = unit.template.effectiveMeleeAttacks + gloryBonus + titusMeleeBonus
-                    val ccS = unit.template.effectiveMeleeStrength + gloryBonus + ccChargeBonus + xenosBaneBonus
+                    val ccS = unit.template.effectiveMeleeStrength + gloryBonus + ccChargeBonus + bikerChargeBonus + xenosBaneBonus
                     val ccAp = (unit.template.effectiveMeleeArmorPen + gloryBonus + ccChargeBonus + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
                     val ccApLabel = if (ccAp == 0) "0" else "-$ccAp"
                     val ccDmg = unit.template.effectiveMeleeDamage + gloryBonus + sharedBuffDmgBonus
@@ -1869,7 +1948,8 @@ private fun UnitStatusCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "${unit.template.effectiveMeleeWeaponName.uppercase()} [MELEE]",
+                            text = "${unit.template.effectiveMeleeWeaponName.uppercase()} [MELEE]" +
+                                if (bikerChargeBonus > 0) " [+1S CHG]" else "",
                             style = MaterialTheme.typography.labelSmall,
                             color = CrimsonSoft,
                             maxLines = 1,
@@ -1925,7 +2005,7 @@ private fun UnitStatusCard(
                         StatPill("RNG", "2 cm", TextPrimary)
                         StatPill("A", "$ccA", if (titusMeleeBonus > 0 || gloryBonus > 0) EmeraldBuff else TextPrimary)
                         StatPill("WS", "${unit.effectiveMeleeWeaponSkill}+", TextPrimary)
-                        StatPill("S", "$ccS", if (gloryBonus > 0 || ccChargeBonus > 0 || xenosBaneBonus > 0) WarmAmber else TextPrimary)
+                        StatPill("S", "$ccS", if (gloryBonus > 0 || ccChargeBonus > 0 || bikerChargeBonus > 0 || xenosBaneBonus > 0) WarmAmber else TextPrimary)
                         StatPill("AP", ccApLabel, if (gloryBonus > 0 || ccChargeBonus > 0 || xenosBaneBonus > 0 || darkPactApBonus > 0) WarmAmber else TextPrimary)
                         StatPill("D", "$ccDmg", if (gloryBonus > 0) WarmAmber else TextPrimary)
                     }
@@ -1933,10 +2013,17 @@ private fun UnitStatusCard(
 
                 if (unit.template.hasPistol) {
                     Spacer(Modifier.height(5.dp))
-                    val effPistolAp = (unit.template.pistolArmorPen + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
+                    val pistolSc = TacticalRules.isSuperchargeActive(unit, WeaponMode.PISTOL)
+                    val pistolHaz = TacticalRules.weaponHazardous(unit, WeaponMode.PISTOL)
+                    val basePistolS = if (pistolSc && unit.template.pistolSuperchargeStrength > 0) unit.template.pistolSuperchargeStrength else unit.template.pistolStrength
+                    val basePistolAp = if (pistolSc && unit.template.pistolSuperchargeArmorPen > 0) unit.template.pistolSuperchargeArmorPen else unit.template.pistolArmorPen
+                    val basePistolD = if (pistolSc && unit.template.pistolSuperchargeDamage > 0) unit.template.pistolSuperchargeDamage else unit.template.pistolDamage
+                    val effPistolAp = (basePistolAp + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
                     val pistolAp = if (effPistolAp == 0) "0" else "-$effPistolAp"
                     val pRoleTag = if (unit.template.pistolIsPistol) "[PISTOL]" else "[RANGED]"
                     val pExtraTags = buildString {
+                        if (pistolSc) append(" [SUPERCHARGE]")
+                        if (pistolHaz) append(" [HAZARDOUS]")
                         if (unit.template.pistolMelta > 0) append(" [MELTA ${unit.template.pistolMelta}]")
                         if (unit.template.pistolRapidFire > 0) append(" [RAPID FIRE ${unit.template.pistolRapidFire}]")
                         if (unit.template.pistolAntiFly in 2..6) append(" [ANTI-FLY ${unit.template.pistolAntiFly}+]")
@@ -1946,7 +2033,7 @@ private fun UnitStatusCard(
                     Text(
                         text = "${unit.template.pistolWeaponName.uppercase()} $pRoleTag$pExtraTags",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TacticalCyan,
+                        color = if (pistolSc) WarmAmber else TacticalCyan,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1959,18 +2046,25 @@ private fun UnitStatusCard(
                         StatPill("RNG", "${unit.template.pistolRange}", TextPrimary)
                         StatPill("A", "${unit.template.pistolAttacks}", TextPrimary)
                         StatPill("BS", "${unit.effectiveBallisticSkill}+", TextPrimary)
-                        StatPill("S", "${unit.template.pistolStrength + xenosBaneBonus}", if (xenosBaneBonus > 0) WarmAmber else TextPrimary)
-                        StatPill("AP", pistolAp, if (xenosBaneBonus > 0 || darkPactApBonus > 0) WarmAmber else TextPrimary)
-                        StatPill("D", "${unit.template.pistolDamage}", TextPrimary)
+                        StatPill("S", "${basePistolS + xenosBaneBonus}", if (xenosBaneBonus > 0 || pistolSc) WarmAmber else TextPrimary)
+                        StatPill("AP", pistolAp, if (xenosBaneBonus > 0 || darkPactApBonus > 0 || pistolSc) WarmAmber else TextPrimary)
+                        StatPill("D", "$basePistolD", if (pistolSc) WarmAmber else TextPrimary)
                     }
                 }
 
                 unit.template.auxRangedProfile?.takeIf { unit.template.hasAuxRanged }?.let { aux ->
                     Spacer(Modifier.height(5.dp))
-                    val effAuxAp = (aux.armorPen + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
+                    val auxSc = TacticalRules.isSuperchargeActive(unit, WeaponMode.AUX_RANGED)
+                    val auxHaz = TacticalRules.weaponHazardous(unit, WeaponMode.AUX_RANGED)
+                    val baseAuxS = if (auxSc && aux.superchargeStrength > 0) aux.superchargeStrength else aux.strength
+                    val baseAuxAp = if (auxSc && aux.superchargeArmorPen > 0) aux.superchargeArmorPen else aux.armorPen
+                    val baseAuxD = if (auxSc && aux.superchargeDamage > 0) aux.superchargeDamage else aux.damage
+                    val effAuxAp = (baseAuxAp + xenosBaneBonus + darkPactApBonus).coerceAtMost(6)
                     val auxAp = if (effAuxAp == 0) "0" else "-$effAuxAp"
                     val auxTags = buildString {
                         append(if (aux.pistol) "[PISTOL]" else "[RANGED]")
+                        if (auxSc) append(" [SUPERCHARGE]")
+                        if (auxHaz) append(" [HAZARDOUS]")
                         if (aux.antiFly in 2..6) append(" [ANTI-FLY ${aux.antiFly}+]")
                         if (aux.rapidFire > 0) append(" [RAPID FIRE ${aux.rapidFire}]")
                         if (aux.melta > 0) append(" [MELTA ${aux.melta}]")
@@ -1980,7 +2074,7 @@ private fun UnitStatusCard(
                     Text(
                         text = "${aux.name.uppercase()} $auxTags",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TacticalCyan,
+                        color = if (auxSc) WarmAmber else TacticalCyan,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1993,9 +2087,9 @@ private fun UnitStatusCard(
                         StatPill("RNG", "${aux.range}", TextPrimary)
                         StatPill("A", "${aux.attacksPerModel}", TextPrimary)
                         StatPill("BS", "${(aux.skill - unit.effectiveHitBonus).coerceIn(2, 6)}+", TextPrimary)
-                        StatPill("S", "${aux.strength + xenosBaneBonus}", if (xenosBaneBonus > 0) WarmAmber else TextPrimary)
-                        StatPill("AP", auxAp, if (xenosBaneBonus > 0 || darkPactApBonus > 0) WarmAmber else TextPrimary)
-                        StatPill("D", "${aux.damage}", TextPrimary)
+                        StatPill("S", "${baseAuxS + xenosBaneBonus}", if (xenosBaneBonus > 0 || auxSc) WarmAmber else TextPrimary)
+                        StatPill("AP", auxAp, if (xenosBaneBonus > 0 || darkPactApBonus > 0 || auxSc) WarmAmber else TextPrimary)
+                        StatPill("D", "$baseAuxD", if (auxSc) WarmAmber else TextPrimary)
                     }
                 }
 
@@ -2324,6 +2418,8 @@ private fun ActionDock(
     onActivatePartnerSkill: () -> Unit = {},
     onEndTurn: () -> Unit,
     onJoinSquad: (String, String) -> Unit,
+    onExecuteSporeMineAi: (String) -> Unit = {},
+    onToggleSupercharge: () -> Unit = {},
     onInspectSkill: (UnitTemplate) -> Unit
 ) {
     val enabled = isPlayerTurn && !isAnimating && canCommandSelected && selected != null
@@ -2650,6 +2746,37 @@ private fun ActionDock(
                                         softWrap = false
                                     )
                                 }
+                            } else if (selected.template.archetype == UnitArchetype.CHAOS_BIKER) {
+                                val badgeShape = remember { CutCornerShape(4.dp) }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(badgeShape)
+                                        .background(if (selected.hasCharged) Color(0xFF3A1A08) else InputDark)
+                                        .border(
+                                            1.dp,
+                                            if (selected.hasCharged) WarmAmber else ImperialGold,
+                                            badgeShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("chaos_biker_skill_badge")
+                                ) {
+                                    Text(
+                                        text = "TURBO-BOOST (AUTO)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected.hasCharged) WarmAmber else ImperialGold,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = if (selected.hasCharged) "MELEE +1S ACTIVE" else "CHARGE → +1S MELEE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected.hasCharged) EmeraldBuff else TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -2723,21 +2850,26 @@ private fun ActionDock(
                     )
                 }
 
-                val canMove = enabled && !isEngaged && selected.moveCmLeft >= 0.25f
+                val canMove = enabled && !isEngaged && !selected.seededThisTurn && selected.moveCmLeft >= 0.25f
                 ActionDockButton(
                     title = "Move",
-                    subtitle = if (isEngaged) "DUEL LOCK" else "${"%.1f".format(selected.moveCmLeft)}cm",
+                    subtitle = when {
+                        selected.seededThisTurn -> "SEEDED"
+                        isEngaged -> "DUEL LOCK"
+                        else -> "${"%.1f".format(selected.moveCmLeft)}cm"
+                    },
                     icon = Icons.Default.OpenWith,
-                    containerTop = if (moveModeActive && !isEngaged) ColorTokens.CyanSurface else PanelIronTop,
+                    containerTop = if (moveModeActive && !isEngaged && !selected.seededThisTurn) ColorTokens.CyanSurface else PanelIronTop,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isEngaged) CrimsonDeep else if (moveModeActive) TacticalCyan else BorderSteel,
-                    textColor = if (isEngaged) CrimsonSoft else if (moveModeActive) TacticalCyan else TextPrimary,
+                    borderColor = if (isEngaged) CrimsonDeep else if (selected.seededThisTurn) BorderSteel else if (moveModeActive) TacticalCyan else BorderSteel,
+                    textColor = if (isEngaged) CrimsonSoft else if (selected.seededThisTurn) TextMuted else if (moveModeActive) TacticalCyan else TextPrimary,
                     enabled = canMove,
                     onClick = onToggleMoveMode,
                     testTag = "move_mode_button"
                 )
 
                 val advanceSub = when {
+                    selected.seededThisTurn -> "SEEDED"
                     isEngaged -> "DUEL LOCK"
                     selected.hasAdvanced -> "DONE"
                     !selected.canAdvance -> "LOCKED"
@@ -2749,9 +2881,9 @@ private fun ActionDock(
                     icon = Icons.AutoMirrored.Filled.DirectionsRun,
                     containerTop = if (selected.hasAdvanced) EmeraldSurface else PanelIronTop,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isEngaged) CrimsonDeep else if (selected.hasAdvanced) EmeraldBorder else BorderSteel,
-                    textColor = if (isEngaged) CrimsonSoft else if (selected.hasAdvanced) EmeraldBuff else TextPrimary,
-                    enabled = enabled && !isEngaged && selected.canAdvance,
+                    borderColor = if (isEngaged) CrimsonDeep else if (selected.seededThisTurn) BorderSteel else if (selected.hasAdvanced) EmeraldBorder else BorderSteel,
+                    textColor = if (isEngaged) CrimsonSoft else if (selected.seededThisTurn) TextMuted else if (selected.hasAdvanced) EmeraldBuff else TextPrimary,
+                    enabled = enabled && !isEngaged && !selected.seededThisTurn && selected.canAdvance,
                     onClick = onAdvanceMove,
                     testTag = "advance_button"
                 )
@@ -3067,7 +3199,8 @@ private fun ActionDock(
                 selected.template.archetype != UnitArchetype.TITUS_BLACKSHIELD &&
                 selected.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD &&
                 selected.template.archetype != UnitArchetype.INNER_CIRCLE_COMPANION &&
-                selected.template.archetype != UnitArchetype.PLAGUEBEARER
+                selected.template.archetype != UnitArchetype.PLAGUEBEARER &&
+                selected.template.archetype != UnitArchetype.CHAOS_BIKER
             ) {
                 val isTerminator = selected.template.archetype == UnitArchetype.TERMINATOR || selected.template.archetype == UnitArchetype.CHAOS_TERMINATOR
                 val isBiovore = selected.template.archetype == UnitArchetype.BIOVORE
@@ -3147,6 +3280,38 @@ private fun ActionDock(
                         onInspectSkill(selected.template)
                     },
                     testTag = "skill_button"
+                )
+            }
+
+            if (selected != null && selected.template.hasAnySuperchargeWeapon) {
+                val scOn = selected.superchargeEnabled
+                val scReady = enabled && !selected.hasShot && !selected.hasCharged
+                ActionDockButton(
+                    title = "Supercharge",
+                    subtitle = if (scOn) "ON • HAZ" else "OFF",
+                    icon = Icons.Default.Bolt,
+                    containerTop = if (scOn) Color(0xFF4A1A08) else ColorTokens.PistolSurface,
+                    containerBottom = PanelIronBottom,
+                    borderColor = if (scOn) WarmAmber else BorderSteel,
+                    textColor = if (scOn) WarmAmber else TextPrimary,
+                    enabled = scReady,
+                    onClick = onToggleSupercharge,
+                    testTag = "supercharge_button"
+                )
+            }
+
+            if (selected != null && selected.template.archetype == UnitArchetype.SPORE_MINE) {
+                ActionDockButton(
+                    title = "Smart AI",
+                    subtitle = if (selected.seededThisTurn) "CHARGE AI" else "CUNNING",
+                    icon = Icons.Default.Psychology,
+                    containerTop = ColorTokens.CyanSurface,
+                    containerBottom = PanelIronBottom,
+                    borderColor = TacticalCyan,
+                    textColor = TacticalCyan,
+                    enabled = enabled && selected.isAlive,
+                    onClick = { onExecuteSporeMineAi(selected.uid) },
+                    testTag = "spore_mine_ai_button"
                 )
             }
 

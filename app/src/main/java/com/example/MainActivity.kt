@@ -176,6 +176,8 @@ class MainActivity : ComponentActivity() {
                                 onSelectReserveUnit = vm::selectReserveUnit,
                                 onSaveBattle = vm::saveSkirmishBattleToDatabase,
                                 onJoinSquad = vm::joinSquad,
+                                onExecuteSporeMineAi = vm::executeSporeMineAi,
+                                onToggleSupercharge = vm::toggleSupercharge,
                                 onExitToSetup = vm::returnToSetup
                             )
                             AppScreen.SETTINGS -> SettingsScreen(
@@ -474,6 +476,8 @@ private fun CoopFlowHost(
                         onSelectReserveUnit = vm::selectReserveUnit,
                         onSaveBattle = vm::saveSkirmishBattleToDatabase,
                         onJoinSquad = vm::joinSquad,
+                        onExecuteSporeMineAi = vm::executeSporeMineAi,
+                        onToggleSupercharge = vm::toggleSupercharge,
                         onExitToSetup = {
                             coopState.roomCode.takeIf { it.isNotBlank() }?.let(onDeclineRoomCode)
                             val inactiveBattle = battleState.copy(

@@ -620,6 +620,7 @@ class GlesBattleRenderer(
                 archetype == UnitArchetype.HIVE_TYRANT -> 1.65f
                 archetype == UnitArchetype.BIOVORE -> 1.48f
                 archetype == UnitArchetype.SPORE_MINE -> 0.72f
+                archetype == UnitArchetype.CHAOS_BIKER -> 1.05f
                 count == 1 -> 1.08f
                 archetype == UnitArchetype.WARRIOR ||
                     archetype == UnitArchetype.CHAOS_SPAWN ||
@@ -905,10 +906,12 @@ class GlesBattleRenderer(
         // Walkers & Heavy Monsters (60–105mm+ bases)
         UnitArchetype.DREADNOUGHT,
         UnitArchetype.BRUTALIS_DREADNOUGHT -> 1.72f
-        UnitArchetype.CARNIFEX -> 1.75f
+        UnitArchetype.CARNIFEX,
+        UnitArchetype.PSYCHOPHAGE -> 1.75f
         UnitArchetype.BIOVORE -> 1.75f
         UnitArchetype.HIVE_TYRANT -> 1.48f
         UnitArchetype.INVADER_ATV -> 1.12f
+        UnitArchetype.CHAOS_BIKER -> 1.15f
 
         // Heavy Infantry / 40–50mm Elites & Characters
         UnitArchetype.WARRIOR -> 1.32f

@@ -96,6 +96,9 @@ object BattleStateSerializer {
                 put("deathwatchXenosBuffActive", u.deathwatchXenosBuffActive)
                 put("innerCircleMeleeStacks", u.innerCircleMeleeStacks)
                 put("centurionRerollHit1sActive", u.centurionRerollHit1sActive)
+                put("bioStimulusActiveThisTurn", u.bioStimulusActiveThisTurn)
+                put("seededThisTurn", u.seededThisTurn)
+                put("superchargeEnabled", u.superchargeEnabled)
             })
         }
         return arr.toString()
@@ -185,7 +188,10 @@ object BattleStateSerializer {
                         titusBlackshieldStacksThisTurn = o.optInt("titusBlackshieldStacksThisTurn", 0).coerceIn(0, 2),
                         deathwatchXenosBuffActive = o.optBoolean("deathwatchXenosBuffActive", false),
                         innerCircleMeleeStacks = o.optInt("innerCircleMeleeStacks", 0).coerceIn(0, 2),
-                        centurionRerollHit1sActive = o.optBoolean("centurionRerollHit1sActive", false)
+                        centurionRerollHit1sActive = o.optBoolean("centurionRerollHit1sActive", false),
+                        bioStimulusActiveThisTurn = o.optBoolean("bioStimulusActiveThisTurn", false),
+                        seededThisTurn = o.optBoolean("seededThisTurn", false),
+                        superchargeEnabled = o.optBoolean("superchargeEnabled", false)
                     )
                 )
             }
@@ -284,6 +290,8 @@ object BattleStateSerializer {
                 put("cleaveBonus", tp.cleaveBonus)
                 put("darkPactChoice", tp.darkPactChoice.name)
                 put("markedBonusApplied", tp.markedBonusApplied)
+                put("hazardous", tp.hazardous)
+                put("superchargeApplied", tp.superchargeApplied)
                 put("inRange", tp.inRange)
                 put("hasLos", tp.hasLos)
             })
@@ -533,6 +541,8 @@ object BattleStateSerializer {
                         DarkPactChoice.valueOf(tp.optString("darkPactChoice", DarkPactChoice.NONE.name))
                     }.getOrDefault(DarkPactChoice.NONE),
                     markedBonusApplied = tp.optBoolean("markedBonusApplied", false),
+                    hazardous = tp.optBoolean("hazardous", false),
+                    superchargeApplied = tp.optBoolean("superchargeApplied", false),
                     inRange = tp.optBoolean("inRange", true),
                     hasLos = tp.optBoolean("hasLos", true)
                 )

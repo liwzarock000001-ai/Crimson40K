@@ -66,6 +66,11 @@ enum class ChaosLordWeaponChoice(
     CHAINBLADE_FIST("Astartes chainblade & Power fist (Dual Melee)", "Chainblade + Fist", "astartes_chainblade", "power_fist", true)
 }
 
+enum class ChaosBikerWeaponChoice(val label: String, val shortLabel: String) {
+    PLASMA_GUN("Combi-bolter + Plasma gun & Bolt pistol (CCW)", "Plasma + Pistol"),
+    CHAINSWORD("Combi-bolter + Astartes chainsword (4A S5 AP-1 D1)", "Chainsword")
+}
+
 @Immutable
 data class UnitWeaponOptionInfo(
     val key: String,
@@ -127,7 +132,9 @@ enum class UnitArchetype {
     BIOVORE,
     SPORE_MINE,
     INVADER_ATV,
-    PLAGUEBEARER
+    CHAOS_BIKER,
+    PLAGUEBEARER,
+    PSYCHOPHAGE
 }
 
 enum class TraitorSquadWeaponChoice(val label: String, val shortLabel: String) {
@@ -138,7 +145,7 @@ enum class TraitorSquadWeaponChoice(val label: String, val shortLabel: String) {
 enum class TraitorSergeantWeaponChoice(val label: String, val shortLabel: String) {
     CHAINSWORD("Chainsword & Pistol (Melee A3 WS4+ S3 AP0 D1)", "Chainsword"),
     MELTAGUN("Meltagun [MELTA 2] (Range 3, A1 BS4+ S9 AP-4 D4)", "Meltagun"),
-    PLASMAGUN("Plasmagun [RAPID FIRE 1] (Range 6, A1 BS4+ S8 AP-3 D2)", "Plasmagun")
+    PLASMAGUN("Plasmagun [RAPID FIRE 1] (Range 6, A1 BS4+ S7 AP-2 D1 • SC: S8 AP-3 D2 Haz)", "Plasmagun")
 }
 
 enum class PowerSwordProfile(val label: String) {
@@ -165,7 +172,13 @@ data class WeaponProfile(
     val cleave: Int = 0,
     val sustainedNonMonsterVehicle: Int = 0,
     val devastatingWounds: Boolean = false,
-    val lethalHits: Boolean = false
+    val lethalHits: Boolean = false,
+    val hazardous: Boolean = false,
+    val hasSupercharge: Boolean = false,
+    val superchargeStrength: Int = 0,
+    val superchargeArmorPen: Int = 0,
+    val superchargeDamage: Int = 0,
+    val superchargeHazardous: Boolean = false
 )
 
 @Immutable
@@ -243,6 +256,14 @@ data class UnitTemplate(
     val auxRangedProfile2: WeaponProfile? = null,
     val mainDevastatingWounds: Boolean = false,
     val mainLethalHits: Boolean = false,
+    val mainIgnoresCover: Boolean = false,
+    val mainWeaponTorrent: Boolean = false,
+    val mainRandomAttacksDice: Int = 0,
+    val meleeAntiPsyker: Int = 0,
+    val meleeDevastatingWounds: Boolean = false,
+    val isPsyker: Boolean = false,
+    val secondaryPassiveName: String = "",
+    val secondaryPassiveDesc: String = "",
     val pistolDevastatingWounds: Boolean = false,
     val auxMeleeProfile: WeaponProfile? = null,
     val warriorMeleeProfile: WeaponProfile? = null,
@@ -253,6 +274,19 @@ data class UnitTemplate(
     val legionaryChainswordProfile: WeaponProfile? = null,
     val traitorSquadWeapon: TraitorSquadWeaponChoice? = null,
     val traitorSergeantWeapon: TraitorSergeantWeaponChoice? = null,
+    val chaosBikerWeapon: ChaosBikerWeaponChoice? = null,
+    val mainWeaponHazardous: Boolean = false,
+    val mainHasSupercharge: Boolean = false,
+    val mainSuperchargeStrength: Int = 0,
+    val mainSuperchargeArmorPen: Int = 0,
+    val mainSuperchargeDamage: Int = 0,
+    val mainSuperchargeHazardous: Boolean = false,
+    val pistolHazardous: Boolean = false,
+    val pistolHasSupercharge: Boolean = false,
+    val pistolSuperchargeStrength: Int = 0,
+    val pistolSuperchargeArmorPen: Int = 0,
+    val pistolSuperchargeDamage: Int = 0,
+    val pistolSuperchargeHazardous: Boolean = false,
     val baseSquadSize: Int? = null,
     val basePoints: Int? = null
 ) {
@@ -261,6 +295,11 @@ data class UnitTemplate(
     val maxSquadSize: Int get() = if (startingSquadSize > 1) startingSquadSize * 2 else 1
     val supportsReinforcedSquad: Boolean get() = startingSquadSize > 1
     val maxTotalWounds: Int get() = squadSize * woundsPerModel
+    val hasAnySuperchargeWeapon: Boolean
+        get() = mainHasSupercharge ||
+            pistolHasSupercharge ||
+            (auxRangedProfile?.hasSupercharge == true) ||
+            (auxRangedProfile2?.hasSupercharge == true)
     val hasDualMelee: Boolean
         get() = (archetype == UnitArchetype.CHAOS_LORD && (chaosLordWeaponChoice?.isDualMelee == true || auxMeleeProfile != null)) ||
             (archetype == UnitArchetype.INNER_CIRCLE_COMPANION && auxMeleeProfile != null)
@@ -306,6 +345,9 @@ data class UnitTemplate(
         UnitArchetype.CHAOS_LORD -> ChaosLordWeaponChoice.entries.map {
             UnitWeaponOptionInfo(it.name, it.shortLabel, it.label)
         }
+        UnitArchetype.CHAOS_BIKER -> ChaosBikerWeaponChoice.entries.map {
+            UnitWeaponOptionInfo(it.name, it.shortLabel, it.label)
+        }
         else -> emptyList()
     }
 
@@ -314,6 +356,7 @@ data class UnitTemplate(
         UnitArchetype.TERMINATOR -> (terminatorWeapon ?: TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD).name
         UnitArchetype.WARRIOR -> (weaponChoice ?: WarriorWeaponChoice.BONESWORDS).name
         UnitArchetype.CHAOS_LORD -> (chaosLordWeaponChoice ?: ChaosLordWeaponChoice.HAMMER_PISTOL).name
+        UnitArchetype.CHAOS_BIKER -> (chaosBikerWeapon ?: ChaosBikerWeaponChoice.PLASMA_GUN).name
         UnitArchetype.TRAITOR_GUARDSMAN -> "${traitorSquadWeapon ?: TraitorSquadWeaponChoice.LASGUN}|${traitorSergeantWeapon ?: TraitorSergeantWeaponChoice.CHAINSWORD}"
         else -> ""
     }
@@ -322,6 +365,86 @@ data class UnitTemplate(
         val key = optionKey.trim().ifBlank { activeWeaponOptionKey() }
         if (key.isBlank()) return this
         return when (archetype) {
+            UnitArchetype.CHAOS_BIKER -> {
+                val choice = ChaosBikerWeaponChoice.entries.firstOrNull { it.name == key }
+                    ?: chaosBikerWeapon
+                    ?: ChaosBikerWeaponChoice.PLASMA_GUN
+                if (choice == ChaosBikerWeaponChoice.PLASMA_GUN) {
+                    copy(
+                        chaosBikerWeapon = choice,
+                        range = 8,
+                        attacksPerModel = 2,
+                        ballisticSkill = 3,
+                        weaponSkill = 3,
+                        strength = 5,
+                        armorPen = 1,
+                        damage = 1,
+                        mainWeaponName = "Combi-bolter",
+                        mainWeaponAssault = false,
+                        mainWeaponPistol = false,
+                        mainRapidFire = 2,
+                        auxRangedProfile = WeaponProfile(
+                            name = "Plasma gun",
+                            range = 8,
+                            attacksPerModel = 1,
+                            skill = 3,
+                            strength = 7,
+                            armorPen = 2,
+                            damage = 1,
+                            rapidFire = 1,
+                            hasSupercharge = true,
+                            superchargeStrength = 8,
+                            superchargeArmorPen = 3,
+                            superchargeDamage = 2,
+                            superchargeHazardous = true
+                        ),
+                        pistolWeaponName = "Bolt pistol",
+                        pistolAttacks = 1,
+                        pistolDamage = 1,
+                        pistolStrength = 4,
+                        pistolArmorPen = 0,
+                        pistolRange = 3,
+                        pistolCooldown = 1,
+                        pistolIsPistol = true,
+                        meleeWeaponName = "Close combat weapon",
+                        meleeAttacks = 3,
+                        meleeWeaponSkill = 3,
+                        meleeStrength = 4,
+                        meleeArmorPen = 0,
+                        meleeDamage = 1
+                    )
+                } else {
+                    copy(
+                        chaosBikerWeapon = choice,
+                        range = 8,
+                        attacksPerModel = 2,
+                        ballisticSkill = 3,
+                        weaponSkill = 3,
+                        strength = 5,
+                        armorPen = 1,
+                        damage = 1,
+                        mainWeaponName = "Combi-bolter",
+                        mainWeaponAssault = false,
+                        mainWeaponPistol = false,
+                        mainRapidFire = 2,
+                        auxRangedProfile = null,
+                        pistolWeaponName = "None",
+                        pistolAttacks = 0,
+                        pistolDamage = 0,
+                        pistolStrength = 0,
+                        pistolArmorPen = 0,
+                        pistolRange = 0,
+                        pistolCooldown = 1,
+                        pistolIsPistol = false,
+                        meleeWeaponName = "Astartes chainsword",
+                        meleeAttacks = 4,
+                        meleeWeaponSkill = 3,
+                        meleeStrength = 5,
+                        meleeArmorPen = 1,
+                        meleeDamage = 1
+                    )
+                }
+            }
             UnitArchetype.TRAITOR_GUARDSMAN -> {
                 val parts = key.split("|")
                 val squadChoice = parts.firstOrNull { p -> TraitorSquadWeaponChoice.entries.any { it.name == p } }?.let { TraitorSquadWeaponChoice.valueOf(it) }
@@ -339,7 +462,21 @@ data class UnitTemplate(
                 val sgtAuxProf = when (sgtChoice) {
                     TraitorSergeantWeaponChoice.CHAINSWORD -> null
                     TraitorSergeantWeaponChoice.MELTAGUN -> WeaponProfile(name = "Meltagun", range = 3, attacksPerModel = 1, skill = 4, strength = 9, armorPen = 4, damage = 4, melta = 2)
-                    TraitorSergeantWeaponChoice.PLASMAGUN -> WeaponProfile(name = "Plasmagun", range = 6, attacksPerModel = 1, skill = 4, strength = 8, armorPen = 3, damage = 2, rapidFire = 1)
+                    TraitorSergeantWeaponChoice.PLASMAGUN -> WeaponProfile(
+                        name = "Plasmagun",
+                        range = 6,
+                        attacksPerModel = 1,
+                        skill = 4,
+                        strength = 7,
+                        armorPen = 2,
+                        damage = 1,
+                        rapidFire = 1,
+                        hasSupercharge = true,
+                        superchargeStrength = 8,
+                        superchargeArmorPen = 3,
+                        superchargeDamage = 2,
+                        superchargeHazardous = true
+                    )
                 }
                 val isRangedSq = squadChoice == TraitorSquadWeaponChoice.LASGUN
                 copy(
@@ -575,12 +712,17 @@ data class UnitTemplate(
                     meleeDamage = primaryMelee.damage,
                     pistolWeaponName = if (hasPistol) "Plasma pistol" else "None",
                     pistolAttacks = if (hasPistol) 1 else 0,
-                    pistolDamage = if (hasPistol) 2 else 0,
-                    pistolStrength = if (hasPistol) 8 else 0,
-                    pistolArmorPen = if (hasPistol) 3 else 0,
+                    pistolDamage = if (hasPistol) 1 else 0,
+                    pistolStrength = if (hasPistol) 7 else 0,
+                    pistolArmorPen = if (hasPistol) 2 else 0,
                     pistolRange = if (hasPistol) 3 else 0,
                     pistolCooldown = 1,
                     pistolIsPistol = true,
+                    pistolHasSupercharge = hasPistol,
+                    pistolSuperchargeStrength = if (hasPistol) 8 else 0,
+                    pistolSuperchargeArmorPen = if (hasPistol) 3 else 0,
+                    pistolSuperchargeDamage = if (hasPistol) 2 else 0,
+                    pistolSuperchargeHazardous = hasPistol,
                     auxMeleeProfile = secMelee
                 )
             }
@@ -628,7 +770,7 @@ data class UnitTemplate(
                 role.contains("Hero", ignoreCase = true) || role.contains("Leader", ignoreCase = true) ->
                 UnitRoleCategory.HERO
 
-            archetype == UnitArchetype.INVADER_ATV || role.contains("Mounted", ignoreCase = true) ->
+            archetype == UnitArchetype.INVADER_ATV || archetype == UnitArchetype.CHAOS_BIKER || role.contains("Mounted", ignoreCase = true) ->
                 UnitRoleCategory.MOUNTED
 
             role.contains("Battleline", ignoreCase = true) ||
@@ -638,7 +780,8 @@ data class UnitTemplate(
                 UnitRoleCategory.BATTLELINE
 
             archetype == UnitArchetype.DREADNOUGHT || archetype == UnitArchetype.BRUTALIS_DREADNOUGHT ||
-                archetype == UnitArchetype.CARNIFEX || archetype == UnitArchetype.SPORE_MINE ||
+                archetype == UnitArchetype.CARNIFEX || archetype == UnitArchetype.PSYCHOPHAGE ||
+                archetype == UnitArchetype.SPORE_MINE ||
                 role.contains("Walker", ignoreCase = true) || role.contains("Monster", ignoreCase = true) ||
                 role.contains("Vehicle", ignoreCase = true) ->
                 UnitRoleCategory.VEHICLE_MONSTER
@@ -756,16 +899,23 @@ data class BattleUnit(
     val titusBlackshieldStacksThisTurn: Int = 0,
     val deathwatchXenosBuffActive: Boolean = false,
     val innerCircleMeleeStacks: Int = 0,
-    val centurionRerollHit1sActive: Boolean = false
+    val centurionRerollHit1sActive: Boolean = false,
+    val bioStimulusActiveThisTurn: Boolean = false,
+    val seededThisTurn: Boolean = false,
+    val superchargeEnabled: Boolean = false
 ) {
     val isDevastatorCenturion: Boolean
         get() = template.archetype == UnitArchetype.DEVASTATOR_CENTURION || template.id == "devastator_centurion"
     val isInvaderAtv: Boolean
         get() = template.archetype == UnitArchetype.INVADER_ATV || template.id == "invader_atvs"
+    val isChaosBiker: Boolean
+        get() = template.archetype == UnitArchetype.CHAOS_BIKER || template.id == "chaos_bikers"
     val isPlaguebearer: Boolean
         get() = template.archetype == UnitArchetype.PLAGUEBEARER || template.id == "plaguebearers"
+    val isPsychophage: Boolean
+        get() = template.archetype == UnitArchetype.PSYCHOPHAGE || template.id == "psychophage"
     val canFireAllRanged: Boolean
-        get() = isMonsterOrVehicle || isDevastatorCenturion || isInvaderAtv
+        get() = isMonsterOrVehicle || isDevastatorCenturion || isInvaderAtv || isChaosBiker
     val isCaptainTitus: Boolean
         get() = template.archetype == UnitArchetype.CAPTAIN_TITUS || template.id == "captain_titus"
     val isTitusBlackshield: Boolean
@@ -845,6 +995,7 @@ data class BattleUnit(
             template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT ||
             template.archetype == UnitArchetype.CARNIFEX ||
             template.archetype == UnitArchetype.HIVE_TYRANT ||
+            template.archetype == UnitArchetype.PSYCHOPHAGE ||
             template.archetype == UnitArchetype.INVADER_ATV
     val hasRangedProfile: Boolean
         get() = template.range > 1 ||
@@ -852,9 +1003,10 @@ data class BattleUnit(
             template.hasAuxRanged ||
             template.auxRangedProfile2 != null ||
             template.archetype == UnitArchetype.CARNIFEX ||
-            template.archetype == UnitArchetype.HIVE_TYRANT
+            template.archetype == UnitArchetype.HIVE_TYRANT ||
+            template.archetype == UnitArchetype.PSYCHOPHAGE
     val hasMeleeProfile: Boolean get() = template.range <= 1 || hasCharged || (canFireAllRanged && template.meleeAttacks > 0)
-    val canAdvance: Boolean get() = isAlive && !hasAdvanced && !hasShot && !hasCharged && !hasFought
+    val canAdvance: Boolean get() = isAlive && !hasAdvanced && !hasShot && !hasCharged && !hasFought && !seededThisTurn
     val canCharge: Boolean get() = isAlive && !hasAdvanced && !hasCharged && !hasFought
     val canShoot: Boolean
         get() {
@@ -975,6 +1127,15 @@ data class TargetPreview(
     val darkPactChoice: DarkPactChoice = DarkPactChoice.NONE,
     val markedBonusApplied: Boolean = false,
     val devastatingWounds: Boolean = false,
+    val torrent: Boolean = false,
+    val randomAttacksDice: Int = 0,
+    val ignoresCover: Boolean = false,
+    val antiPsykerTriggered: Boolean = false,
+    val feedingFrenzyHitBonus: Boolean = false,
+    val feedingFrenzyWoundBonus: Boolean = false,
+    val bioStimulusApBonus: Boolean = false,
+    val hazardous: Boolean = false,
+    val superchargeApplied: Boolean = false,
     val inRange: Boolean,
     val hasLos: Boolean
 )

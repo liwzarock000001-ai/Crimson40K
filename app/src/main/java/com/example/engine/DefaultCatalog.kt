@@ -1,5 +1,6 @@
 package com.example.engine
 
+import com.example.model.ChaosBikerWeaponChoice
 import com.example.model.ChaosLordWeaponChoice
 import com.example.model.Faction
 import com.example.model.LegionaryWeaponChoice
@@ -14,7 +15,7 @@ import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 32
+    const val CATALOG_EDITION = 35
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
@@ -188,12 +189,17 @@ object DefaultCatalog {
             leadership = 6,
             objectiveControl = 1,
             skillName = "Plasma Overcharge",
-            skillDesc = "Supercharged plasma (+1 S, +1 AP -> S8 AP-3, D2).",
+            skillDesc = "Supercharged plasma (S8 AP-3 D2 [HAZARDOUS]). Toggle Supercharge button for Main & Pistol!",
             skillCooldown = 2,
             passiveName = "Plasma Specialists",
-            passiveDesc = "T5, Assault Plasma Incinerators (S7 AP-2 D2) & Ceramite Fists (S5 WS3+).",
+            passiveDesc = "T5, Assault Plasma Incinerators (S7 AP-2 D2 • SC: S8 AP-3 D2 Haz) & Ceramite Fists (S5 WS3+).",
             mainWeaponName = "Plasma Incinerator",
             mainWeaponAssault = true,
+            mainHasSupercharge = true,
+            mainSuperchargeStrength = 8,
+            mainSuperchargeArmorPen = 3,
+            mainSuperchargeDamage = 2,
+            mainSuperchargeHazardous = true,
             meleeWeaponName = "Ceramite Fists",
             meleeAttacks = 3,
             meleeWeaponSkill = 3,
@@ -206,7 +212,12 @@ object DefaultCatalog {
             pistolStrength = 7,
             pistolArmorPen = 2,
             pistolRange = 3, // 12"
-            pistolCooldown = 1
+            pistolCooldown = 1,
+            pistolHasSupercharge = true,
+            pistolSuperchargeStrength = 8,
+            pistolSuperchargeArmorPen = 3,
+            pistolSuperchargeDamage = 2,
+            pistolSuperchargeHazardous = true
         ),
         UnitTemplate(
             id = "assault_intercessors",
@@ -974,12 +985,79 @@ object DefaultCatalog {
             meleeDamage = 2,
             pistolWeaponName = "Plasma pistol",
             pistolAttacks = 1,
-            pistolDamage = 2,
-            pistolStrength = 8,
-            pistolArmorPen = 3,
+            pistolDamage = 1,
+            pistolStrength = 7,
+            pistolArmorPen = 2,
             pistolRange = 3,
             pistolCooldown = 1,
+            pistolHasSupercharge = true,
+            pistolSuperchargeStrength = 8,
+            pistolSuperchargeArmorPen = 3,
+            pistolSuperchargeDamage = 2,
+            pistolSuperchargeHazardous = true,
             leadableIds = listOf("legionaries", "traitor_guardsmen")
+        ),
+        UnitTemplate(
+            id = "chaos_bikers",
+            name = "Chaos Bikers",
+            faction = Faction.BLACK_LEGION,
+            archetype = UnitArchetype.CHAOS_BIKER,
+            role = "Mounted • Fast Attack",
+            points = 70,
+            squadSize = 3,
+            woundsPerModel = 3,
+            toughness = 6,
+            save = 3,
+            invulnSave = null,
+            armorPen = 1,
+            moveCm = 30, // M12"
+            strength = 5,
+            damage = 1,
+            attacksPerModel = 2,
+            range = 8, // 24"
+            ballisticSkill = 3,
+            weaponSkill = 3,
+            leadership = 6,
+            objectiveControl = 2,
+            baseDiameterMm = 75,
+            skillName = "Turbo-boost Impact (Auto)",
+            skillDesc = "Auto Skill: On any turn this unit Charges, all melee weapons automatically gain +1 Strength until the end of that turn.",
+            skillCooldown = 0,
+            passiveName = "Dark Pacts",
+            passiveDesc = "MAX 3 per army • 75mm Base • M12\" T6 Sv3+ 3W Ld6+ OC2 • 3 models • Dark Pacts (2D6 Ld test for Lethal Hits or Sustained Hits 1; fail = D3 MW). Combi-bolter (24\" A2 BS3+ S5 AP-1 D1 [RAPID FIRE 2]) + Wargear: Plasma gun (24\" A1 BS3+ S7 AP-2 D1 [RF 1] • SC: S8 AP-3 D2 [Hazardous, RF 1]) & Bolt pistol (CCW), OR Astartes chainsword (4A WS3+ S5 AP-1 D1).",
+            chaosBikerWeapon = ChaosBikerWeaponChoice.PLASMA_GUN,
+            mainWeaponName = "Combi-bolter",
+            mainWeaponAssault = false,
+            mainRapidFire = 2,
+            auxRangedProfile = WeaponProfile(
+                name = "Plasma gun",
+                range = 8,
+                attacksPerModel = 1,
+                skill = 3,
+                strength = 7,
+                armorPen = 2,
+                damage = 1,
+                rapidFire = 1,
+                hasSupercharge = true,
+                superchargeStrength = 8,
+                superchargeArmorPen = 3,
+                superchargeDamage = 2,
+                superchargeHazardous = true
+            ),
+            pistolWeaponName = "Bolt pistol",
+            pistolAttacks = 1,
+            pistolDamage = 1,
+            pistolStrength = 4,
+            pistolArmorPen = 0,
+            pistolRange = 3,
+            pistolCooldown = 1,
+            pistolIsPistol = true,
+            meleeWeaponName = "Close combat weapon",
+            meleeAttacks = 3,
+            meleeWeaponSkill = 3,
+            meleeStrength = 4,
+            meleeArmorPen = 0,
+            meleeDamage = 1
         ),
         UnitTemplate(
             id = "chaos_spawn",
@@ -1432,7 +1510,7 @@ object DefaultCatalog {
             skillDesc = "Launches a living Spore Mine onto a selected tile at least 8 cm away from all enemy models. Cooldown: 1 Turn.",
             skillCooldown = 1,
             passiveName = "Heavy Artillery",
-            passiveDesc = "50 pts, 5W, T6, Sv 4+, Move 12 cm. Fires Spore Mine Launcher (24\" Rng 8, 1A BS4+ S6 AP-1 D2) or Seeds a living Spore Mine (≥ 8 cm from enemy).",
+            passiveDesc = "MAX 3 per army • 50 pts, 5W, T6, Sv 4+, Move 12 cm. Fires Spore Mine Launcher (24\" Rng 8, 1A BS4+ S6 AP-1 D2) or Seeds a living Spore Mine (≥ 8 cm from enemy).",
             mainWeaponName = "Spore Mine Launcher",
             mainWeaponAssault = false,
             meleeWeaponName = "Chitinous Limbs",
@@ -1456,7 +1534,7 @@ object DefaultCatalog {
             save = 6,
             invulnSave = null,
             armorPen = 0,
-            moveCm = 4, // 4 cm move
+            moveCm = 12, // 12 cm move
             strength = 1,
             damage = 1,
             attacksPerModel = 0,
@@ -1470,7 +1548,7 @@ object DefaultCatalog {
             skillDesc = "Detonates: Spore Mine is destroyed. Rolls 1 D6 for every model in the enemy unit; each roll < 4 (1-3) inflicts 1 Mortal Wound.",
             skillCooldown = 1,
             passiveName = "Volatile Bio-Gasbag",
-            passiveDesc = "Controllable living mine. M 4 cm, 1W. Detonates in melee range, rolling 1 D6 per enemy model; rolls < 4 inflict 1 Mortal Wound.",
+            passiveDesc = "Controllable living mine. M 12 cm, 1W. Detonates in melee range, rolling 1 D6 per enemy model; rolls < 4 inflict 1 Mortal Wound.",
             mainWeaponName = "Bio-Self Destruct",
             mainWeaponAssault = false,
             meleeWeaponName = "Bio-Self Destruct",
@@ -1480,6 +1558,50 @@ object DefaultCatalog {
             meleeArmorPen = 0,
             meleeDamage = 1,
             pistolDamage = 0
+        ),
+        UnitTemplate(
+            id = "psychophage",
+            name = "Psychophage",
+            faction = Faction.XENOS,
+            archetype = UnitArchetype.PSYCHOPHAGE,
+            role = "Monster • Bio-Aesthetic Devourer",
+            points = 95,
+            squadSize = 1,
+            woundsPerModel = 10,
+            toughness = 9,
+            save = 3,
+            invulnSave = null,
+            armorPen = 1,
+            moveCm = 24, // 12"
+            strength = 6,
+            damage = 1,
+            attacksPerModel = 6,
+            range = 4, // 12"
+            ballisticSkill = 3,
+            weaponSkill = 3,
+            leadership = 8,
+            objectiveControl = 3,
+            baseDiameterMm = 120,
+            feelNoPainTarget = 5,
+            skillName = "Bio-stimulus",
+            skillDesc = "Shooting phase, after this model shot: Select 1x enemy unit hit. Friendly Tyranids melee attacks vs it have Armour Penetration improved by 1 (Rest of turn).",
+            skillCooldown = 1,
+            passiveName = "Feeding Frenzy",
+            passiveDesc = "Melee attack by this model: Target under Starting Strength gets +1 to Hit roll; target also Below Half strength gets +1 to Wound roll.",
+            secondaryPassiveName = "Feel No Pain 5+",
+            secondaryPassiveDesc = "This model has Feel No Pain 5+ against all incoming damage points.",
+            mainWeaponName = "Psychoclastic torrent",
+            mainWeaponTorrent = true,
+            mainRandomAttacksDice = 6,
+            mainIgnoresCover = true,
+            meleeWeaponName = "Talons and tentacled maw",
+            meleeAttacks = 6,
+            meleeWeaponSkill = 3,
+            meleeStrength = 6,
+            meleeArmorPen = 2,
+            meleeDamage = 2,
+            meleeAntiPsyker = 4,
+            meleeDevastatingWounds = true
         )
     )
 
@@ -1502,7 +1624,8 @@ object DefaultCatalog {
         RosterSlot("x3", "warriors"),
         RosterSlot("x4", "carnifex"),
         RosterSlot("x5", "genestealers"),
-        RosterSlot("x6", "biovores")
+        RosterSlot("x6", "biovores"),
+        RosterSlot("x7", "psychophage")
     )
 
     fun defaultBlackLegionRoster(): List<RosterSlot> = listOf(
@@ -1512,7 +1635,8 @@ object DefaultCatalog {
         RosterSlot("bl4", "chaos_spawn"),
         RosterSlot("bl5", "traitor_guardsmen"),
         RosterSlot("bl6", "possessed"),
-        RosterSlot("bl7", "possessed_champion")
+        RosterSlot("bl7", "possessed_champion"),
+        RosterSlot("bl8", "chaos_bikers")
     )
 
     private fun profileToJson(p: com.example.model.WeaponProfile): JSONObject = JSONObject().apply {
@@ -1534,6 +1658,12 @@ object DefaultCatalog {
         put("sustainedNonMonsterVehicle", p.sustainedNonMonsterVehicle)
         put("devastatingWounds", p.devastatingWounds)
         put("lethalHits", p.lethalHits)
+        put("hazardous", p.hazardous)
+        put("hasSupercharge", p.hasSupercharge)
+        put("superchargeStrength", p.superchargeStrength)
+        put("superchargeArmorPen", p.superchargeArmorPen)
+        put("superchargeDamage", p.superchargeDamage)
+        put("superchargeHazardous", p.superchargeHazardous)
     }
 
     private fun jsonToProfile(obj: JSONObject?, fallback: com.example.model.WeaponProfile?): com.example.model.WeaponProfile? {
@@ -1557,7 +1687,13 @@ object DefaultCatalog {
             cleave = obj.optInt("cleave", fb.cleave).coerceIn(0, 10),
             sustainedNonMonsterVehicle = obj.optInt("sustainedNonMonsterVehicle", fb.sustainedNonMonsterVehicle).coerceIn(0, 6),
             devastatingWounds = obj.optBoolean("devastatingWounds", fb.devastatingWounds),
-            lethalHits = obj.optBoolean("lethalHits", fb.lethalHits)
+            lethalHits = obj.optBoolean("lethalHits", fb.lethalHits),
+            hazardous = obj.optBoolean("hazardous", fb.hazardous),
+            hasSupercharge = obj.optBoolean("hasSupercharge", fb.hasSupercharge),
+            superchargeStrength = obj.optInt("superchargeStrength", fb.superchargeStrength).coerceIn(0, 20),
+            superchargeArmorPen = obj.optInt("superchargeArmorPen", fb.superchargeArmorPen).coerceIn(0, 6),
+            superchargeDamage = obj.optInt("superchargeDamage", fb.superchargeDamage).coerceIn(0, 500),
+            superchargeHazardous = obj.optBoolean("superchargeHazardous", fb.superchargeHazardous)
         )
     }
 
@@ -1595,6 +1731,19 @@ object DefaultCatalog {
                 put("chaosLordWeaponChoice", t.chaosLordWeaponChoice?.name ?: "")
                 put("traitorSquadWeapon", t.traitorSquadWeapon?.name ?: "")
                 put("traitorSergeantWeapon", t.traitorSergeantWeapon?.name ?: "")
+                put("chaosBikerWeapon", t.chaosBikerWeapon?.name ?: "")
+                put("mainWeaponHazardous", t.mainWeaponHazardous)
+                put("mainHasSupercharge", t.mainHasSupercharge)
+                put("mainSuperchargeStrength", t.mainSuperchargeStrength)
+                put("mainSuperchargeArmorPen", t.mainSuperchargeArmorPen)
+                put("mainSuperchargeDamage", t.mainSuperchargeDamage)
+                put("mainSuperchargeHazardous", t.mainSuperchargeHazardous)
+                put("pistolHazardous", t.pistolHazardous)
+                put("pistolHasSupercharge", t.pistolHasSupercharge)
+                put("pistolSuperchargeStrength", t.pistolSuperchargeStrength)
+                put("pistolSuperchargeArmorPen", t.pistolSuperchargeArmorPen)
+                put("pistolSuperchargeDamage", t.pistolSuperchargeDamage)
+                put("pistolSuperchargeHazardous", t.pistolSuperchargeHazardous)
                 t.auxMeleeProfile?.let { put("auxMeleeProfile", profileToJson(it)) }
                 put("mainWeaponName", t.mainWeaponName)
                 put("mainWeaponAssault", t.mainWeaponAssault)
@@ -1716,6 +1865,8 @@ object DefaultCatalog {
                 val tsw = if (tswStr.isNotBlank()) runCatching { com.example.model.TraitorSquadWeaponChoice.valueOf(tswStr) }.getOrNull() else existing.traitorSquadWeapon
                 val tsgtStr = obj.optString("traitorSergeantWeapon")
                 val tsgt = if (tsgtStr.isNotBlank()) runCatching { com.example.model.TraitorSergeantWeaponChoice.valueOf(tsgtStr) }.getOrNull() else existing.traitorSergeantWeapon
+                val cbwStr = obj.optString("chaosBikerWeapon")
+                val cbw = if (cbwStr.isNotBlank()) runCatching { ChaosBikerWeaponChoice.valueOf(cbwStr) }.getOrNull() else existing.chaosBikerWeapon
                 val auxMelee = jsonToProfile(obj.optJSONObject("auxMeleeProfile"), existing.auxMeleeProfile)
                 val isLegacyTerminator = id == "terminators" &&
                     !obj.has("terminatorWeapon") &&
@@ -1753,6 +1904,19 @@ object DefaultCatalog {
                     chaosLordWeaponChoice = clw,
                     traitorSquadWeapon = tsw,
                     traitorSergeantWeapon = tsgt,
+                    chaosBikerWeapon = cbw,
+                    mainWeaponHazardous = obj.optBoolean("mainWeaponHazardous", existing.mainWeaponHazardous),
+                    mainHasSupercharge = obj.optBoolean("mainHasSupercharge", existing.mainHasSupercharge),
+                    mainSuperchargeStrength = obj.optInt("mainSuperchargeStrength", existing.mainSuperchargeStrength).coerceIn(0, 20),
+                    mainSuperchargeArmorPen = obj.optInt("mainSuperchargeArmorPen", existing.mainSuperchargeArmorPen).coerceIn(0, 6),
+                    mainSuperchargeDamage = obj.optInt("mainSuperchargeDamage", existing.mainSuperchargeDamage).coerceIn(0, 500),
+                    mainSuperchargeHazardous = obj.optBoolean("mainSuperchargeHazardous", existing.mainSuperchargeHazardous),
+                    pistolHazardous = obj.optBoolean("pistolHazardous", existing.pistolHazardous),
+                    pistolHasSupercharge = obj.optBoolean("pistolHasSupercharge", existing.pistolHasSupercharge),
+                    pistolSuperchargeStrength = obj.optInt("pistolSuperchargeStrength", existing.pistolSuperchargeStrength).coerceIn(0, 20),
+                    pistolSuperchargeArmorPen = obj.optInt("pistolSuperchargeArmorPen", existing.pistolSuperchargeArmorPen).coerceIn(0, 6),
+                    pistolSuperchargeDamage = obj.optInt("pistolSuperchargeDamage", existing.pistolSuperchargeDamage).coerceIn(0, 500),
+                    pistolSuperchargeHazardous = obj.optBoolean("pistolSuperchargeHazardous", existing.pistolSuperchargeHazardous),
                     chaosLordWeapons = obj.optJSONArray("chaosLordWeapons")?.let { clArr ->
                         (0 until clArr.length()).mapNotNull { idx -> clArr.optString(idx).takeIf { it.isNotBlank() } }
                     } ?: existing.chaosLordWeapons,

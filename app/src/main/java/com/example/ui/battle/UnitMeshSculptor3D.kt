@@ -56,13 +56,15 @@ object UnitMeshSculptor3D {
             UnitArchetype.POSSESSED_CHAMPION -> buildPossessedDaemonkin(m, isChampion = archetype == UnitArchetype.POSSESSED_CHAMPION)
             UnitArchetype.TRAITOR_GUARDSMAN -> buildTraitorGuardsman(m, isSergeant = variant == "SERGEANT")
             UnitArchetype.PLAGUEBEARER -> buildPlaguebearer(m)
+            UnitArchetype.CHAOS_BIKER -> buildChaosBiker(m)
 
             UnitArchetype.TERMAGANT -> buildTermagant(m)
             UnitArchetype.HORMAGAUNT -> buildHormagaunt(m)
             UnitArchetype.WARRIOR -> buildTyranidWarrior(m)
             UnitArchetype.VON_RYANS_LEAPER -> buildVonRyansLeaper(m)
             UnitArchetype.GENESTEALER -> buildGenestealer(m)
-            UnitArchetype.CARNIFEX -> buildCarnifex(m)
+            UnitArchetype.CARNIFEX,
+            UnitArchetype.PSYCHOPHAGE -> buildCarnifex(m)
             UnitArchetype.HIVE_TYRANT -> buildHiveTyrant(m)
             UnitArchetype.BIOVORE -> buildBiovore(m)
             UnitArchetype.SPORE_MINE -> buildSporeMine(m)
@@ -3344,6 +3346,44 @@ object UnitMeshSculptor3D {
         m.addOrientedCylinder(0.012f * s, by + 0.420f * s, -0.105f * s, 0.080f * s, by + 0.280f * s, -0.135f * s, 0.028f * s, 0.022f * s, 8, r = skinR, g = skinG, b = skinB)
         m.addOrientedCylinder(0.012f * s, by + 0.420f * s, 0.105f * s, 0.110f * s, by + 0.320f * s, 0.145f * s, 0.028f * s, 0.024f * s, 8, r = skinR, g = skinG, b = skinB)
         m.addOrientedBox(0.165f * s, by + 0.425f * s, 0.150f * s, 0.024f * s, 0.280f * s, 0.044f * s, rotZDeg = -28f, r = rustR, g = rustG, b = rustB)
+    }
+
+    private fun buildChaosBiker(m: MeshAccumulator) {
+        val s = 1.0f
+        val blackR = 0.09f; val blackG = 0.10f; val blackB = 0.12f
+        val goldR = 0.86f; val goldG = 0.66f; val goldB = 0.25f
+        val tireR = 0.14f; val tireG = 0.14f; val tireB = 0.15f
+        val boneR = 0.82f; val boneG = 0.76f; val boneB = 0.58f
+
+        // 75mm oval/round tabletop bike base
+        m.addCylinder(0f, 0.002f, 0f, 0.280f * s, 0.268f * s, 0.028f, 18, 0.20f, 0.19f, 0.18f)
+        val by = 0.030f
+
+        // Front & rear armored bike wheels + twin exhausts
+        for (wx in floatArrayOf(-0.185f, 0.195f)) {
+            m.addOrientedCylinder(wx * s, by + 0.095f * s, -0.048f * s, wx * s, by + 0.095f * s, 0.048f * s, 0.095f * s, 0.095f * s, 12, r = tireR, g = tireG, b = tireB)
+        }
+        m.addOrientedBox(0.01f * s, by + 0.185f * s, 0f, 0.440f * s, 0.130f * s, 0.155f * s, r = blackR, g = blackG, b = blackB)
+        m.addOrientedBox(0.205f * s, by + 0.215f * s, 0f, 0.120f * s, 0.090f * s, 0.170f * s, r = goldR, g = goldG, b = goldB)
+        // Twin front Combi-bolter barrels
+        for (bz in floatArrayOf(-0.042f, 0.042f)) {
+            m.addOrientedCylinder(0.245f * s, by + 0.215f * s, bz * s, 0.345f * s, by + 0.215f * s, bz * s, 0.016f * s, 0.014f * s, 8, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+        }
+
+        // Chaos Marine rider torso, pauldrons, spiked helmet & backpack
+        m.addOrientedBox(-0.035f * s, by + 0.365f * s, 0f, 0.130f * s, 0.175f * s, 0.155f * s, rotZDeg = -14f, r = blackR, g = blackG, b = blackB)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val pz = side * 0.115f * s
+            m.addOrientedEllipsoid(-0.025f * s, by + 0.425f * s, pz, 0.072f * s, 0.068f * s, 0.062f * s, latSegs = 4, lonSegs = 8, r = blackR, g = blackG, b = blackB)
+            m.addOrientedEllipsoid(-0.025f * s, by + 0.435f * s, pz, 0.076f * s, 0.018f * s, 0.066f * s, latSegs = 3, lonSegs = 8, r = goldR, g = goldG, b = goldB)
+            m.addOrientedCylinder(-0.015f * s, by + 0.390f * s, pz, 0.130f * s, by + 0.310f * s, side * 0.090f * s, 0.028f * s, 0.024f * s, 8, r = blackR, g = blackG, b = blackB)
+        }
+        val helmY = by + 0.510f * s
+        m.addOrientedEllipsoid(-0.010f * s, helmY, 0f, 0.062f * s, 0.066f * s, 0.056f * s, latSegs = 5, lonSegs = 8, r = blackR, g = blackG, b = blackB)
+        for (side in floatArrayOf(-1f, 1f)) {
+            m.addOrientedCylinder(-0.012f * s, helmY + 0.035f * s, side * 0.038f * s, -0.028f * s, helmY + 0.115f * s, side * 0.072f * s, 0.012f * s, 0.003f * s, 6, r = boneR, g = boneG, b = boneB)
+        }
+        m.addOrientedBox(-0.115f * s, by + 0.415f * s, 0f, 0.085f * s, 0.155f * s, 0.135f * s, rotZDeg = -12f, r = IRON_R, g = IRON_G, b = IRON_B)
     }
 
     private fun baseYOr(v: Float): Float = v

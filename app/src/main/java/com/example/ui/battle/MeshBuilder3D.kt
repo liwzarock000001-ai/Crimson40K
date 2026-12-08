@@ -955,6 +955,7 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.DEVASTATOR_CENTURION to "")
                 archetypeMeshes.remove(UnitArchetype.INVADER_ATV to "")
                 archetypeMeshes.remove(UnitArchetype.PLAGUEBEARER to "")
+                archetypeMeshes.remove(UnitArchetype.CHAOS_BIKER to "")
             }
             synchronized(archetypeLodMeshes) {
                 archetypeLodMeshes.clear()
@@ -1333,6 +1334,110 @@ object MeshCatalog3D {
                         GlbLoader3D.loadMesh(
                             stream = it,
                             targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.CHAOS_BIKER) {
+                    loadGlbSafe(
+                        "Chaos.Bikers.glb",
+                        "chaos_bikers.glb",
+                        "ChaosBikers.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.98f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.TERMAGANT) {
+                    loadGlbSafe(
+                        "Termagants.glb",
+                        "termagants.glb",
+                        "Termagant.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.HORMAGAUNT) {
+                    loadGlbSafe(
+                        "Hormagaunts.glb",
+                        "hormagaunts.glb",
+                        "Hormagaunt.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.VON_RYANS_LEAPER) {
+                    loadGlbSafe(
+                        "Von.Ryan.s.Leaper.glb",
+                        "von_ryans_leaper.glb",
+                        "VonRyanLeaper.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.95f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.GENESTEALER) {
+                    loadGlbSafe(
+                        "Genestealers.glb",
+                        "genestealers.glb",
+                        "Genestealer.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.BIOVORE) {
+                    loadGlbSafe(
+                        "Biovore.glb",
+                        "biovore.glb",
+                        "biovores.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 1.25f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.SPORE_MINE) {
+                    loadGlbSafe(
+                        "spore.mine.glb",
+                        "spore_mine.glb",
+                        "SporeMine.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 0.85f,
+                            rotateYPlus90 = true,
+                            rotationYDeg = 90f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.PSYCHOPHAGE) {
+                    loadGlbSafe(
+                        "psychophage.glb",
+                        "Psychophage.glb",
+                        "psychophage.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 1.15f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )

@@ -171,6 +171,22 @@ data class SetupUiState(
                 val t = templates[it.templateId]
                 t != null && (t.archetype == UnitArchetype.PLAGUEBEARER || t.id == "plaguebearers")
             }
+            val team1Biovores = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.BIOVORE || t.id == "biovores")
+            }
+            val team2Biovores = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.BIOVORE || t.id == "biovores")
+            }
+            val team1ChaosBikers = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.CHAOS_BIKER || t.id == "chaos_bikers")
+            }
+            val team2ChaosBikers = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.CHAOS_BIKER || t.id == "chaos_bikers")
+            }
 
             return when {
                 playerFaction == enemyFaction -> "Team 1 and Team 2 must be different factions."
@@ -194,6 +210,10 @@ data class SetupUiState(
                 team2InvaderAtvs > 3 -> "Team 2 can have at most 3 Invader ATV units."
                 team1Plaguebearers > 3 -> "Team 1 can have at most 3 Plaguebearers units."
                 team2Plaguebearers > 3 -> "Team 2 can have at most 3 Plaguebearers units."
+                team1Biovores > 3 -> "Team 1 can have at most 3 Biovores units."
+                team2Biovores > 3 -> "Team 2 can have at most 3 Biovores units."
+                team1ChaosBikers > 3 -> "Team 1 can have at most 3 Chaos Bikers units."
+                team2ChaosBikers > 3 -> "Team 2 can have at most 3 Chaos Bikers units."
                 else -> null
             }
         }
@@ -915,6 +935,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
+        if (isChaosBikerTemplate(unitTpl)) {
+            val bikerCount = current.assignedUnits.count { u ->
+                u.ownerPlayerId == playerId && isChaosBikerTemplate(templates[u.templateId])
+            }
+            if (bikerCount >= 3) {
+                sound.play(SoundType.CLICK)
+                _coopState.update {
+                    it.copy(lobbyError = "Maximum 3 Chaos Bikers units allowed per army.")
+                }
+                return
+            }
+        }
         val unitCost = unitTpl?.startingPoints ?: 0
         val currentUsed = current.assignedUnits
             .filter { it.ownerPlayerId == playerId }
@@ -1113,6 +1145,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (overPlaguebearerPlayer != null) {
             _coopState.update {
                 it.copy(lobbyError = "${overPlaguebearerPlayer.name} has more than 3 Plaguebearers units. Maximum 3 per army.")
+            }
+            return
+        }
+        val overChaosBikerPlayer = activePlayers.firstOrNull { p ->
+            coop.assignedUnits.count { it.ownerPlayerId == p.id && isChaosBikerTemplate(templates[it.templateId]) } > 3
+        }
+        if (overChaosBikerPlayer != null) {
+            _coopState.update {
+                it.copy(lobbyError = "${overChaosBikerPlayer.name} has more than 3 Chaos Bikers units. Maximum 3 per army.")
             }
             return
         }
@@ -1728,8 +1769,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (hero != null && squad != null) joinSquad(hero.uid, squad.uid, fromLanClient = true)
             }
             "SWITCH_CHAOS_LORD_MELEE" -> switchChaosLordMelee(fromLanClient = true)
+            "TOGGLE_SUPERCHARGE" -> toggleSupercharge(fromLanClient = true, desiredActive = left)
             "PARTNER_SKILL" -> activateAttachedPartnerSkill(fromLanClient = true)
             "FIGHT_FIRST" -> triggerFightFirst(fromLanClient = true)
+            "SPORE_MINE_AI" -> if (!unitUid.isNullOrBlank()) executeSporeMineAi(unitUid, fromLanClient = true)
             "END_TURN" -> endPlayerTurn(fromLanClient = true)
         }
     }
@@ -1959,6 +2002,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun isPlaguebearerTemplate(tpl: UnitTemplate?): Boolean =
         tpl != null && (tpl.archetype == UnitArchetype.PLAGUEBEARER || tpl.id == "plaguebearers")
 
+    private fun isChaosBikerTemplate(tpl: UnitTemplate?): Boolean =
+        tpl != null && (tpl.archetype == UnitArchetype.CHAOS_BIKER || tpl.id == "chaos_bikers")
+
     fun toggleP2Enabled() {
         sound.play(SoundType.CLICK)
         _setupState.update { it.copy(p2Enabled = !it.p2Enabled) }
@@ -2047,6 +2093,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (existingPlagues >= 3) {
                     return@update state.copy(
                         statusMessage = "Maximum 3 Plaguebearers units allowed per team!",
+                        statusIsError = true
+                    )
+                }
+            }
+            if (isChaosBikerTemplate(tpl)) {
+                val existingBikers = teamRosters.count { isChaosBikerTemplate(state.templates[it.templateId]) }
+                if (existingBikers >= 3) {
+                    return@update state.copy(
+                        statusMessage = "Maximum 3 Chaos Bikers units allowed per team!",
                         statusIsError = true
                     )
                 }
@@ -2154,6 +2209,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val teammateDevCenturionCount = teammateRoster.count { isDevastatorCenturionTemplate(state.templates[it.templateId]) }
             val teammateInvaderAtvCount = teammateRoster.count { isInvaderAtvTemplate(state.templates[it.templateId]) }
             val teammatePlaguebearerCount = teammateRoster.count { isPlaguebearerTemplate(state.templates[it.templateId]) }
+            val teammateChaosBikerCount = teammateRoster.count { isChaosBikerTemplate(state.templates[it.templateId]) }
             val availableBudget = (state.pointLimit - teammatePoints).coerceAtLeast(0)
 
             val pool = state.templates.values.filter { it.faction == faction }
@@ -2167,6 +2223,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var devCenturionCount = teammateDevCenturionCount
             var invaderAtvCount = teammateInvaderAtvCount
             var plaguebearerCount = teammatePlaguebearerCount
+            var chaosBikerCount = teammateChaosBikerCount
             val rng = Random(System.nanoTime())
             var guard = 0
             while (guard < 30) {
@@ -2180,7 +2237,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!isInnerCircleTemplate(tpl) || innerCircleCount < 3) &&
                         (!isDevastatorCenturionTemplate(tpl) || devCenturionCount < 3) &&
                         (!isInvaderAtvTemplate(tpl) || invaderAtvCount < 3) &&
-                        (!isPlaguebearerTemplate(tpl) || plaguebearerCount < 3)
+                        (!isPlaguebearerTemplate(tpl) || plaguebearerCount < 3) &&
+                        (!isChaosBikerTemplate(tpl) || chaosBikerCount < 3)
                 }
                 if (affordable.isEmpty()) break
                 val pick = affordable[rng.nextInt(affordable.size)]
@@ -2192,6 +2250,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (isDevastatorCenturionTemplate(pick)) devCenturionCount++
                 if (isInvaderAtvTemplate(pick)) invaderAtvCount++
                 if (isPlaguebearerTemplate(pick)) plaguebearerCount++
+                if (isChaosBikerTemplate(pick)) chaosBikerCount++
                 chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id, pick.activeWeaponOptionKey()))
                 spent += pick.startingPoints
                 if (chosen.size >= 4) break
@@ -2205,7 +2264,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!isInnerCircleTemplate(it) || innerCircleCount < 3) &&
                         (!isDevastatorCenturionTemplate(it) || devCenturionCount < 3) &&
                         (!isInvaderAtvTemplate(it) || invaderAtvCount < 3) &&
-                        (!isPlaguebearerTemplate(it) || plaguebearerCount < 3)
+                        (!isPlaguebearerTemplate(it) || plaguebearerCount < 3) &&
+                        (!isChaosBikerTemplate(it) || chaosBikerCount < 3)
                 }.minByOrNull { it.startingPoints } ?: pool.minBy { it.startingPoints }
                 if (cheapest.startingPoints <= availableBudget) {
                     chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id, cheapest.activeWeaponOptionKey()))
@@ -3009,6 +3069,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val selected = resolveCommandableUnit(state, fromLanClient) ?: return
+        if (selected.seededThisTurn) {
+            spawnFloatingText(selected.pos, "SEEDED THIS TURN: CHARGE ONLY!", 0xFFFFB703L)
+            return
+        }
         if (TacticalRules.isEngagedInMelee(selected, state.units)) {
             spawnFloatingText(selected.pos, "LOCKED IN MELEE: KILL ENEMY FIRST!", 0xFFFF4D58L)
             return
@@ -3039,10 +3103,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val selected = resolveCommandableUnit(state, fromLanClient) ?: return
         if (!TacticalRules.canAdvance(selected, state.units)) {
-            val msg = if (TacticalRules.isEngagedInMelee(selected, state.units)) {
-                "LOCKED IN MELEE: CANNOT ADVANCE!"
-            } else {
-                "CANNOT ADVANCE"
+            val msg = when {
+                selected.seededThisTurn -> "SEEDED THIS TURN: CANNOT ADVANCE!"
+                TacticalRules.isEngagedInMelee(selected, state.units) -> "LOCKED IN MELEE: CANNOT ADVANCE!"
+                else -> "CANNOT ADVANCE"
             }
             spawnFloatingText(selected.pos, msg, 0xFFFF4D58L)
             return
@@ -3383,6 +3447,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val selected = resolveCommandableUnit(state, fromLanClient) ?: return
+        if (selected.seededThisTurn) {
+            spawnFloatingText(selected.pos, "SEEDED THIS TURN: CHARGE ONLY!", 0xFFFFB703L)
+            return
+        }
         if (TacticalRules.isEngagedInMelee(selected, state.units)) {
             spawnFloatingText(selected.pos, "LOCKED IN MELEE: CANNOT MOVE!", 0xFFFF4D58L)
             return
@@ -3578,7 +3646,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 facing = biovore.facing,
                 totalWounds = sporeWounds,
                 maxTotalWounds = sporeWounds,
-                moveCmLeft = sporeTemplate.moveCm.toFloat(),
+                moveCmLeft = 0f,
+                hasCharged = false,
+                seededThisTurn = true,
+                activeBuffLabel = "SEEDED (CHARGE ONLY)",
                 worldX = dest.x.toFloat(),
                 worldY = dest.y.toFloat(),
                 facingDeg = biovore.facingDeg,
@@ -3604,10 +3675,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         passed = 1,
                         failed = 0,
                         diceValues = listOf(6),
-                        note = "M 4 cm, Detonate: 1D6/enemy model, <4 = 1W"
+                        note = "M ${sporeTemplate.moveCm} cm (seeded turn: Charge only), Detonate: 1D6/enemy model, <4 = 1W"
                     )
                 ),
-                resultSummary = "Living Spore Mine deployed and controllable",
+                resultSummary = "Living Spore Mine deployed (Charge allowed, Move/Adv next turn)",
                 isSuccess = true
             )
 
@@ -3634,6 +3705,159 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (unlocked) {
                 syncCoopHostIfNeeded(_battleState.value)
             }
+        }
+    }
+
+    fun executeSporeMineAi(unitUid: String, fromLanClient: Boolean = false) {
+        val state = _battleState.value
+        if (!state.canAcceptInput(fromLanClient) || state.isDeploymentPhase) return
+        if (shouldForwardToLanHost(fromLanClient)) {
+            forwardClientAction("SPORE_MINE_AI") { it.put("unitUid", unitUid) }
+            return
+        }
+        val unit = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
+        if (!state.canCommandUnit(unit, fromLanClient)) return
+        if (unit.template.archetype != UnitArchetype.SPORE_MINE) return
+        launchAction {
+            executeSporeMineAiAction(unitUid)
+        }
+    }
+
+    private suspend fun executeSporeMineAiAction(unitUid: String) {
+        var state = _battleState.value
+        var mine = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
+        val enemies = state.units.filter { it.isAlive && mine.isEnemyOf(it) && !it.isCloaked }
+        if (enemies.isEmpty()) {
+            spawnFloatingText(mine.pos, "NO VALID ENEMIES", 0xFFFF4D58L)
+            return
+        }
+
+        // Step 1: Already in melee reach -> immediately detonate on highest-value enemy!
+        val adjTarget = AiController.pickBestSporeMineAdjacentTarget(mine, enemies, state.units, state.map.rows)
+        if (adjTarget != null) {
+            spawnFloatingText(mine.pos, "🧠 AI DETONATE ▸ ${adjTarget.template.name.uppercase()}", 0xFFC77DFFL)
+            delay(220L)
+            executeAttack(mine.uid, adjTarget.uid, WeaponMode.MAIN)
+            return
+        }
+
+        // Step 2: Cunning movement (only when NOT seededThisTurn and movement cm remain)
+        if (!mine.seededThisTurn && mine.moveCmLeft >= 2.0f) {
+            val plan = AiController.pickCunningSporeMineMove(mine, enemies, state.units, state.map.rows)
+            val canEngageThisTurn = plan != null && (plan.detonateTarget != null || plan.chargePreview != null)
+            if (canEngageThisTurn && plan != null && plan.path.isNotEmpty()) {
+                spawnFloatingText(mine.pos, "🧠 SPORE AI: ${plan.label}", 0xFF4CC9F0L)
+                performMoveAlongPath(mine.uid, plan.path, plan.cost)
+                delay(240L)
+
+                state = _battleState.value
+                mine = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
+                val freshEnemies = state.units.filter { it.isAlive && mine.isEnemyOf(it) && !it.isCloaked }
+                val adjAfterMove = AiController.pickBestSporeMineAdjacentTarget(mine, freshEnemies, state.units, state.map.rows)
+                if (adjAfterMove != null) {
+                    executeAttack(mine.uid, adjAfterMove.uid, WeaponMode.MAIN)
+                    return
+                }
+            } else if (!canEngageThisTurn && mine.canAdvance) {
+                val (roll, bonusCm) = TacticalRules.rollAdvanceBonus()
+                val updatedUnits = state.units.map { u ->
+                    if (u.uid != mine.uid) u
+                    else u.copy(
+                        moveCmLeft = u.moveCmLeft + bonusCm,
+                        hasAdvanced = true,
+                        activeBuffLabel = "ADVANCE +$roll cm (AI)"
+                    )
+                }
+                val advLog = CombatLogEntry(
+                    id = nextIdCounter++,
+                    round = state.round,
+                    faction = mine.faction,
+                    title = "${mine.template.name.uppercase()} • AI ADVANCE",
+                    subtitle = "CUNNING FLANK • +$roll cm",
+                    steps = listOf(
+                        DiceStepDetail(
+                            phaseName = "ADVANCE",
+                            stepLabel = "1D6 ADVANCE",
+                            targetNeeded = 1,
+                            rolled = 1,
+                            passed = 1,
+                            failed = 0,
+                            diceValues = listOf(roll),
+                            note = "Total Move ${"%.1f".format(mine.moveCmLeft + bonusCm)} cm"
+                        )
+                    ),
+                    resultSummary = "+$roll cm Cunning Advance",
+                    isSuccess = true
+                )
+                _battleState.value = recomputeSelectionOverlays(
+                    state.copy(
+                        units = updatedUnits,
+                        combatLogs = appendCombatLogs(state.combatLogs, listOf(advLog))
+                    )
+                )
+                spawnFloatingText(mine.pos, "🧠 AI ADVANCE +$roll cm", 0xFF38D96CL)
+                delay(240L)
+
+                state = _battleState.value
+                mine = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
+                val advEnemies = state.units.filter { it.isAlive && mine.isEnemyOf(it) && !it.isCloaked }
+                val advPlan = AiController.pickCunningSporeMineMove(mine, advEnemies, state.units, state.map.rows)
+                if (advPlan != null && advPlan.path.isNotEmpty()) {
+                    spawnFloatingText(mine.pos, "🧠 SPORE AI: ${advPlan.label}", 0xFF4CC9F0L)
+                    performMoveAlongPath(mine.uid, advPlan.path, advPlan.cost)
+                    delay(220L)
+
+                    state = _battleState.value
+                    mine = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
+                    val adjAfterAdv = AiController.pickBestSporeMineAdjacentTarget(mine, advEnemies, state.units, state.map.rows)
+                    if (adjAfterAdv != null) {
+                        executeAttack(mine.uid, adjAfterAdv.uid, WeaponMode.MAIN)
+                    }
+                }
+                return
+            } else if (plan != null && plan.path.isNotEmpty()) {
+                spawnFloatingText(mine.pos, "🧠 SPORE AI: ${plan.label}", 0xFF4CC9F0L)
+                performMoveAlongPath(mine.uid, plan.path, plan.cost)
+                return
+            }
+        }
+
+        // Step 3: Cunning Charge attempt (available both when seededThisTurn and after regular move!)
+        state = _battleState.value
+        mine = state.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
+        if (mine.canCharge && !TacticalRules.isEngagedInMelee(mine, state.units)) {
+            val freshEnemies = state.units.filter { it.isAlive && mine.isEnemyOf(it) && !it.isCloaked }
+            val bestCharge = AiController.pickBestSporeMineCharge(mine, freshEnemies, state.units, state.map.rows)
+            if (bestCharge != null) {
+                val (preview, _) = bestCharge
+                spawnFloatingText(mine.pos, "🧠 AI CHARGE ▸ ${preview.targetName.uppercase()} (${preview.requiredRoll}+)", 0xFFFFD166L)
+                delay(220L)
+                executeChargeAttempt(mine.uid, preview)
+                delay(280L)
+
+                val postChargeState = _battleState.value
+                val mineAfterCharge = postChargeState.units.firstOrNull { it.uid == unitUid && it.isAlive } ?: return
+                val postEnemies = postChargeState.units.filter { it.isAlive && mineAfterCharge.isEnemyOf(it) && !it.isCloaked }
+                val adjAfterCharge = AiController.pickBestSporeMineAdjacentTarget(
+                    mineAfterCharge,
+                    postEnemies,
+                    postChargeState.units,
+                    postChargeState.map.rows
+                )
+                if (adjAfterCharge != null) {
+                    executeAttack(mineAfterCharge.uid, adjAfterCharge.uid, WeaponMode.MAIN)
+                }
+                return
+            }
+        }
+
+        // Step 4: Fallback if seeded & out of charge range, or already expended
+        if (mine.seededThisTurn) {
+            spawnFloatingText(mine.pos, "🧠 SEEDED: OUT OF 12cm CHARGE", 0xFFFFB703L)
+        } else if (mine.hasCharged) {
+            spawnFloatingText(mine.pos, "🧠 NO CHARGE TARGET IN REACH", 0xFF9AA3B2L)
+        } else {
+            spawnFloatingText(mine.pos, "🧠 AMBUSH POSITION HELD", 0xFF4CC9F0L)
         }
     }
 
@@ -4023,6 +4247,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val isPlasma = !isMelee && (mode == WeaponMode.SKILL ||
+            TacticalRules.weaponHasSupercharge(attacker, mode, isMelee) ||
+            TacticalRules.isSuperchargeActive(attacker, mode, isMelee) ||
             attacker.template.archetype == UnitArchetype.HELLBLASTER ||
             attacker.template.mainWeaponName.contains("plasma", ignoreCase = true) ||
             activeWeaponName.contains("plasma", ignoreCase = true))
@@ -4791,6 +5017,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         syncCoopHostIfNeeded(next)
     }
 
+    fun toggleSupercharge(fromLanClient: Boolean = false, desiredActive: Boolean? = null) {
+        val state = _battleState.value
+        if (!state.canAcceptInput(fromLanClient) || state.isDeploymentPhase) return
+        val selected = resolveCommandableUnit(state, fromLanClient) ?: return
+        if (!selected.template.hasAnySuperchargeWeapon) return
+        val nextSc = desiredActive ?: !selected.superchargeEnabled
+        if (shouldForwardToLanHost(fromLanClient)) {
+            forwardClientAction("TOGGLE_SUPERCHARGE") {
+                it.put("unitUid", selected.uid)
+                it.put("left", nextSc)
+            }
+            return
+        }
+        sound.play(SoundType.CLICK)
+        val updatedUnits = state.units.map { u ->
+            if (u.uid == selected.uid) u.copy(superchargeEnabled = nextSc) else u
+        }
+        val updatedSelected = updatedUnits.firstOrNull { it.uid == selected.uid }
+        val updatedTargetPreview = state.targetPreview?.let { prev ->
+            val target = updatedUnits.firstOrNull { it.uid == prev.targetUid && it.isAlive }
+            if (updatedSelected != null && target != null) {
+                TacticalRules.canTarget(updatedSelected, target, prev.weaponMode, state.map.rows, updatedUnits, prev.darkPactChoice)
+            } else prev
+        }
+        val next = recomputeSelectionOverlays(
+            state.copy(
+                selectedUnitUid = selected.uid,
+                units = updatedUnits,
+                targetPreview = updatedTargetPreview
+            )
+        )
+        _battleState.value = next
+        spawnFloatingText(
+            pos = selected.pos,
+            text = if (nextSc) "⚡ SUPERCHARGE ON [HAZARDOUS]" else "SUPERCHARGE OFF",
+            colorArgb = if (nextSc) 0xFFFF9E2CL else 0xFF9FB4C8L
+        )
+        syncCoopHostIfNeeded(next)
+    }
+
     fun rotateSelectedUnit(left: Boolean, fromLanClient: Boolean = false) {
         val state = _battleState.value
         if (!state.canAcceptInput(fromLanClient) || state.isDeploymentPhase) return
@@ -5299,6 +5565,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         delay(700)
                     }
                     is AiDecision.Attack -> {
+                        val curAtk = _battleState.value.units.firstOrNull { it.uid == decision.attackerUid }
+                        if (curAtk != null && curAtk.superchargeEnabled != decision.supercharge) {
+                            _battleState.update { st ->
+                                st.copy(
+                                    units = st.units.map { u ->
+                                        if (u.uid == decision.attackerUid) u.copy(superchargeEnabled = decision.supercharge) else u
+                                    }
+                                )
+                            }
+                        }
                         executeAttack(
                             attackerUid = decision.attackerUid,
                             targetUid = decision.targetUid,
@@ -5472,7 +5748,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         chaosSpawnStackEarnedThisTurn = false,
                         titusBlackshieldStacksThisTurn = 0,
                         deathwatchXenosBuffActive = false,
-                        centurionRerollHit1sActive = false
+                        centurionRerollHit1sActive = false,
+                        seededThisTurn = false,
+                        superchargeEnabled = false
                     )
                 }
             }
@@ -5551,7 +5829,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         chaosSpawnStackEarnedThisTurn = false,
                         titusBlackshieldStacksThisTurn = 0,
                         deathwatchXenosBuffActive = false,
-                        centurionRerollHit1sActive = false
+                        centurionRerollHit1sActive = false,
+                        seededThisTurn = false,
+                        superchargeEnabled = false
                     )
                 }
             }
@@ -5615,7 +5895,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        val effectiveMoveMode = if (inMelee) false else state.moveModeActive
+        val effectiveMoveMode = if (inMelee || selected.seededThisTurn) false else state.moveModeActive
         val effectiveChargeMode = if (inMelee) false else state.chargeModeActive
 
         val chargeable = if (effectiveChargeMode) {

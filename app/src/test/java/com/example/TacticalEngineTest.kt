@@ -1289,7 +1289,7 @@ class TacticalEngineTest {
     @Test
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
-        assertEquals(32, byId.size)
+        assertEquals(34, byId.size)
         assertTrue(
             "All Space Marines (Faction.MARINES) must have Toughness >= 5",
             DefaultCatalog.defaultTemplates.filter { it.faction == Faction.MARINES }.all { it.toughness >= 5 }
@@ -1496,6 +1496,18 @@ class TacticalEngineTest {
         assertEquals(6, leapers.attacksPerModel) // 6A S5 AP-1 D1
         assertEquals(1, leapers.armorPen)
         assertEquals(1, leapers.damage)
+
+        val psychophage = byId.getValue("psychophage")
+        assertEquals(95, psychophage.points)
+        assertEquals(1, psychophage.squadSize)
+        assertEquals(10, psychophage.woundsPerModel)
+        assertEquals(9, psychophage.toughness)
+        assertEquals(3, psychophage.save)
+        assertEquals(5, psychophage.feelNoPainTarget)
+        assertTrue(psychophage.mainWeaponTorrent)
+        assertEquals(6, psychophage.meleeAttacks)
+        assertEquals(4, psychophage.meleeAntiPsyker)
+        assertTrue(psychophage.meleeDevastatingWounds)
 
         // --- Black Legion ---
         val legionaries = byId.getValue("legionaries")
@@ -1851,7 +1863,7 @@ class TacticalEngineTest {
         assertEquals(1, sporeMine.woundsPerModel)
         assertEquals(1, sporeMine.toughness)
         assertEquals(6, sporeMine.save)
-        assertEquals(4, sporeMine.moveCm) // 4 cm move
+        assertEquals(12, sporeMine.moveCm) // 12 cm move
         assertEquals(1, sporeMine.range)
         assertEquals("Self-Destruct", sporeMine.skillName)
 
@@ -1989,6 +2001,85 @@ class TacticalEngineTest {
         assertEquals(4, detonateStep.passed)
         assertEquals(1, detonateStep.failed)
         assertTrue(log.title.contains("Detonates"))
+    }
+
+    @Test
+    fun testSporeMineSeededTurnRestrictionsAndSmartAi() {
+        val sporeMineTemplate = DefaultCatalog.defaultTemplates.first { it.id == "spore_mine" }
+        val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+        val dreadTpl = DefaultCatalog.defaultTemplates.first { it.id == "dreadnought" }
+        val map = Array(14) { Array(16) { TerrainType.OPEN } }
+
+        val seededMine = BattleUnit(
+            uid = "mine_seeded",
+            template = sporeMineTemplate,
+            faction = Faction.XENOS,
+            x = 2,
+            y = 5,
+            facing = Facing.EAST,
+            totalWounds = 1,
+            maxTotalWounds = 1,
+            moveCmLeft = 0f,
+            hasCharged = false,
+            seededThisTurn = true,
+            worldX = 2f,
+            worldY = 5f
+        )
+        val enemySquad = BattleUnit(
+            uid = "marine_squad",
+            template = intercessorTpl,
+            faction = Faction.MARINES,
+            x = 5,
+            y = 5,
+            facing = Facing.WEST,
+            totalWounds = intercessorTpl.maxTotalWounds,
+            maxTotalWounds = intercessorTpl.maxTotalWounds,
+            moveCmLeft = intercessorTpl.moveCm.toFloat(),
+            worldX = 5f,
+            worldY = 5f
+        )
+        val enemyDread = BattleUnit(
+            uid = "dread1",
+            template = dreadTpl,
+            faction = Faction.MARINES,
+            x = 2,
+            y = 8,
+            facing = Facing.NORTH,
+            totalWounds = 12,
+            maxTotalWounds = 12,
+            moveCmLeft = dreadTpl.moveCm.toFloat(),
+            worldX = 2f,
+            worldY = 8f
+        )
+
+        assertFalse("Seeded Spore Mine cannot Advance on spawn turn", seededMine.canAdvance)
+        assertFalse("TacticalRules.canAdvance must return false for seeded Spore Mine", TacticalRules.canAdvance(seededMine, listOf(seededMine, enemySquad)))
+        assertTrue("Seeded Spore Mine CAN Charge on spawn turn", seededMine.canCharge)
+        assertNull(
+            "Seeded Spore Mine cannot move via AI during spawn turn",
+            AiController.pickCunningSporeMineMove(seededMine, listOf(enemySquad), listOf(seededMine, enemySquad), map)
+        )
+
+        val bestSeededCharge = AiController.pickBestSporeMineCharge(
+            seededMine,
+            listOf(enemyDread, enemySquad),
+            listOf(seededMine, enemyDread, enemySquad),
+            map
+        )
+        assertNotNull("Seeded Spore Mine AI should find a valid Charge target within 12 cm", bestSeededCharge)
+        assertEquals(enemySquad.uid, bestSeededCharge!!.first.targetUid)
+
+        val activeMine = seededMine.copy(seededThisTurn = false, moveCmLeft = 12f)
+        assertTrue("Unseeded Spore Mine can Advance", activeMine.canAdvance)
+        val movePlan = AiController.pickCunningSporeMineMove(
+            activeMine,
+            listOf(enemySquad),
+            listOf(activeMine, enemySquad),
+            map
+        )
+        assertNotNull("Active Spore Mine with 12cm move should find direct detonation move plan", movePlan)
+        assertNotNull("Move plan should lock onto direct detonation target", movePlan!!.detonateTarget)
+        assertEquals(enemySquad.uid, movePlan.detonateTarget!!.uid)
     }
 
     @Test
@@ -6422,6 +6513,326 @@ class TacticalEngineTest {
         assertTrue(halfPreview.inRange)
         assertEquals(2, halfPreview.rapidFireBonus)
         assertEquals(15, halfPreview.attacksCount) // 3 models * (3 base + 2 rapid fire)
+    }
+
+    @Test
+    fun chaosBikersCatalogStatsLoadoutSwitchingAndMaxThreeLimit() {
+        val bikers = DefaultCatalog.defaultTemplates.first { it.id == "chaos_bikers" }
+        assertEquals(Faction.BLACK_LEGION, bikers.faction)
+        assertEquals(UnitArchetype.CHAOS_BIKER, bikers.archetype)
+        assertEquals(UnitRoleCategory.MOUNTED, bikers.category)
+        assertEquals(30, bikers.moveCm) // M 12"
+        assertEquals(6, bikers.toughness)
+        assertEquals(3, bikers.save)
+        assertEquals(3, bikers.woundsPerModel)
+        assertEquals(6, bikers.leadership)
+        assertEquals(2, bikers.objectiveControl)
+        assertEquals(3, bikers.squadSize)
+        assertEquals(3, bikers.startingSquadSize)
+        assertEquals(6, bikers.maxSquadSize)
+        assertEquals(75, bikers.baseDiameterMm)
+        assertEquals(70, bikers.points)
+        assertEquals("Dark Pacts", bikers.passiveName)
+        assertEquals(0, bikers.skillCooldown)
+
+        // Combi-bolter main weapon
+        assertTrue(bikers.isRangedMain)
+        assertEquals("Combi-bolter", bikers.mainWeaponName)
+        assertEquals(8, bikers.range) // 24"
+        assertEquals(2, bikers.attacksPerModel)
+        assertEquals(3, bikers.ballisticSkill)
+        assertEquals(5, bikers.strength)
+        assertEquals(1, bikers.armorPen)
+        assertEquals(1, bikers.damage)
+        assertEquals(2, bikers.mainRapidFire)
+
+        // Default loadout: Plasma gun + Bolt pistol + Close combat weapon
+        assertEquals(com.example.model.ChaosBikerWeaponChoice.PLASMA_GUN, bikers.chaosBikerWeapon)
+        val plasma = bikers.auxRangedProfile
+        assertNotNull(plasma)
+        assertEquals("Plasma gun", plasma!!.name)
+        assertEquals(8, plasma.range)
+        assertEquals(1, plasma.attacksPerModel)
+        assertEquals(3, plasma.skill)
+        assertEquals(7, plasma.strength)
+        assertEquals(2, plasma.armorPen)
+        assertEquals(1, plasma.damage)
+        assertEquals(1, plasma.rapidFire)
+        assertTrue(plasma.hasSupercharge)
+        assertEquals(8, plasma.superchargeStrength)
+        assertEquals(3, plasma.superchargeArmorPen)
+        assertEquals(2, plasma.superchargeDamage)
+        assertTrue(plasma.superchargeHazardous)
+
+        assertEquals("Bolt pistol", bikers.pistolWeaponName)
+        assertEquals(3, bikers.pistolRange) // 12"
+        assertEquals(1, bikers.pistolAttacks)
+        assertEquals(4, bikers.pistolStrength)
+        assertEquals(0, bikers.pistolArmorPen)
+        assertEquals(1, bikers.pistolDamage)
+
+        assertEquals("Close combat weapon", bikers.meleeWeaponName)
+        assertEquals(3, bikers.meleeAttacks)
+        assertEquals(3, bikers.meleeWeaponSkill)
+        assertEquals(4, bikers.meleeStrength)
+        assertEquals(0, bikers.meleeArmorPen)
+        assertEquals(1, bikers.meleeDamage)
+
+        val defaultUnit = BattleUnit(
+            uid = "cb_def",
+            template = bikers,
+            faction = Faction.BLACK_LEGION,
+            x = 4,
+            y = 10,
+            facing = Facing.EAST,
+            totalWounds = bikers.maxTotalWounds,
+            maxTotalWounds = bikers.maxTotalWounds,
+            moveCmLeft = bikers.moveCm.toFloat()
+        )
+        assertTrue(defaultUnit.canFireAllRanged)
+        assertTrue(bikers.hasAnySuperchargeWeapon)
+
+        // Switch loadout to Astartes chainsword
+        val chainswordBikers = bikers.resolveWeaponOption(com.example.model.ChaosBikerWeaponChoice.CHAINSWORD.name)
+        assertEquals(com.example.model.ChaosBikerWeaponChoice.CHAINSWORD, chainswordBikers.chaosBikerWeapon)
+        assertNull(chainswordBikers.auxRangedProfile)
+        assertEquals(0, chainswordBikers.pistolDamage)
+        assertEquals(0, chainswordBikers.pistolRange)
+        assertEquals("Astartes chainsword", chainswordBikers.meleeWeaponName)
+        assertEquals(4, chainswordBikers.meleeAttacks)
+        assertEquals(3, chainswordBikers.meleeWeaponSkill)
+        assertEquals(5, chainswordBikers.meleeStrength)
+        assertEquals(1, chainswordBikers.meleeArmorPen)
+        assertEquals(1, chainswordBikers.meleeDamage)
+        assertFalse(chainswordBikers.hasAnySuperchargeWeapon)
+
+        // Max 3 Chaos Bikers per army in SetupUiState
+        val validThree = com.example.viewmodel.SetupUiState(
+            playerFaction = Faction.BLACK_LEGION,
+            enemyFaction = Faction.MARINES,
+            p1Roster = listOf(
+                RosterSlot("cb1", "chaos_bikers"),
+                RosterSlot("cb2", "chaos_bikers"),
+                RosterSlot("cb3", "chaos_bikers")
+            ),
+            p3Roster = listOf(RosterSlot("m1", "intercessors")),
+            pointLimit = 1000
+        )
+        assertNull(validThree.validationWarning)
+        assertTrue(validThree.canDeploy)
+
+        val invalidFour = validThree.copy(
+            p1Roster = validThree.p1Roster + RosterSlot("cb4", "chaos_bikers")
+        )
+        assertNotNull(invalidFour.validationWarning)
+        assertTrue(invalidFour.validationWarning!!.contains("Chaos Bikers"))
+        assertFalse(invalidFour.canDeploy)
+
+        // 3D fallback & GLB mesh load
+        val sculpted = com.example.ui.battle.UnitMeshSculptor3D.build(UnitArchetype.CHAOS_BIKER)
+        assertTrue("Procedural Chaos Biker mesh should have vertices", sculpted.vertexCount > 0)
+        val mesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.CHAOS_BIKER, "")
+        assertTrue("Chaos Bikers GLB should load real high-poly geometry", mesh.vertexCount > 10_000)
+    }
+
+    @Test
+    fun chaosBikersAutoChargeStrengthAndDarkPactsWork() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val bikersTpl = DefaultCatalog.defaultTemplates.first { it.id == "chaos_bikers" }
+        val chainswordTpl = bikersTpl.resolveWeaponOption(com.example.model.ChaosBikerWeaponChoice.CHAINSWORD.name)
+        val targetTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
+
+        val target = BattleUnit(
+            uid = "m_cb_tgt",
+            template = targetTpl,
+            faction = Faction.MARINES,
+            x = 6,
+            y = 10,
+            facing = Facing.WEST,
+            totalWounds = 20,
+            maxTotalWounds = 20,
+            moveCmLeft = 0f
+        )
+        val uncharged = BattleUnit(
+            uid = "cb_1",
+            template = chainswordTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 4,
+            y = 10,
+            facing = Facing.EAST,
+            totalWounds = chainswordTpl.maxTotalWounds,
+            maxTotalWounds = chainswordTpl.maxTotalWounds,
+            moveCmLeft = chainswordTpl.moveCm.toFloat(),
+            hasCharged = false
+        )
+        val edgeGap = TacticalRules.minModelEdgeDistanceTiles(uncharged, uncharged.worldX, uncharged.worldY, target, listOf(uncharged, target))
+        val inMeleeNoCharge = uncharged.copy(worldX = uncharged.worldX + (edgeGap - 0.35f))
+
+        assertTrue(TacticalRules.hasDarkPactPassive(inMeleeNoCharge))
+        assertFalse(TacticalRules.canUseMode(inMeleeNoCharge, WeaponMode.SKILL, listOf(inMeleeNoCharge, target)))
+
+        val basePreview = TacticalRules.canTarget(inMeleeNoCharge, target, WeaponMode.MAIN, openMap, listOf(inMeleeNoCharge, target))!!
+        assertTrue(basePreview.isMelee)
+        assertEquals(5, basePreview.weaponStrength) // Base Chainsword S5
+        assertEquals(1, basePreview.weaponAp)
+
+        val charged = inMeleeNoCharge.copy(hasCharged = true)
+        val chargedPreview = TacticalRules.canTarget(charged, target, WeaponMode.MAIN, openMap, listOf(charged, target))!!
+        assertTrue(chargedPreview.isMelee)
+        assertEquals(6, chargedPreview.weaponStrength) // Auto +1S on Charge -> S6
+        assertEquals(1, chargedPreview.weaponAp) // AP stays -1 (only +1S)
+        assertEquals(6, TacticalRules.weaponStrength(charged, WeaponMode.MELEE))
+        assertEquals(5, TacticalRules.weaponStrength(inMeleeNoCharge, WeaponMode.MAIN, isMeleeOverride = false)) // Uncharged ranged Combi-bolter S5
+        assertEquals(6, TacticalRules.weaponStrength(charged, WeaponMode.MAIN)) // Charged MAIN routes to melee S6
+
+        // Plasma Gun loadout: Close combat weapon S4 -> S5 on Charge (AP 0 unchanged)
+        val plasmaUncharged = BattleUnit(
+            uid = "cb_plasma",
+            template = bikersTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 4,
+            y = 10,
+            facing = Facing.EAST,
+            totalWounds = bikersTpl.maxTotalWounds,
+            maxTotalWounds = bikersTpl.maxTotalWounds,
+            moveCmLeft = bikersTpl.moveCm.toFloat(),
+            hasCharged = false
+        )
+        val plasmaEdgeGap = TacticalRules.minModelEdgeDistanceTiles(plasmaUncharged, plasmaUncharged.worldX, plasmaUncharged.worldY, target, listOf(plasmaUncharged, target))
+        val plasmaInMelee = plasmaUncharged.copy(worldX = plasmaUncharged.worldX + (plasmaEdgeGap - 0.35f), hasCharged = true)
+        val plasmaChargedPreview = TacticalRules.canTarget(plasmaInMelee, target, WeaponMode.MAIN, openMap, listOf(plasmaInMelee, target))!!
+        assertTrue(plasmaChargedPreview.isMelee)
+        assertEquals(5, plasmaChargedPreview.weaponStrength)
+        assertEquals(0, plasmaChargedPreview.weaponAp)
+    }
+
+    @Test
+    fun superchargeButtonBoostsStatsAndTriggersHazardousMortalWoundsAcrossAllUnits() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
+
+        val bikersTpl = byId.getValue("chaos_bikers")
+        val hellblastersTpl = byId.getValue("hellblasters")
+        val chaosLordTpl = byId.getValue("chaos_lord")
+        val guardsmenTpl = byId.getValue("traitor_guardsmen").resolveWeaponOption("LASGUN|PLASMAGUN")
+        val marineTarget = BattleUnit(
+            uid = "m_sc_tgt",
+            template = byId.getValue("carnifex"),
+            faction = Faction.XENOS,
+            x = 10,
+            y = 10,
+            facing = Facing.WEST,
+            totalWounds = 30,
+            maxTotalWounds = 30,
+            moveCmLeft = 0f,
+            ownerPlayerId = "AI"
+        )
+
+        val bikers = BattleUnit("cb_sc", bikersTpl, Faction.BLACK_LEGION, 4, 10, Facing.EAST, bikersTpl.maxTotalWounds, bikersTpl.maxTotalWounds, 30f, superchargeEnabled = true, ownerPlayerId = "p1")
+        val hellblasters = BattleUnit("hb_sc", hellblastersTpl, Faction.MARINES, 4, 10, Facing.EAST, hellblastersTpl.maxTotalWounds, hellblastersTpl.maxTotalWounds, 15f, superchargeEnabled = true, ownerPlayerId = "p1")
+        val chaosLord = BattleUnit("cl_sc", chaosLordTpl.resolveWeaponOption(com.example.model.ChaosLordWeaponChoice.HAMMER_PISTOL.name), Faction.BLACK_LEGION, 7, 10, Facing.EAST, chaosLordTpl.maxTotalWounds, chaosLordTpl.maxTotalWounds, 15f, superchargeEnabled = true, ownerPlayerId = "p1")
+        val guardsmen = BattleUnit("tg_sc", guardsmenTpl, Faction.BLACK_LEGION, 4, 10, Facing.EAST, guardsmenTpl.maxTotalWounds, guardsmenTpl.maxTotalWounds, 15f, superchargeEnabled = true, ownerPlayerId = "p1")
+
+        // Supercharge checks across all 4 units
+        assertTrue(TacticalRules.weaponHasSupercharge(bikers, WeaponMode.AUX_RANGED))
+        assertFalse(TacticalRules.weaponHasSupercharge(bikers, WeaponMode.MAIN))
+        assertEquals(8, TacticalRules.weaponStrength(bikers, WeaponMode.AUX_RANGED))
+        assertEquals(3, TacticalRules.weaponAp(bikers, WeaponMode.AUX_RANGED))
+        assertTrue(TacticalRules.weaponHazardous(bikers, WeaponMode.AUX_RANGED))
+        assertEquals(bikers.aliveModels, TacticalRules.hazardousWeaponCount(bikers, WeaponMode.AUX_RANGED))
+
+        val bikerAuxPreview = TacticalRules.canTarget(bikers, marineTarget, WeaponMode.AUX_RANGED, openMap, listOf(bikers, marineTarget))!!
+        assertEquals(6, bikerAuxPreview.attacksCount)
+        assertTrue(bikerAuxPreview.superchargeApplied)
+        assertTrue(bikerAuxPreview.hazardous)
+
+        assertTrue(TacticalRules.weaponHasSupercharge(hellblasters, WeaponMode.MAIN))
+        assertTrue(TacticalRules.weaponHasSupercharge(hellblasters, WeaponMode.PISTOL))
+        assertEquals(8, TacticalRules.weaponStrength(hellblasters, WeaponMode.MAIN))
+        assertEquals(3, TacticalRules.weaponAp(hellblasters, WeaponMode.MAIN))
+        assertTrue(TacticalRules.weaponHazardous(hellblasters, WeaponMode.MAIN))
+
+        assertTrue(TacticalRules.weaponHasSupercharge(chaosLord, WeaponMode.PISTOL))
+        assertEquals(8, TacticalRules.weaponStrength(chaosLord, WeaponMode.PISTOL))
+        assertEquals(3, TacticalRules.weaponAp(chaosLord, WeaponMode.PISTOL))
+        assertTrue(TacticalRules.weaponHazardous(chaosLord, WeaponMode.PISTOL))
+        val lordPistolPreview = TacticalRules.canTarget(chaosLord, marineTarget, WeaponMode.PISTOL, openMap, listOf(chaosLord, marineTarget))!!
+        assertTrue(lordPistolPreview.superchargeApplied)
+        assertTrue(lordPistolPreview.hazardous)
+
+        assertTrue(TacticalRules.weaponHasSupercharge(guardsmen, WeaponMode.AUX_RANGED))
+        assertEquals(8, TacticalRules.weaponStrength(guardsmen, WeaponMode.AUX_RANGED))
+        assertEquals(3, TacticalRules.weaponAp(guardsmen, WeaponMode.AUX_RANGED))
+        assertTrue(TacticalRules.weaponHazardous(guardsmen, WeaponMode.AUX_RANGED))
+        assertEquals(1, TacticalRules.hazardousWeaponCount(guardsmen, WeaponMode.AUX_RANGED))
+        val tgAuxPreview = TacticalRules.canTarget(guardsmen, marineTarget, WeaponMode.AUX_RANGED, openMap, listOf(guardsmen, marineTarget))!!
+        assertTrue(tgAuxPreview.superchargeApplied)
+        assertTrue(tgAuxPreview.hazardous)
+
+        // Deterministic Supercharge D2 & Hazardous check: pass Dark Pact (4+3=7 >= 6),
+        // shot 1 hits with 6 (Lethal auto-wound), target fails Save (1) -> deals 2 damage (D2 Supercharge!), shots 2-3 miss (2),
+        // Hazardous D6 rolls [1, 4, 2] -> one 1 -> 3 Mortal Wounds (9W -> 6W)!
+        val hazRolls = intArrayOf(
+            4, 3, // Dark Pact 2D6 = 7 (pass 6+)
+            6, 1, // Shot 1: Hit=6 (Lethal auto-wound), Save=1 (fail -> D2 = 2 damage)
+            2, 2, 2, 2, 2, // Shots 2, 3, 4, 5, 6 miss (BS 3+)
+            1, 4, 2  // 3 Hazardous D6 rolls: one 1 -> 3 MW!
+        )
+        var hazIdx = 0
+        val hazRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (hazIdx < hazRolls.size) hazRolls[hazIdx] else 4
+                hazIdx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val hazOutcome = TacticalRules.resolveAttack(
+            attacker = bikers,
+            primaryTarget = marineTarget,
+            allUnits = listOf(bikers, marineTarget),
+            mode = WeaponMode.AUX_RANGED,
+            map = openMap,
+            rng = hazRng,
+            darkPactChoice = com.example.model.DarkPactChoice.LETHAL_HITS
+        )
+        assertEquals(2, hazOutcome.totalDamageDealt) // D2 Supercharge damage!
+        assertEquals(6, hazOutcome.updatedAttacker.totalWounds) // 9W - 3 MW = 6W
+        val hazStep = hazOutcome.logEntries.first().steps.firstOrNull { it.phaseName == "HAZARDOUS" }
+        assertNotNull(hazStep)
+        assertEquals(3, hazStep!!.rolled)
+        assertEquals(1, hazStep.failed)
+
+        // When superchargeEnabled = false, Hazardous is NOT rolled and base D1 stats apply
+        val stdBikers = bikers.copy(superchargeEnabled = false)
+        assertFalse(TacticalRules.weaponHazardous(stdBikers, WeaponMode.AUX_RANGED))
+        assertEquals(7, TacticalRules.weaponStrength(stdBikers, WeaponMode.AUX_RANGED))
+        assertEquals(2, TacticalRules.weaponAp(stdBikers, WeaponMode.AUX_RANGED))
+        val stdAuxPreview = TacticalRules.canTarget(stdBikers, marineTarget, WeaponMode.AUX_RANGED, openMap, listOf(stdBikers, marineTarget))!!
+        assertFalse(stdAuxPreview.superchargeApplied)
+        assertFalse(stdAuxPreview.hazardous)
+        var stdIdx = 0
+        val stdRolls = intArrayOf(4, 3, 6, 1, 2, 2)
+        val stdRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (stdIdx < stdRolls.size) stdRolls[stdIdx] else 4
+                stdIdx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val stdOutcome = TacticalRules.resolveAttack(
+            attacker = stdBikers,
+            primaryTarget = marineTarget,
+            allUnits = listOf(stdBikers, marineTarget),
+            mode = WeaponMode.AUX_RANGED,
+            map = openMap,
+            rng = stdRng,
+            darkPactChoice = com.example.model.DarkPactChoice.LETHAL_HITS
+        )
+        assertEquals(1, stdOutcome.totalDamageDealt) // Standard Plasma gun D1!
+        assertEquals(9, stdOutcome.updatedAttacker.totalWounds) // No Hazardous damage!
+        assertNull(stdOutcome.logEntries.first().steps.firstOrNull { it.phaseName == "HAZARDOUS" })
     }
 }
 

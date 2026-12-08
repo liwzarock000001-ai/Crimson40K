@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.model.ChaosBikerWeaponChoice
 import com.example.model.ChaosLordWeaponChoice
 import com.example.model.LegionaryWeaponChoice
 import com.example.model.TerminatorWeaponChoice
@@ -88,6 +89,7 @@ fun StatEditDialog(
     val isWarrior = template.archetype == UnitArchetype.WARRIOR
     val isTerminator = template.archetype == UnitArchetype.TERMINATOR
     val isLegionary = template.archetype == UnitArchetype.LEGIONARY
+    val isChaosBiker = template.archetype == UnitArchetype.CHAOS_BIKER
 
     // Core unit profile
     var points by remember(template.id) { mutableStateOf(template.points.toString()) }
@@ -242,6 +244,10 @@ fun StatEditDialog(
         mutableStateOf(template.chaosLordWeaponChoice ?: ChaosLordWeaponChoice.HAMMER_PISTOL)
     }
     var chaosLordMenuExpanded by remember { mutableStateOf(false) }
+    var chaosBikerChoice by remember(template.id) {
+        mutableStateOf(template.chaosBikerWeapon ?: ChaosBikerWeaponChoice.PLASMA_GUN)
+    }
+    var bikerWeaponMenuExpanded by remember { mutableStateOf(false) }
     var legionaryWeapon by remember(template.id) {
         mutableStateOf(
             template.legionaryWeapon
@@ -582,7 +588,7 @@ fun StatEditDialog(
                                 // Slot 2: Secondary / Pistol (0/1)
                                 Text("SLOT 2: SECONDARY / PISTOL (CHOOSE 1)", style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
                                 val slot2Options = listOf(
-                                    "plasma_pistol" to "Plasma pistol (12\" 1A BS2+ S8 AP-3 D2)",
+                                    "plasma_pistol" to "Plasma pistol (12\" 1A BS2+ S7 AP-2 D1 • SC: S8 AP-3 D2 Haz)",
                                     "power_fist" to "Power fist (5A WS3+ S8 AP-2 D2 Melee)"
                                 )
                                 slot2Options.forEach { (key, label) ->
@@ -681,6 +687,65 @@ fun StatEditDialog(
                                 TwoFieldRow("Melee Attacks (A)", legChainA, { legChainA = it }, "Weapon WS (2-6+)", legChainWs, { legChainWs = it })
                                 TwoFieldRow("Strength S (1-20)", legChainS, { legChainS = it }, "Armor Pen (0-5)", legChainAp, { legChainAp = it })
                                 TwoFieldRow("Melee Damage (D)", legChainD, { legChainD = it }, "Sustained Hits X (0-6)", legChainSus, { legChainSus = it })
+                            }
+
+                            isChaosBiker -> {
+                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
+                                Text("CHAOS BIKERS WARGEAR (EACH SQUAD CAN OVERRIDE)", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                ExposedDropdownMenuBox(
+                                    expanded = bikerWeaponMenuExpanded,
+                                    onExpandedChange = { bikerWeaponMenuExpanded = it }
+                                ) {
+                                    OutlinedTextField(
+                                        value = chaosBikerChoice.label,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        shape = grimdarkBevelShape(4.dp),
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bikerWeaponMenuExpanded) },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = InputDark,
+                                            unfocusedContainerColor = InputDark,
+                                            focusedBorderColor = pal.trimBorder,
+                                            unfocusedBorderColor = BorderSteel,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                            .fillMaxWidth()
+                                            .testTag("chaos_biker_weapon_dropdown")
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = bikerWeaponMenuExpanded,
+                                        onDismissRequest = { bikerWeaponMenuExpanded = false },
+                                        modifier = Modifier.background(CardSlate)
+                                    ) {
+                                        ChaosBikerWeaponChoice.entries.forEach { choice ->
+                                            DropdownMenuItem(
+                                                text = { Text(choice.label, color = TextPrimary) },
+                                                onClick = {
+                                                    chaosBikerChoice = choice
+                                                    bikerWeaponMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "Plasma Gun + Bolt Pistol loadout uses Close combat weapon (3A S4 AP0 D1); Chainsword loadout upgrades melee (4A S5 AP-1 D1). Turbo-Boost grants +1S Melee on Charge.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = WarmAmber
+                                )
+                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
+                                Text("MAIN RANGED: ${template.mainWeaponName.uppercase()} (RAPID FIRE ${template.mainRapidFire})", style = MaterialTheme.typography.labelMedium, color = ImperialGold)
+                                TwoFieldRow("Attack Range (Tiles)", range, { range = it }, "Attacks / Model (A)", attacksPerModel, { attacksPerModel = it })
+                                TwoFieldRow("Ballistic BS (2-6+)", ballisticSkill, { ballisticSkill = it }, "Strength S (1-20)", strength, { strength = it })
+                                TwoFieldRow("Armor Pen (0-5)", armorPen, { armorPen = it }, "Ranged Damage (D)", damage, { damage = it })
+                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
+                                Text("MELEE WEAPON: ${template.effectiveMeleeWeaponName.uppercase()} (2CM)", style = MaterialTheme.typography.labelMedium, color = WarmAmber)
+                                TwoFieldRow("Melee Attacks (A)", meleeAttacks, { meleeAttacks = it }, "Melee WS (2-6+)", meleeWeaponSkill, { meleeWeaponSkill = it })
+                                TwoFieldRow("Melee Strength S", meleeStrength, { meleeStrength = it }, "Melee Pen (0-5)", meleeArmorPen, { meleeArmorPen = it })
+                                TwoFieldRow("Melee Damage (D)", meleeDamage, { meleeDamage = it }, "Sustained Hits X (0-6)", meleeSustainedHits, { meleeSustainedHits = it })
                             }
 
                             isRangedNow -> {
@@ -954,6 +1019,40 @@ fun StatEditDialog(
                                             chaosLordWeaponChoice = chaosLordChoice,
                                             chaosLordWeapons = listOf(chaosLordChoice.slot1, chaosLordChoice.slot2)
                                         ).resolveWeaponOption(chaosLordChoice.name)
+                                    }
+
+                                    isChaosBiker -> {
+                                        val finalRange = range.toIntOrNull()?.coerceIn(2, 12) ?: template.range
+                                        val savedBs = ballisticSkill.toIntOrNull()?.coerceIn(2, 6) ?: template.ballisticSkill
+                                        val savedMainA = attacksPerModel.toIntOrNull()?.coerceIn(1, 10) ?: template.attacksPerModel
+                                        val savedMainS = strength.toIntOrNull()?.coerceIn(1, 20) ?: template.strength
+                                        val savedMainAp = armorPen.toIntOrNull()?.coerceIn(0, 5) ?: template.armorPen
+                                        val savedMainD = damage.toIntOrNull()?.coerceIn(1, 500) ?: template.damage
+                                        val savedMeleeA = meleeAttacks.toIntOrNull()?.coerceIn(1, 10) ?: template.effectiveMeleeAttacks
+                                        val savedMeleeWs = meleeWeaponSkill.toIntOrNull()?.coerceIn(2, 6) ?: template.effectiveMeleeWeaponSkill
+                                        val savedMeleeS = meleeStrength.toIntOrNull()?.coerceIn(1, 20) ?: template.effectiveMeleeStrength
+                                        val savedMeleeAp = meleeArmorPen.toIntOrNull()?.coerceIn(0, 5) ?: template.effectiveMeleeArmorPen
+                                        val savedMeleeD = meleeDamage.toIntOrNull()?.coerceIn(1, 500) ?: template.effectiveMeleeDamage
+                                        val savedMeleeSus = meleeSustainedHits.toIntOrNull()?.coerceIn(0, 6) ?: template.effectiveMeleeSustainedHits
+                                        val updatedMain = baseSaved.copy(
+                                            range = finalRange,
+                                            attacksPerModel = savedMainA,
+                                            ballisticSkill = savedBs,
+                                            strength = savedMainS,
+                                            armorPen = savedMainAp,
+                                            damage = savedMainD,
+                                            meleeAttacks = savedMeleeA,
+                                            meleeWeaponSkill = savedMeleeWs,
+                                            meleeStrength = savedMeleeS,
+                                            meleeArmorPen = savedMeleeAp,
+                                            meleeDamage = savedMeleeD,
+                                            meleeSustainedHits = savedMeleeSus
+                                        )
+                                        if (chaosBikerChoice != template.chaosBikerWeapon) {
+                                            updatedMain.resolveWeaponOption(chaosBikerChoice.name)
+                                        } else {
+                                            updatedMain.copy(chaosBikerWeapon = chaosBikerChoice)
+                                        }
                                     }
 
                                     else -> {
