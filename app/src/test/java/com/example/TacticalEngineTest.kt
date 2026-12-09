@@ -6885,12 +6885,25 @@ class TacticalEngineTest {
         assertTrue(invalidFour.validationWarning!!.contains("Blood Slaughterer"))
         assertFalse(invalidFour.canDeploy)
 
-        // 3D fallback & GLB mesh load
-        val sculpted = UnitMeshSculptor3D.build(UnitArchetype.BLOOD_SLAUGHTERER)
-        assertTrue("Procedural Blood Slaughterer mesh should have vertices", sculpted.vertexCount > 0)
+        // 3D GLB mesh load (decimated Blood.Slaughterer.glb with embedded texture & UVs, no fallback)
+        com.example.ui.battle.MeshCatalog3D.evictUnitMesh(UnitArchetype.BLOOD_SLAUGHTERER, "")
         val mesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.BLOOD_SLAUGHTERER, "")
-        assertTrue("Blood Slaughterer GLB should load real geometry", mesh.vertexCount > 10_000)
+        assertTrue("Blood Slaughterer GLB should load real high-detail geometry (got ${mesh.vertexCount})", mesh.vertexCount > 200_000)
+        assertNotNull("Blood.Slaughterer.glb embedded baseColorTexture should load", mesh.textureBytes)
+        assertNotNull("Blood.Slaughterer.glb UV coordinates should load", mesh.texCoords)
         assertEquals(0, mesh.data.size % 10)
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var i = 0
+        while (i < mesh.data.size) {
+            val y = mesh.data[i + 1]
+            assertTrue(mesh.data[i].isFinite() && y.isFinite() && mesh.data[i + 2].isFinite())
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            i += 10
+        }
+        assertEquals(0f, minY, 0.005f)
+        assertEquals(1.06f, maxY - minY, 0.02f)
     }
 
     @Test
