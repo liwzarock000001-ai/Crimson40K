@@ -17,7 +17,6 @@ import com.example.model.TerminatorWeaponChoice
 import com.example.model.UnitArchetype
 import com.example.model.UnitRoleCategory
 import com.example.model.UnitTemplate
-import com.example.model.WarriorWeaponChoice
 import com.example.model.WeaponMode
 import com.example.ui.battle.UnitMeshSculptor3D
 import org.junit.Assert.assertEquals
@@ -40,8 +39,8 @@ class TacticalEngineTest {
             uid = "u1",
             template = tpl,
             faction = Faction.MARINES,
-            x = 2,
-            y = 6,
+            x = 6,
+            y = 10,
             facing = Facing.EAST,
             totalWounds = tpl.maxTotalWounds,
             maxTotalWounds = tpl.maxTotalWounds,
@@ -49,15 +48,15 @@ class TacticalEngineTest {
         )
         val search = TacticalRules.computeReachableTiles(unit, map, listOf(unit))
         assertTrue(search.costs.isNotEmpty())
-        assertFalse(GridPos(4, 4) in search.costs) // PILLAR
-        assertFalse(GridPos(2, 6) in search.costs) // Start tile excluded
+        assertFalse(GridPos(8, 10) in search.costs) // PILLAR
+        assertFalse(GridPos(6, 10) in search.costs) // Start tile excluded
     }
 
     @Test
     fun flankingAndRearCoverTagDetection() {
         val map = MapGenerator.generateSectorMap(1L)
         val marineTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
-        val xenosTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val xenosTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         val attacker = BattleUnit(
             uid = "m1",
@@ -163,7 +162,7 @@ class TacticalEngineTest {
     fun tabletopTargetPreviewDistinguishesBsAndWs() {
         val map = MapGenerator.generateSectorMap(1L)
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         val rangedMarine = BattleUnit("m", intercessorTpl, Faction.MARINES, 0, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
         val meleeMarine = BattleUnit("m_adj", intercessorTpl, Faction.MARINES, 4, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
@@ -174,13 +173,13 @@ class TacticalEngineTest {
         assertFalse(rangedPreview!!.isMelee)
         // Intercessor BS 3+ with stationary (+1) => 2+
         assertEquals(2, rangedPreview.hitRollNeeded)
-        assertEquals(5, rangedPreview.targetToughness)
+        assertEquals(4, rangedPreview.targetToughness)
 
         val meleePreview = TacticalRules.canTarget(warrior, meleeMarine, WeaponMode.MAIN, map, listOf(warrior, meleeMarine))
         assertNotNull(meleePreview)
         assertTrue(meleePreview!!.isMelee)
-        assertEquals(3, meleePreview.hitRollNeeded) // Warrior WS 3+
-        assertEquals(4, meleePreview.woundRollNeeded) // S5 vs T5 => 4+
+        assertEquals(2, meleePreview.hitRollNeeded) // Genestealer WS 2+
+        assertEquals(5, meleePreview.woundRollNeeded) // S4 vs T5 => 5+
     }
 
     @Test
@@ -225,8 +224,9 @@ class TacticalEngineTest {
         assertEquals(4.5f, tapPreview!!.distanceCm, 0.05f)
         assertEquals(3.5f, tapPreview.targetX, 0.05f)
 
-        // Tapping directly inside/against PILLAR at (4, 4) should be blocked
-        val blockedWall = TacticalRules.computeCmMovePreview(marine, 4.0f, 4.0f, listOf(marine), map)
+        // Tapping directly inside/against PILLAR at (8, 10) should be blocked
+        val nearPillar = marine.copy(x = 6, y = 10, worldX = 6.0f, worldY = 10.0f)
+        val blockedWall = TacticalRules.computeCmMovePreview(nearPillar, 8.0f, 10.0f, listOf(nearPillar), map)
         assertEquals(null, blockedWall)
     }
 
@@ -235,7 +235,7 @@ class TacticalEngineTest {
         val map = MapGenerator.generateSectorMap(1L)
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
         val assaultTpl = DefaultCatalog.defaultTemplates.first { it.id == "assault_intercessors" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         val shooter = BattleUnit("m1", intercessorTpl, Faction.MARINES, 0, 5, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
         val brawler = BattleUnit("m2", assaultTpl, Faction.MARINES, 4, 6, Facing.EAST, assaultTpl.maxTotalWounds, assaultTpl.maxTotalWounds, 18f)
@@ -332,7 +332,7 @@ class TacticalEngineTest {
     fun chargeComputesEngagementSpotAndEnablesMeleeForChargedUnits() {
         val map = MapGenerator.generateSectorMap(1L)
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         val charger = BattleUnit("m1", intercessorTpl, Faction.MARINES, 5, 8, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 0f)
         val enemy = BattleUnit("x1", warriorTpl, Faction.XENOS, 10, 8, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
@@ -404,7 +404,7 @@ class TacticalEngineTest {
         val map = MapGenerator.generateSectorMap(1L)
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" } // has Bolt Pistol
         val hellblasterTpl = DefaultCatalog.defaultTemplates.first { it.id == "hellblasters" } // has Plasma Pistol
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         // Intercessor engaged with adjacent Warrior at (3,6), plus distant Warrior at (6,6)
         val intercessor = BattleUnit("m1", intercessorTpl, Faction.MARINES, 2, 6, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 15f)
@@ -453,7 +453,7 @@ class TacticalEngineTest {
     fun meleeCounterAttackUsesSurvivingModelsWeaponStats() {
         val map = MapGenerator.generateSectorMap(1L)
         val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         // Terminator squad (5x 4W = 20W, reduced to 12W -> 3 surviving models) attacks adjacent Warrior
         val attacker = BattleUnit("m1", termiTpl, Faction.MARINES, 2, 6, Facing.EAST, 12, termiTpl.maxTotalWounds, 12f)
@@ -497,13 +497,27 @@ class TacticalEngineTest {
         assertEquals(null, TacticalRules.canTarget(adjMarine, cloakedLeaper, WeaponMode.MAIN, map, listOf(adjMarine, cloakedLeaper)))
         assertEquals(null, TacticalRules.findChargeEngagementSpot(shooter, cloakedLeaper, listOf(shooter, cloakedLeaper), map))
         assertEquals(null, TacticalRules.resolveMeleeCounterAttack(adjMarine, cloakedLeaper, map, Random(1)))
+
+        // Cloaked Leaper cannot Move, Advance, or Charge while stealth is active
+        assertFalse(cloakedLeaper.canAdvance)
+        assertFalse(cloakedLeaper.canCharge)
+        assertFalse(TacticalRules.canAdvance(cloakedLeaper, listOf(shooter, cloakedLeaper)))
+        assertEquals(null, TacticalRules.computeCmMovePreview(cloakedLeaper, 8f, 6f, listOf(shooter, cloakedLeaper), map))
+        assertEquals(null, TacticalRules.computeForwardCmPreview(cloakedLeaper, 6f, listOf(shooter, cloakedLeaper), map))
+        assertTrue(TacticalRules.computeReachableTiles(cloakedLeaper, map, listOf(shooter, cloakedLeaper)).costs.isEmpty())
+        assertEquals(null, TacticalRules.findChargeEngagementSpot(cloakedLeaper, shooter, listOf(shooter, cloakedLeaper), map))
+
+        // Uncloaked Leaper engaged in melee cannot activate Chameleonic Cloak
+        assertTrue(TacticalRules.isEngagedInMelee(leaper, listOf(adjMarine, leaper)))
+        assertFalse(TacticalRules.canUseMode(leaper, WeaponMode.SKILL, listOf(adjMarine, leaper)))
+        assertEquals(null, TacticalRules.activateSelfSkillIfApplicable(leaper, listOf(adjMarine, leaper)))
     }
 
     @Test
     fun chargeRespectsMax12CmPerPipDistance() {
         val map = MapGenerator.generateSectorMap(1L)
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         // 4 tiles = 12.0 cm center-to-center; adjacent engagement spot sits ~1.1 tiles from enemy (<= 12 cm) -> valid
         val chargerNear = BattleUnit("m_near", intercessorTpl, Faction.MARINES, 5, 8, Facing.EAST, intercessorTpl.maxTotalWounds, intercessorTpl.maxTotalWounds, 0f)
@@ -523,7 +537,7 @@ class TacticalEngineTest {
         val map = MapGenerator.generateSectorMap(1L)
         val assaultTpl = DefaultCatalog.defaultTemplates.first { it.id == "assault_intercessors" }
         val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         // Adjacent squads -> outer models within 2.0cm -> WITHIN melee reach
         val closeMarine = BattleUnit("m1", assaultTpl, Faction.MARINES, 2, 6, Facing.EAST, assaultTpl.maxTotalWounds, assaultTpl.maxTotalWounds, 18f)
@@ -573,6 +587,38 @@ class TacticalEngineTest {
         assertEquals(4, termiTpl.woundsPerModel)
         assertEquals(8, termiTpl.strength)
         assertEquals(3, termiTpl.damage)
+        assertTrue(termiTpl.mainDevastatingWounds)
+        assertTrue(termiTpl.terminatorHammerProfile?.devastatingWounds == true)
+        assertFalse(termiTpl.terminatorClawsProfile?.devastatingWounds == true)
+
+        val resolvedClaws = termiTpl.resolveWeaponOption(com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS.name)
+        assertFalse(resolvedClaws.mainDevastatingWounds)
+        val resolvedHammer = resolvedClaws.resolveWeaponOption(com.example.model.TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD.name)
+        assertTrue(resolvedHammer.mainDevastatingWounds)
+
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val targetTpl = DefaultCatalog.defaultTemplates.first { it.id == "dreadnought" }
+        val termiUnit = BattleUnit("t_dw", termiTpl, Faction.MARINES, 4, 10, Facing.EAST, 4, termiTpl.maxTotalWounds, 12f) // 1 model -> 3 attacks
+        val dreadTarget = BattleUnit("d_dw", targetTpl, Faction.XENOS, 5, 10, Facing.WEST, targetTpl.maxTotalWounds, targetTpl.maxTotalWounds, 0f)
+        val preview = TacticalRules.canTarget(termiUnit, dreadTarget, WeaponMode.MAIN, openMap, listOf(termiUnit, dreadTarget))!!
+        assertTrue(preview.devastatingWounds)
+
+        // Attack 1: Hit 4 (WS3+), Wound 6 (Crit -> Devastating Wounds 3 MW bypassing Sv2+/4+); Attacks 2-3 miss (Hit 1)
+        val dwRolls = intArrayOf(4, 6, 1, 1)
+        var dwIdx = 0
+        val dwRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (dwIdx < dwRolls.size) dwRolls[dwIdx] else 1
+                dwIdx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val dwOutcome = TacticalRules.resolveAttack(termiUnit, dreadTarget, listOf(termiUnit, dreadTarget), WeaponMode.MAIN, openMap, dwRng)
+        assertEquals(3, dwOutcome.totalDamageDealt)
+        val saveStep = dwOutcome.logEntries.first().steps.firstOrNull { it.phaseName == "SAVE" }
+        assertEquals("NO SAVE (DEV WOUNDS)", saveStep?.stepLabel)
+        assertEquals(0, saveStep?.rolled)
 
         val clawsTpl = termiTpl.copy(
             terminatorWeapon = com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS,
@@ -836,11 +882,11 @@ class TacticalEngineTest {
     fun meleeEngagementLocksMovementAdvanceChargeTeleportAndAiUntilEnemyDies() {
         val map = MapGenerator.generateSectorMap(1L)
         val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         val engagedTermi = BattleUnit("m1", termiTpl, Faction.MARINES, 2, 6, Facing.EAST, termiTpl.maxTotalWounds, termiTpl.maxTotalWounds, 12f)
-        val engagedFoe = BattleUnit("x1", warriorTpl, Faction.XENOS, 3, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
-        val distantFoe = BattleUnit("x2", warriorTpl, Faction.XENOS, 7, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f)
+        val engagedFoe = BattleUnit("x1", warriorTpl, Faction.XENOS, 3, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f, skillCooldownLeft = 2)
+        val distantFoe = BattleUnit("x2", warriorTpl, Faction.XENOS, 7, 6, Facing.WEST, warriorTpl.maxTotalWounds, warriorTpl.maxTotalWounds, 15f, skillCooldownLeft = 2)
         val engagedUnits = listOf(engagedTermi, engagedFoe, distantFoe)
 
         assertTrue(TacticalRules.isEngagedInMelee(engagedTermi, engagedUnits))
@@ -865,29 +911,30 @@ class TacticalEngineTest {
     }
 
     @Test
-    fun sectorMapExpandedBy50PercentTo36x32AndDeploymentZonesCover3BorderColumns() {
-        assertEquals(36, MapGenerator.GRID_W)
-        assertEquals(32, MapGenerator.GRID_H)
+    fun sectorMapExpanded2xTo72x64AndDeploymentZonesCover6BorderColumns() {
+        assertEquals(72, MapGenerator.GRID_W)
+        assertEquals(64, MapGenerator.GRID_H)
+        assertEquals(6, MapGenerator.DEPLOY_COLS)
         val map = MapGenerator.generateSectorMap(99L)
-        assertEquals(32, map.size)
-        assertEquals(36, map[0].size)
+        assertEquals(64, map.size)
+        assertEquals(72, map[0].size)
 
-        // Team 0 (West) occupies columns 0..2 and must be 100% walkable
-        assertTrue(TacticalRules.isWithinDeploymentZone(0, 16, 0))
-        assertTrue(TacticalRules.isWithinDeploymentZone(2, 16, 0))
-        assertFalse(TacticalRules.isWithinDeploymentZone(3, 16, 0))
-        assertFalse(TacticalRules.isWithinDeploymentZone(34, 16, 0))
-        assertFalse(TacticalRules.isWithinDeploymentZone(-1, 16, 0))
+        // Team 0 (West) occupies columns 0..5 and must be 100% walkable
+        assertTrue(TacticalRules.isWithinDeploymentZone(0, 32, 0))
+        assertTrue(TacticalRules.isWithinDeploymentZone(5, 32, 0))
+        assertFalse(TacticalRules.isWithinDeploymentZone(6, 32, 0))
+        assertFalse(TacticalRules.isWithinDeploymentZone(68, 32, 0))
+        assertFalse(TacticalRules.isWithinDeploymentZone(-1, 32, 0))
 
-        // Team 1 (East) occupies columns 33..35 and must be 100% walkable
-        assertTrue(TacticalRules.isWithinDeploymentZone(33, 16, 1))
-        assertTrue(TacticalRules.isWithinDeploymentZone(35, 16, 1))
-        assertFalse(TacticalRules.isWithinDeploymentZone(32, 16, 1))
-        assertFalse(TacticalRules.isWithinDeploymentZone(1, 16, 1))
-        assertFalse(TacticalRules.isWithinDeploymentZone(36, 16, 1))
+        // Team 1 (East) occupies columns 66..71 and must be 100% walkable
+        assertTrue(TacticalRules.isWithinDeploymentZone(66, 32, 1))
+        assertTrue(TacticalRules.isWithinDeploymentZone(71, 32, 1))
+        assertFalse(TacticalRules.isWithinDeploymentZone(65, 32, 1))
+        assertFalse(TacticalRules.isWithinDeploymentZone(2, 32, 1))
+        assertFalse(TacticalRules.isWithinDeploymentZone(72, 32, 1))
 
         for (y in 0 until MapGenerator.GRID_H) {
-            for (x in listOf(0, 1, 2, 33, 34, 35)) {
+            for (x in listOf(0, 1, 2, 3, 4, 5, 66, 67, 68, 69, 70, 71)) {
                 assertTrue("Deployment tile ($x,$y) must be walkable", MapGenerator.isWalkable(map[y][x]))
             }
         }
@@ -1094,74 +1141,27 @@ class TacticalEngineTest {
     @Test
     fun weaponProfilesAreCompletelyIndependentPerWeapon() {
         val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
-        val baseWarrior = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
-        val editedMelee = baseWarrior.warriorMeleeProfile!!.copy(attacksPerModel = 6, strength = 7, sustainedHits = 2)
-        val editedRanged = baseWarrior.warriorRangedProfile!!.copy(attacksPerModel = 4, strength = 6, range = 6)
+        val baseTermi = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
+        val editedHammer = baseTermi.terminatorHammerProfile!!.copy(attacksPerModel = 5, strength = 9)
+        val editedClaws = baseTermi.terminatorClawsProfile!!.copy(attacksPerModel = 7, strength = 6)
 
-        val warriorSaved = baseWarrior.copy(
-            weaponChoice = WarriorWeaponChoice.FLESHBORER,
-            range = editedRanged.range,
-            attacksPerModel = editedRanged.attacksPerModel,
-            ballisticSkill = editedRanged.skill,
-            weaponSkill = editedMelee.skill,
-            strength = editedRanged.strength,
-            armorPen = editedRanged.armorPen,
-            damage = editedRanged.damage,
-            mainWeaponName = editedRanged.name,
-            mainSustainedHits = editedRanged.sustainedHits,
-            meleeWeaponName = editedMelee.name,
-            meleeAttacks = editedMelee.attacksPerModel,
-            meleeWeaponSkill = editedMelee.skill,
-            meleeStrength = editedMelee.strength,
-            meleeArmorPen = editedMelee.armorPen,
-            meleeDamage = editedMelee.damage,
-            meleeSustainedHits = editedMelee.sustainedHits,
-            warriorMeleeProfile = editedMelee,
-            warriorRangedProfile = editedRanged
+        val termiSaved = baseTermi.copy(
+            terminatorWeapon = TerminatorWeaponChoice.LIGHTNING_CLAWS,
+            attacksPerModel = editedClaws.attacksPerModel,
+            weaponSkill = editedClaws.skill,
+            strength = editedClaws.strength,
+            armorPen = editedClaws.armorPen,
+            damage = editedClaws.damage,
+            mainWeaponName = editedClaws.name,
+            terminatorHammerProfile = editedHammer,
+            terminatorClawsProfile = editedClaws
         )
 
-        // Ranged Fleshborer active while Boneswords melee stats remain completely independent
-        assertEquals(6, warriorSaved.warriorMeleeProfile?.attacksPerModel)
-        assertEquals(7, warriorSaved.warriorMeleeProfile?.strength)
-        assertEquals(2, warriorSaved.warriorMeleeProfile?.sustainedHits)
-        assertEquals(4, warriorSaved.warriorRangedProfile?.attacksPerModel)
-        assertEquals(6, warriorSaved.warriorRangedProfile?.strength)
-        assertEquals(6, warriorSaved.warriorRangedProfile?.range)
-        assertEquals(0, warriorSaved.warriorRangedProfile?.sustainedHits)
-
-        val warriorUnit = BattleUnit(
-            uid = "u_war",
-            template = warriorSaved,
-            faction = Faction.XENOS,
-            x = 5,
-            y = 10,
-            facing = Facing.EAST,
-            totalWounds = warriorSaved.maxTotalWounds,
-            maxTotalWounds = warriorSaved.maxTotalWounds,
-            moveCmLeft = 0f
-        )
-        val marineTarget = BattleUnit(
-            uid = "u_mar_near",
-            template = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" },
-            faction = Faction.MARINES,
-            x = 6,
-            y = 10,
-            facing = Facing.WEST,
-            totalWounds = 10,
-            maxTotalWounds = 10,
-            moveCmLeft = 0f
-        )
-        val marineFar = marineTarget.copy(uid = "u_mar_far", x = 10, y = 10, worldX = 10f, worldY = 10f)
-        val warriorMeleePreview = TacticalRules.canTarget(warriorUnit, marineTarget, WeaponMode.MAIN, openMap, listOf(warriorUnit, marineTarget))!!
-        val warriorRangedPreview = TacticalRules.canTarget(warriorUnit, marineFar, WeaponMode.MAIN, openMap, listOf(warriorUnit, marineFar))!!
-        assertTrue(warriorMeleePreview.isMelee)
-        assertEquals(18, warriorMeleePreview.attacksCount) // 3 models * 6A Boneswords
-        assertEquals(7, warriorMeleePreview.weaponStrength)
-        assertEquals(2, warriorMeleePreview.sustainedHits)
-        assertFalse(warriorRangedPreview.isMelee)
-        assertEquals(12, warriorRangedPreview.attacksCount) // 3 models * 4A Fleshborer
-        assertEquals(6, warriorRangedPreview.weaponStrength)
-        assertEquals(0, warriorRangedPreview.sustainedHits)
+        // Switching to Lightning Claws keeps Hammer & Shield profile completely independent
+        assertEquals(5, termiSaved.terminatorHammerProfile?.attacksPerModel)
+        assertEquals(9, termiSaved.terminatorHammerProfile?.strength)
+        assertEquals(7, termiSaved.terminatorClawsProfile?.attacksPerModel)
+        assertEquals(6, termiSaved.terminatorClawsProfile?.strength)
 
         // Ranged-main unit (Incursor) uses independent melee stats in close combat vs gun stats at range
         val customIncursorTpl = DefaultCatalog.defaultTemplates.first { it.id == "incursors" }.copy(
@@ -1189,7 +1189,7 @@ class TacticalEngineTest {
         )
         val nearEnemy = BattleUnit(
             uid = "u_near",
-            template = baseWarrior,
+            template = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" },
             faction = Faction.XENOS,
             x = 6,
             y = 10,
@@ -1290,6 +1290,8 @@ class TacticalEngineTest {
     fun allTwelveUnitsMatchWarhammer40k11thEditionStatsPointsAndMigrateOldConfigs() {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
         assertEquals(34, byId.size)
+        assertFalse(byId.containsKey("warriors"))
+        assertFalse(DefaultCatalog.defaultXenosRoster().any { it.templateId == "warriors" })
         assertTrue(
             "All Space Marines (Faction.MARINES) must have Toughness >= 5",
             DefaultCatalog.defaultTemplates.filter { it.faction == Faction.MARINES }.all { it.toughness >= 5 }
@@ -1452,19 +1454,6 @@ class TacticalEngineTest {
         assertEquals(8, hormagaunts.leadership)
         assertEquals(2, hormagaunts.objectiveControl)
         assertEquals(3, hormagaunts.attacksPerModel)
-
-        val warriors = byId.getValue("warriors")
-        assertEquals(75, warriors.points)
-        assertEquals(3, warriors.squadSize)
-        assertEquals(6, warriors.attacksPerModel) // 6A S5 AP-2 D1
-        assertEquals(1, warriors.damage)
-        assertEquals(7, warriors.leadership)
-        assertEquals(2, warriors.objectiveControl)
-        assertEquals("Deathspitter", warriors.warriorRangedProfile?.name)
-        assertEquals(5, warriors.warriorRangedProfile?.range)
-        assertEquals(3, warriors.warriorRangedProfile?.attacksPerModel)
-        assertEquals(1, warriors.warriorRangedProfile?.armorPen)
-        assertEquals(false, warriors.warriorRangedProfile?.assault)
 
         val carnifex = byId.getValue("carnifex")
         assertEquals(90, carnifex.points)
@@ -1680,7 +1669,7 @@ class TacticalEngineTest {
     fun diceLogCapturesStepByStepRollsPassesAndFailures() {
         val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
         val intercessorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
 
         val shooter = BattleUnit(
             uid = "m_log",
@@ -2897,7 +2886,6 @@ class TacticalEngineTest {
         assertEquals(com.example.model.UnitRoleCategory.INFANTRY, byId["bladeguard_veterans"]!!.category)
         assertEquals(com.example.model.UnitRoleCategory.INFANTRY, byId["terminators"]!!.category)
         assertEquals(com.example.model.UnitRoleCategory.INFANTRY, byId["chaos_terminator"]!!.category)
-        assertEquals(com.example.model.UnitRoleCategory.INFANTRY, byId["warriors"]!!.category)
         assertEquals(com.example.model.UnitRoleCategory.INFANTRY, byId["genestealers"]!!.category)
         assertEquals(com.example.model.UnitRoleCategory.INFANTRY, byId["von_ryans_leaper"]!!.category)
         assertEquals(com.example.model.UnitRoleCategory.INFANTRY, byId["biovores"]!!.category)
@@ -3169,11 +3157,9 @@ class TacticalEngineTest {
             this[10][6] = TerrainType.CRATER
         }
 
-        val warriorsTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
-        assertTrue(warriorsTpl.mainTwinLinked)
-        assertTrue(warriorsTpl.meleeTwinLinked)
-
         val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
+        val clawsTpl = termiTpl.resolveWeaponOption(TerminatorWeaponChoice.LIGHTNING_CLAWS.name)
+        assertTrue(clawsTpl.mainTwinLinked)
         assertTrue(termiTpl.terminatorClawsProfile?.twinLinked == true)
 
         val incursorTpl = DefaultCatalog.defaultTemplates.first { it.id == "incursors" }
@@ -3204,20 +3190,20 @@ class TacticalEngineTest {
         val preview = TacticalRules.canTarget(incursors, targetInCover, WeaponMode.MAIN, mapWithCover, listOf(incursors, targetInCover))!!
         assertEquals(CoverTag.OPEN, preview.coverTag)
 
-        // Tyranid Warriors melee Twin-Linked re-rolls failed Wound rolls
-        val warrior = BattleUnit(
-            uid = "u_war_tl",
-            template = warriorsTpl,
+        // Terminator Twin Lightning Claws melee Twin-Linked re-rolls failed Wound rolls
+        val clawsUnit = BattleUnit(
+            uid = "u_claws_tl",
+            template = clawsTpl,
             faction = Faction.XENOS,
             x = 5,
             y = 10,
             facing = Facing.WEST,
-            totalWounds = warriorsTpl.maxTotalWounds,
-            maxTotalWounds = warriorsTpl.maxTotalWounds,
+            totalWounds = clawsTpl.maxTotalWounds,
+            maxTotalWounds = clawsTpl.maxTotalWounds,
             moveCmLeft = 0f
         )
         val adjTarget = targetInCover.copy(x = 4, worldX = 4f, faction = Faction.MARINES)
-        val wPreview = TacticalRules.canTarget(warrior, adjTarget, WeaponMode.MAIN, openMap, listOf(warrior, adjTarget))!!
+        val wPreview = TacticalRules.canTarget(clawsUnit, adjTarget, WeaponMode.MAIN, openMap, listOf(clawsUnit, adjTarget))!!
         assertTrue(wPreview.twinLinked)
     }
 
@@ -3227,7 +3213,7 @@ class TacticalEngineTest {
         val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
         val bgTpl = byId.getValue("bladeguard_veterans")
         val dcTpl = byId.getValue("death_company_assault_intercessor")
-        val warriorTpl = byId.getValue("warriors")
+        val clawsTpl = byId.getValue("terminators").resolveWeaponOption(TerminatorWeaponChoice.LIGHTNING_CLAWS.name)
 
         // 1. Bladeguard (1 model left -> 4 attacks, Hit reroll 1s) vs Death Company (FNP 6+)
         val bg = BattleUnit(
@@ -3289,19 +3275,19 @@ class TacticalEngineTest {
         assertEquals(listOf(6, 3), fnpStep.diceValues)
         assertEquals(1, out.totalDamageDealt)
 
-        // 2. Twin-Linked wound reroll details on Tyranid Warrior (1 model left -> 6 attacks, Twin-Linked)
-        val warrior = BattleUnit(
-            uid = "u_war_rr",
-            template = warriorTpl,
+        // 2. Twin-Linked wound reroll details on Twin Lightning Claws Terminator (1 model left -> 6 attacks, Twin-Linked)
+        val clawsAttacker = BattleUnit(
+            uid = "u_claws_rr",
+            template = clawsTpl,
             faction = Faction.XENOS,
             x = 5,
             y = 10,
             facing = Facing.EAST,
             totalWounds = 3, // 1 model -> 6 attacks
-            maxTotalWounds = warriorTpl.maxTotalWounds,
+            maxTotalWounds = clawsTpl.maxTotalWounds,
             moveCmLeft = 0f
         )
-        // Warrior WS 3+, S5 vs T5 (4+): Atk 1: Hit 4, Wound 2 -> Twin-Linked reroll 6 (PASS!), Save 6 (saved); rest miss (Hit 1)
+        // Claws WS 3+, S5 vs T5 (4+): Atk 1: Hit 4, Wound 2 -> Twin-Linked reroll 6 (PASS!), Save 6 (saved); rest miss (Hit 1)
         val wSeq = intArrayOf(4, 2, 6, 6, 1, 1, 1, 1, 1)
         var wIdx = 0
         val wRng = object : Random() {
@@ -3309,7 +3295,7 @@ class TacticalEngineTest {
             override fun nextInt(from: Int, until: Int): Int = wSeq[wIdx++ % wSeq.size]
         }
         val marineDc = dc.copy(faction = Faction.MARINES)
-        val wOut = TacticalRules.resolveAttack(warrior, marineDc, listOf(warrior, marineDc), WeaponMode.MAIN, openMap, wRng)
+        val wOut = TacticalRules.resolveAttack(clawsAttacker, marineDc, listOf(clawsAttacker, marineDc), WeaponMode.MAIN, openMap, wRng)
         val wWoundStep = wOut.logEntries.first().steps.first { it.phaseName == "WOUND" }
         assertEquals(4, wWoundStep.targetNeeded)
         assertEquals(1, wWoundStep.rerolls.size)
@@ -3468,7 +3454,7 @@ class TacticalEngineTest {
         assertTrue(boltPreview!!.inRange)
         assertEquals(false, chainPreview?.inRange ?: false)
 
-        // Independent per-squad resolution on Terminators & Warriors does not mutate base templates
+        // Independent per-squad resolution on Terminators does not mutate base templates
         val termBase = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }
         val termHammer = termBase.resolveWeaponOption(com.example.model.TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD.name)
         val termClaws = termBase.resolveWeaponOption(com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS.name)
@@ -3604,11 +3590,11 @@ class TacticalEngineTest {
         val propCount = flat.count { MapGenerator.isProp(it) }
         assertTrue("Expected rich tabletop prop density (>= 90), got $propCount", propCount >= 90)
 
-        // Ensure units can still traverse from West deployment (1, 15) to Central Objective (17, 15)
+        // Ensure units can still traverse from West deployment (1, 31) to Central Objective (35, 31)
         val tpl = DefaultCatalog.defaultTemplates.first { it.id == "intercessors" }
-        val scout = BattleUnit("scout", tpl, Faction.MARINES, 1, 15, Facing.EAST, tpl.maxTotalWounds, tpl.maxTotalWounds, 90f)
-        val reach = TacticalRules.computeReachableTiles(scout, rows, listOf(scout), maxMpOverride = 40)
-        assertTrue("Central objective must remain reachable around props", GridPos(17, 15) in reach.costs)
+        val scout = BattleUnit("scout", tpl, Faction.MARINES, 1, 31, Facing.EAST, tpl.maxTotalWounds, tpl.maxTotalWounds, 150f)
+        val reach = TacticalRules.computeReachableTiles(scout, rows, listOf(scout), maxMpOverride = 60)
+        assertTrue("Central objective must remain reachable around props", GridPos(35, 31) in reach.costs)
 
         val sectorMap = com.example.model.SectorMap(42L, rows)
         val (floorMesh, obstaclesMesh) = com.example.ui.battle.MeshCatalog3D.buildStaticMapBatches(sectorMap)
@@ -5674,7 +5660,7 @@ class TacticalEngineTest {
             pistolIsPistol = false,
             pistolAttacks = 0
         )
-        val enemyTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val enemyTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         val attacker = BattleUnit(
             uid = "m_pistol",
@@ -5783,7 +5769,7 @@ class TacticalEngineTest {
         val hormaTpl = DefaultCatalog.defaultTemplates.first { it.id == "hormagaunts" }.copy(skillCooldown = 0)
         val geneTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }.copy(skillCooldown = 0)
         val termiTpl = DefaultCatalog.defaultTemplates.first { it.id == "terminators" }.copy(skillCooldown = 0)
-        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "warriors" }
+        val warriorTpl = DefaultCatalog.defaultTemplates.first { it.id == "genestealers" }
 
         val horma = BattleUnit("h1", hormaTpl, Faction.XENOS, 2, 5, Facing.EAST, hormaTpl.maxTotalWounds, hormaTpl.maxTotalWounds, 15f)
         val hormaAfter = TacticalRules.activateSelfSkillIfApplicable(horma, listOf(horma))
@@ -6833,6 +6819,234 @@ class TacticalEngineTest {
         assertEquals(1, stdOutcome.totalDamageDealt) // Standard Plasma gun D1!
         assertEquals(9, stdOutcome.updatedAttacker.totalWounds) // No Hazardous damage!
         assertNull(stdOutcome.logEntries.first().steps.firstOrNull { it.phaseName == "HAZARDOUS" })
+    }
+
+    @Test
+    fun bloodSlaughtererStatsSerializationAndMaxThreeCapWork() {
+        val bs = DefaultCatalog.defaultTemplates.first { it.id == "blood_slaughterer" }
+        assertEquals("Blood Slaughterer", bs.name)
+        assertEquals(Faction.BLACK_LEGION, bs.faction)
+        assertEquals(UnitArchetype.BLOOD_SLAUGHTERER, bs.archetype)
+        assertEquals(UnitRoleCategory.VEHICLE_MONSTER, bs.category)
+        assertEquals(160, bs.points)
+        assertEquals(1, bs.squadSize)
+        assertEquals(30, bs.moveCm) // M12"
+        assertEquals(9, bs.toughness)
+        assertEquals(3, bs.save)
+        assertEquals(5, bs.invulnSave)
+        assertEquals(10, bs.woundsPerModel)
+        assertEquals(6, bs.leadership)
+        assertEquals(3, bs.objectiveControl)
+        assertEquals(100, bs.baseDiameterMm)
+        assertEquals("Dark Pacts", bs.passiveName)
+
+        // Ranged weapon: Impaler harpoon Range 12" (4 tiles), A1, BS3+, S12, AP-2, D3, Anti-MONSTER 2+, Anti-VEHICLE 2+, Impaled
+        assertEquals("Impaler harpoon", bs.mainWeaponName)
+        assertEquals(4, bs.range)
+        assertEquals(1, bs.attacksPerModel)
+        assertEquals(3, bs.ballisticSkill)
+        assertEquals(12, bs.strength)
+        assertEquals(2, bs.armorPen)
+        assertEquals(3, bs.damage)
+        assertEquals(2, bs.mainAntiMonster)
+        assertEquals(2, bs.mainAntiVehicle)
+        assertTrue(bs.mainImpaled)
+
+        // Melee weapon: Slaughter blade A5, WS3+, S12, AP-3, D3
+        assertEquals("Slaughter blade", bs.meleeWeaponName)
+        assertEquals(5, bs.meleeAttacks)
+        assertEquals(3, bs.meleeWeaponSkill)
+        assertEquals(12, bs.meleeStrength)
+        assertEquals(3, bs.meleeArmorPen)
+        assertEquals(3, bs.meleeDamage)
+
+        // Included in default Black Legion roster
+        assertTrue(DefaultCatalog.defaultBlackLegionRoster().any { it.templateId == "blood_slaughterer" })
+
+        // Max 3 Blood Slaughterers per army in SetupUiState
+        val validThree = com.example.viewmodel.SetupUiState(
+            playerFaction = Faction.BLACK_LEGION,
+            enemyFaction = Faction.MARINES,
+            p1Roster = listOf(
+                RosterSlot("bs1", "blood_slaughterer"),
+                RosterSlot("bs2", "blood_slaughterer"),
+                RosterSlot("bs3", "blood_slaughterer")
+            ),
+            p3Roster = listOf(RosterSlot("m1", "intercessors")),
+            pointLimit = 1000
+        )
+        assertNull(validThree.validationWarning)
+        assertTrue(validThree.canDeploy)
+
+        val invalidFour = validThree.copy(
+            p1Roster = validThree.p1Roster + RosterSlot("bs4", "blood_slaughterer")
+        )
+        assertNotNull(invalidFour.validationWarning)
+        assertTrue(invalidFour.validationWarning!!.contains("Blood Slaughterer"))
+        assertFalse(invalidFour.canDeploy)
+
+        // 3D fallback & GLB mesh load
+        val sculpted = UnitMeshSculptor3D.build(UnitArchetype.BLOOD_SLAUGHTERER)
+        assertTrue("Procedural Blood Slaughterer mesh should have vertices", sculpted.vertexCount > 0)
+        val mesh = com.example.ui.battle.MeshCatalog3D.getUnitMesh(UnitArchetype.BLOOD_SLAUGHTERER, "")
+        assertTrue("Blood Slaughterer GLB should load real geometry", mesh.vertexCount > 10_000)
+        assertEquals(0, mesh.data.size % 10)
+    }
+
+    @Test
+    fun bloodSlaughtererAutoAdvanceImpalerHarpoonAntiTagsAndImpaledWork() {
+        val openMap = Array(MapGenerator.GRID_H) { Array(MapGenerator.GRID_W) { TerrainType.OPEN } }
+        val byId = DefaultCatalog.defaultTemplates.associateBy { it.id }
+        val bsTpl = byId.getValue("blood_slaughterer")
+        val carnifexTpl = byId.getValue("carnifex")
+        val dreadTpl = byId.getValue("dreadnought")
+        val marineTpl = byId.getValue("intercessors")
+
+        val slaughterer = BattleUnit(
+            uid = "bs_1",
+            template = bsTpl,
+            faction = Faction.BLACK_LEGION,
+            x = 4,
+            y = 10,
+            facing = Facing.EAST,
+            totalWounds = bsTpl.maxTotalWounds,
+            maxTotalWounds = bsTpl.maxTotalWounds,
+            moveCmLeft = bsTpl.moveCm.toFloat(),
+            ownerPlayerId = "p1"
+        )
+        val carnifex = BattleUnit(
+            uid = "mon_1",
+            template = carnifexTpl,
+            faction = Faction.XENOS,
+            x = 7,
+            y = 10,
+            facing = Facing.WEST,
+            totalWounds = carnifexTpl.maxTotalWounds,
+            maxTotalWounds = carnifexTpl.maxTotalWounds,
+            moveCmLeft = carnifexTpl.moveCm.toFloat(),
+            ownerPlayerId = "AI"
+        )
+        val dread = BattleUnit(
+            uid = "veh_1",
+            template = dreadTpl,
+            faction = Faction.MARINES,
+            x = 7,
+            y = 12,
+            facing = Facing.WEST,
+            totalWounds = dreadTpl.maxTotalWounds,
+            maxTotalWounds = dreadTpl.maxTotalWounds,
+            moveCmLeft = dreadTpl.moveCm.toFloat(),
+            ownerPlayerId = "AI"
+        )
+        val infantry = BattleUnit(
+            uid = "inf_1",
+            template = marineTpl,
+            faction = Faction.MARINES,
+            x = 7,
+            y = 8,
+            facing = Facing.WEST,
+            totalWounds = marineTpl.maxTotalWounds,
+            maxTotalWounds = marineTpl.maxTotalWounds,
+            moveCmLeft = marineTpl.moveCm.toFloat(),
+            ownerPlayerId = "AI"
+        )
+
+        // Dark Pacts passive active; Relentless Slaughter is auto-only (no SKILL button)
+        assertTrue(TacticalRules.hasDarkPactPassive(slaughterer))
+        assertFalse(TacticalRules.canUseMode(slaughterer, WeaponMode.SKILL, listOf(slaughterer, carnifex)))
+
+        // Auto Advance: no Advance roll, +6" (6f cm) even if impaled
+        val autoAdv = TacticalRules.resolveAdvance(slaughterer, Random(1))
+        assertTrue(autoAdv.isAutoNoRoll)
+        assertEquals(6, autoAdv.roll)
+        assertEquals(6f, autoAdv.bonusCm, 0.01f)
+        val impaledSlaughterer = slaughterer.copy(impaledTurnsLeft = 1)
+        val autoAdvWhileImpaled = TacticalRules.resolveAdvance(impaledSlaughterer, Random(1))
+        assertTrue(autoAdvWhileImpaled.isAutoNoRoll)
+        assertEquals(6f, autoAdvWhileImpaled.bonusCm, 0.01f)
+
+        // Impaler harpoon TargetPreview: Anti-MONSTER 2+ & Anti-VEHICLE 2+ & Impaled vs Monster/Vehicle
+        val vsMonster = TacticalRules.canTarget(slaughterer, carnifex, WeaponMode.MAIN, openMap, listOf(slaughterer, carnifex))!!
+        assertEquals(2, vsMonster.woundRollNeeded)
+        assertTrue(vsMonster.antiMonsterTriggered)
+        assertFalse(vsMonster.antiVehicleTriggered)
+        assertTrue(vsMonster.impaledTriggered)
+
+        val vsVehicle = TacticalRules.canTarget(slaughterer, dread, WeaponMode.MAIN, openMap, listOf(slaughterer, dread))!!
+        assertEquals(2, vsVehicle.woundRollNeeded)
+        assertFalse(vsVehicle.antiMonsterTriggered)
+        assertTrue(vsVehicle.antiVehicleTriggered)
+        assertTrue(vsVehicle.impaledTriggered)
+
+        val vsInfantry = TacticalRules.canTarget(slaughterer, infantry, WeaponMode.MAIN, openMap, listOf(slaughterer, infantry))!!
+        assertEquals(2, vsInfantry.woundRollNeeded) // S12 vs T4 = 2+ normally
+        assertFalse(vsInfantry.antiMonsterTriggered)
+        assertFalse(vsInfantry.antiVehicleTriggered)
+        assertFalse(vsInfantry.impaledTriggered)
+
+        // Deterministic attack against Dreadnought (T10, Sv 2+):
+        // Dark Pact (4+3=7 pass 6+), Hit=4 (pass BS3+), Wound=2 (Anti-VEHICLE 2+ triggers!), Save=5 (2+ + AP-2 = 4+, pass so 0 dmg, still HIT -> Impaled applies!)
+        val rolls = intArrayOf(4, 3, 4, 2, 5)
+        var idx = 0
+        val detRng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int {
+                val v = if (idx < rolls.size) rolls[idx] else 4
+                idx++
+                return v.coerceIn(from, until - 1)
+            }
+        }
+        val outcome = TacticalRules.resolveAttack(
+            attacker = slaughterer,
+            primaryTarget = dread,
+            allUnits = listOf(slaughterer, dread),
+            mode = WeaponMode.MAIN,
+            map = openMap,
+            rng = detRng,
+            darkPactChoice = com.example.model.DarkPactChoice.SUSTAINED_HITS_1
+        )
+        assertEquals(1, outcome.hits)
+        val updatedDread = outcome.updatedTargets.first { it.uid == dread.uid }
+        assertEquals(1, updatedDread.impaledTurnsLeft)
+        assertEquals(-2, TacticalRules.chargeRollBonus(updatedDread))
+        assertNotNull(outcome.logEntries.first().steps.firstOrNull { it.phaseName == "IMPALED" })
+
+        // Impaled penalizes normal unit's Advance roll by -2 (min 0) and serializes cleanly
+        val impaledAdv = TacticalRules.resolveAdvance(updatedDread, object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(from: Int, until: Int): Int = 4
+        })
+        assertFalse(impaledAdv.isAutoNoRoll)
+        assertTrue(impaledAdv.impaledPenalty)
+        assertEquals(4, impaledAdv.rawRoll)
+        assertEquals(2, impaledAdv.roll)
+        assertEquals(2f, impaledAdv.bonusCm, 0.01f)
+
+        // Verify RTDB round-trip for Blood Slaughterer template fields, impaledTurnsLeft, and TargetPreview flags
+        val hostState = com.example.viewmodel.BattleUiState(
+            units = listOf(slaughterer, updatedDread),
+            targetPreview = vsVehicle,
+            isCoopMode = true,
+            activeCoopPlayerId = "p1",
+            localControlledPlayerId = "p1"
+        )
+        val nativeMap = com.example.data.RtdbBattleCodec.serializeBattleToNativeMap(
+            state = hostState,
+            templates = byId,
+            includeTemplates = true
+        )
+        val restored = com.example.data.RtdbBattleCodec.applyBattleMapToState(
+            battleMap = nativeMap,
+            current = com.example.viewmodel.BattleUiState(localControlledPlayerId = "p1"),
+            fallbackTemplates = emptyMap()
+        )!!
+        val restoredBsTpl = restored.units.first { it.uid == slaughterer.uid }.template
+        assertEquals(2, restoredBsTpl.mainAntiMonster)
+        assertEquals(2, restoredBsTpl.mainAntiVehicle)
+        assertTrue(restoredBsTpl.mainImpaled)
+        assertEquals(1, restored.units.first { it.uid == dread.uid }.impaledTurnsLeft)
+        assertTrue(restored.targetPreview?.antiVehicleTriggered == true)
+        assertTrue(restored.targetPreview?.impaledTriggered == true)
     }
 }
 

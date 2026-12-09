@@ -249,7 +249,7 @@ class ExampleRobolectricTest {
       id = 701L,
       round = 2,
       faction = com.example.model.Faction.MARINES,
-      title = "INTERCESSOR SQUAD ▸ TYRANID WARRIORS",
+      title = "INTERCESSOR SQUAD ▸ GENESTEALERS",
       subtitle = "BOLT RIFLE • RANGED",
       steps = listOf(
         com.example.model.DiceStepDetail(
@@ -430,7 +430,7 @@ class ExampleRobolectricTest {
 
     val templates = com.example.engine.DefaultCatalog.defaultTemplates.associateBy { it.id }
     val marineTpl = templates.getValue("intercessors")
-    val xenosTpl = templates.getValue("warriors")
+    val xenosTpl = templates.getValue("genestealers")
     val map = com.example.model.SectorMap(77L, com.example.engine.MapGenerator.generateSectorMap(77L))
     val p1 = com.example.model.CoopPlayer("p1", "Host", com.example.model.Faction.MARINES, com.example.model.CoopSlotMode.HOST, connectedClient = true)
     val p2 = com.example.model.CoopPlayer("p2", "Guest", com.example.model.Faction.MARINES, com.example.model.CoopSlotMode.LAN_CLIENT, connectedClient = true)
@@ -486,7 +486,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>() as android.app.Application
     val templates = com.example.engine.DefaultCatalog.defaultTemplates.associateBy { it.id }
     val marineTpl = templates.getValue("intercessors")
-    val xenosTpl = templates.getValue("warriors")
+    val xenosTpl = templates.getValue("genestealers")
     val map = com.example.model.SectorMap(88L, com.example.engine.MapGenerator.generateSectorMap(88L))
 
     val p1 = com.example.model.CoopPlayer("p1", "Host", com.example.model.Faction.MARINES, com.example.model.CoopSlotMode.HOST, connectedClient = true)

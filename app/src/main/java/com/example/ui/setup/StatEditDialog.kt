@@ -58,7 +58,6 @@ import com.example.model.LegionaryWeaponChoice
 import com.example.model.TerminatorWeaponChoice
 import com.example.model.UnitArchetype
 import com.example.model.UnitTemplate
-import com.example.model.WarriorWeaponChoice
 import com.example.model.WeaponProfile
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CardSlate
@@ -86,7 +85,6 @@ fun StatEditDialog(
     onSave: (UnitTemplate) -> Unit
 ) {
     val pal = factionPalette(template.faction)
-    val isWarrior = template.archetype == UnitArchetype.WARRIOR
     val isTerminator = template.archetype == UnitArchetype.TERMINATOR
     val isLegionary = template.archetype == UnitArchetype.LEGIONARY
     val isChaosBiker = template.archetype == UnitArchetype.CHAOS_BIKER
@@ -123,52 +121,6 @@ fun StatEditDialog(
     var meleeDamage by remember(template.id) { mutableStateOf(template.effectiveMeleeDamage.toString()) }
     var meleeSustainedHits by remember(template.id) { mutableStateOf(template.effectiveMeleeSustainedHits.toString()) }
 
-    // Independent Warrior Weapon 1 (Claws & Talons Melee) & Weapon 2 (Deathspitter Ranged)
-    val initWarriorMelee = remember(template.id) {
-        template.warriorMeleeProfile ?: WeaponProfile(
-            name = "Tyranid Warrior Claws & Talons",
-            range = 1,
-            attacksPerModel = if (template.range <= 1) template.attacksPerModel else template.effectiveMeleeAttacks,
-            skill = if (template.range <= 1) template.weaponSkill else template.effectiveMeleeWeaponSkill,
-            strength = if (template.range <= 1) template.strength else template.effectiveMeleeStrength,
-            armorPen = if (template.range <= 1) template.armorPen else template.effectiveMeleeArmorPen,
-            damage = if (template.range <= 1) template.damage else template.effectiveMeleeDamage,
-            sustainedHits = if (template.range <= 1) template.mainSustainedHits else template.meleeSustainedHits
-        )
-    }
-    val initWarriorRanged = remember(template.id) {
-        template.warriorRangedProfile ?: WeaponProfile(
-            name = "Deathspitter",
-            range = if (template.range > 1) template.range else 5,
-            attacksPerModel = if (template.range > 1) template.attacksPerModel else 3,
-            skill = template.ballisticSkill,
-            strength = if (template.range > 1) template.strength else 5,
-            armorPen = if (template.range > 1) template.armorPen else 1,
-            damage = if (template.range > 1) template.damage else 1,
-            sustainedHits = if (template.range > 1) template.mainSustainedHits else 0,
-            assault = if (template.range > 1) template.mainWeaponAssault else false,
-            pistol = if (template.range > 1) template.mainWeaponPistol else false
-        )
-    }
-    var weaponChoice by remember(template.id) { mutableStateOf(template.weaponChoice ?: WarriorWeaponChoice.BONESWORDS) }
-    var weaponMenuExpanded by remember { mutableStateOf(false) }
-    var wMeleeA by remember(template.id) { mutableStateOf(initWarriorMelee.attacksPerModel.toString()) }
-    var wMeleeWs by remember(template.id) { mutableStateOf(initWarriorMelee.skill.toString()) }
-    var wMeleeS by remember(template.id) { mutableStateOf(initWarriorMelee.strength.toString()) }
-    var wMeleeAp by remember(template.id) { mutableStateOf(initWarriorMelee.armorPen.toString()) }
-    var wMeleeD by remember(template.id) { mutableStateOf(initWarriorMelee.damage.toString()) }
-    var wMeleeSus by remember(template.id) { mutableStateOf(initWarriorMelee.sustainedHits.toString()) }
-
-    var wRngRange by remember(template.id) { mutableStateOf(initWarriorRanged.range.toString()) }
-    var wRngA by remember(template.id) { mutableStateOf(initWarriorRanged.attacksPerModel.toString()) }
-    var wRngBs by remember(template.id) { mutableStateOf(initWarriorRanged.skill.toString()) }
-    var wRngS by remember(template.id) { mutableStateOf(initWarriorRanged.strength.toString()) }
-    var wRngAp by remember(template.id) { mutableStateOf(initWarriorRanged.armorPen.toString()) }
-    var wRngD by remember(template.id) { mutableStateOf(initWarriorRanged.damage.toString()) }
-    var wRngSus by remember(template.id) { mutableStateOf(initWarriorRanged.sustainedHits.toString()) }
-    var wRngAssault by remember(template.id) { mutableStateOf(initWarriorRanged.assault) }
-    var wRngPistol by remember(template.id) { mutableStateOf(initWarriorRanged.pistol) }
-
     // Independent Terminator Weapon 1 (Hammer & Shield) & Weapon 2 (Twin Lightning Claws)
     val initTermHammer = remember(template.id) {
         template.terminatorHammerProfile ?: WeaponProfile(
@@ -179,7 +131,8 @@ fun StatEditDialog(
             strength = if (template.terminatorWeapon != TerminatorWeaponChoice.LIGHTNING_CLAWS) template.strength else 8,
             armorPen = if (template.terminatorWeapon != TerminatorWeaponChoice.LIGHTNING_CLAWS) template.armorPen else 2,
             damage = if (template.terminatorWeapon != TerminatorWeaponChoice.LIGHTNING_CLAWS) template.damage else 3,
-            sustainedHits = if (template.terminatorWeapon != TerminatorWeaponChoice.LIGHTNING_CLAWS) template.mainSustainedHits else 0
+            sustainedHits = if (template.terminatorWeapon != TerminatorWeaponChoice.LIGHTNING_CLAWS) template.mainSustainedHits else 0,
+            devastatingWounds = true
         )
     }
     val initTermClaws = remember(template.id) {
@@ -364,68 +317,6 @@ fun StatEditDialog(
                         TwoFieldRow("Leadership Ld (4-10+)", leadership, { leadership = it }, "Objective Control OC (0-8)", objectiveControl, { objectiveControl = it })
 
                         when {
-                            isWarrior -> {
-                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
-                                Text("ACTIVE LOADOUT (WEAPONS SAVED SEPARATELY)", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                                ExposedDropdownMenuBox(
-                                    expanded = weaponMenuExpanded,
-                                    onExpandedChange = { weaponMenuExpanded = it }
-                                ) {
-                                    OutlinedTextField(
-                                        value = weaponChoice.label,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        shape = grimdarkBevelShape(4.dp),
-                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = weaponMenuExpanded) },
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = InputDark,
-                                            unfocusedContainerColor = InputDark,
-                                            focusedBorderColor = pal.trimBorder,
-                                            unfocusedBorderColor = BorderSteel,
-                                            focusedTextColor = TextPrimary,
-                                            unfocusedTextColor = TextPrimary
-                                        ),
-                                        modifier = Modifier
-                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                            .fillMaxWidth()
-                                    )
-                                    ExposedDropdownMenu(
-                                        expanded = weaponMenuExpanded,
-                                        onDismissRequest = { weaponMenuExpanded = false },
-                                        modifier = Modifier.background(CardSlate)
-                                    ) {
-                                        WarriorWeaponChoice.entries.forEach { choice ->
-                                            DropdownMenuItem(
-                                                text = { Text(choice.label, color = TextPrimary) },
-                                                onClick = {
-                                                    weaponChoice = choice
-                                                    weaponMenuExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-
-                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
-                                Text("WEAPON 1: ${initWarriorMelee.name.uppercase()} (MELEE 2CM)", style = MaterialTheme.typography.labelMedium, color = ImperialGold)
-                                TwoFieldRow("Melee Attacks (A)", wMeleeA, { wMeleeA = it }, "Weapon WS (2-6+)", wMeleeWs, { wMeleeWs = it })
-                                TwoFieldRow("Strength S (1-20)", wMeleeS, { wMeleeS = it }, "Armor Pen (0-5)", wMeleeAp, { wMeleeAp = it })
-                                TwoFieldRow("Melee Damage (D)", wMeleeD, { wMeleeD = it }, "Sustained Hits X (0-6)", wMeleeSus, { wMeleeSus = it })
-
-                                HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
-                                Text("WEAPON 2: ${initWarriorRanged.name.uppercase()} (RANGED)", style = MaterialTheme.typography.labelMedium, color = TacticalCyan)
-                                TwoFieldRow("Attack Range (Tiles)", wRngRange, { wRngRange = it }, "Ranged Attacks (A)", wRngA, { wRngA = it })
-                                TwoFieldRow("Ballistic BS (2-6+)", wRngBs, { wRngBs = it }, "Strength S (1-20)", wRngS, { wRngS = it })
-                                TwoFieldRow("Armor Pen (0-5)", wRngAp, { wRngAp = it }, "Ranged Damage (D)", wRngD, { wRngD = it })
-                                StatTextField("Sustained Hits X (0-6)", wRngSus, { wRngSus = it })
-                                WeaponTagSwitches(
-                                    assaultChecked = wRngAssault,
-                                    onAssaultChanged = { wRngAssault = it },
-                                    pistolChecked = wRngPistol,
-                                    onPistolChanged = { wRngPistol = it }
-                                )
-                            }
-
                             isTerminator -> {
                                 HorizontalDivider(color = DividerIron, modifier = Modifier.padding(top = 4.dp))
                                 Text("ACTIVE LOADOUT (3D MODEL • SAVED SEPARATELY)", style = MaterialTheme.typography.labelSmall, color = TextMuted)
@@ -887,59 +778,6 @@ fun StatEditDialog(
                                 )
 
                                 val savedTemplate = when {
-                                    isWarrior -> {
-                                        val savedMelee = WeaponProfile(
-                                            name = initWarriorMelee.name,
-                                            range = 1,
-                                            attacksPerModel = wMeleeA.toIntOrNull()?.coerceIn(1, 10) ?: initWarriorMelee.attacksPerModel,
-                                            skill = wMeleeWs.toIntOrNull()?.coerceIn(2, 6) ?: initWarriorMelee.skill,
-                                            strength = wMeleeS.toIntOrNull()?.coerceIn(1, 20) ?: initWarriorMelee.strength,
-                                            armorPen = wMeleeAp.toIntOrNull()?.coerceIn(0, 5) ?: initWarriorMelee.armorPen,
-                                            damage = wMeleeD.toIntOrNull()?.coerceIn(1, 500) ?: initWarriorMelee.damage,
-                                            sustainedHits = wMeleeSus.toIntOrNull()?.coerceIn(0, 6) ?: initWarriorMelee.sustainedHits,
-                                            twinLinked = initWarriorMelee.twinLinked
-                                        )
-                                        val savedRanged = WeaponProfile(
-                                            name = initWarriorRanged.name,
-                                            range = wRngRange.toIntOrNull()?.coerceIn(2, 12) ?: initWarriorRanged.range,
-                                            attacksPerModel = wRngA.toIntOrNull()?.coerceIn(1, 10) ?: initWarriorRanged.attacksPerModel,
-                                            skill = wRngBs.toIntOrNull()?.coerceIn(2, 6) ?: initWarriorRanged.skill,
-                                            strength = wRngS.toIntOrNull()?.coerceIn(1, 20) ?: initWarriorRanged.strength,
-                                            armorPen = wRngAp.toIntOrNull()?.coerceIn(0, 5) ?: initWarriorRanged.armorPen,
-                                            damage = wRngD.toIntOrNull()?.coerceIn(1, 500) ?: initWarriorRanged.damage,
-                                            sustainedHits = wRngSus.toIntOrNull()?.coerceIn(0, 6) ?: initWarriorRanged.sustainedHits,
-                                            assault = wRngAssault,
-                                            pistol = wRngPistol,
-                                            twinLinked = initWarriorRanged.twinLinked
-                                        )
-                                        val active = if (weaponChoice == WarriorWeaponChoice.BONESWORDS) savedMelee else savedRanged
-                                        baseSaved.copy(
-                                            weaponChoice = weaponChoice,
-                                            range = active.range,
-                                            attacksPerModel = active.attacksPerModel,
-                                            ballisticSkill = savedRanged.skill,
-                                            weaponSkill = savedMelee.skill,
-                                            strength = active.strength,
-                                            armorPen = active.armorPen,
-                                            damage = active.damage,
-                                            mainWeaponName = active.name,
-                                            mainWeaponAssault = active.assault,
-                                            mainWeaponPistol = active.pistol,
-                                            mainSustainedHits = active.sustainedHits,
-                                            mainTwinLinked = active.twinLinked,
-                                            meleeWeaponName = savedMelee.name,
-                                            meleeAttacks = savedMelee.attacksPerModel,
-                                            meleeWeaponSkill = savedMelee.skill,
-                                            meleeStrength = savedMelee.strength,
-                                            meleeArmorPen = savedMelee.armorPen,
-                                            meleeDamage = savedMelee.damage,
-                                            meleeSustainedHits = savedMelee.sustainedHits,
-                                            meleeTwinLinked = savedMelee.twinLinked,
-                                            warriorMeleeProfile = savedMelee,
-                                            warriorRangedProfile = savedRanged
-                                        )
-                                    }
-
                                     isTerminator -> {
                                         val savedHammer = WeaponProfile(
                                             name = "Thunder Hammer & Storm Shield",
@@ -950,7 +788,8 @@ fun StatEditDialog(
                                             armorPen = tHamAp.toIntOrNull()?.coerceIn(0, 5) ?: initTermHammer.armorPen,
                                             damage = tHamD.toIntOrNull()?.coerceIn(1, 500) ?: initTermHammer.damage,
                                             sustainedHits = tHamSus.toIntOrNull()?.coerceIn(0, 6) ?: initTermHammer.sustainedHits,
-                                            twinLinked = initTermHammer.twinLinked
+                                            twinLinked = initTermHammer.twinLinked,
+                                            devastatingWounds = initTermHammer.devastatingWounds
                                         )
                                         val savedClaws = WeaponProfile(
                                             name = "Twin Lightning Claws",
@@ -961,7 +800,8 @@ fun StatEditDialog(
                                             armorPen = tClawAp.toIntOrNull()?.coerceIn(0, 5) ?: initTermClaws.armorPen,
                                             damage = tClawD.toIntOrNull()?.coerceIn(1, 500) ?: initTermClaws.damage,
                                             sustainedHits = tClawSus.toIntOrNull()?.coerceIn(0, 6) ?: initTermClaws.sustainedHits,
-                                            twinLinked = initTermClaws.twinLinked
+                                            twinLinked = initTermClaws.twinLinked,
+                                            devastatingWounds = initTermClaws.devastatingWounds
                                         )
                                         val active = if (terminatorWeapon == TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD) savedHammer else savedClaws
                                         baseSaved.copy(
@@ -977,6 +817,7 @@ fun StatEditDialog(
                                             mainWeaponPistol = false,
                                             mainSustainedHits = active.sustainedHits,
                                             mainTwinLinked = active.twinLinked,
+                                            mainDevastatingWounds = active.devastatingWounds,
                                             terminatorHammerProfile = savedHammer,
                                             terminatorClawsProfile = savedClaws
                                         )

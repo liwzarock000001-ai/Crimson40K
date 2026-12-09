@@ -956,6 +956,14 @@ object MeshCatalog3D {
                 archetypeMeshes.remove(UnitArchetype.INVADER_ATV to "")
                 archetypeMeshes.remove(UnitArchetype.PLAGUEBEARER to "")
                 archetypeMeshes.remove(UnitArchetype.CHAOS_BIKER to "")
+                archetypeMeshes.remove(UnitArchetype.TERMAGANT to "")
+                archetypeMeshes.remove(UnitArchetype.HORMAGAUNT to "")
+                archetypeMeshes.remove(UnitArchetype.VON_RYANS_LEAPER to "")
+                archetypeMeshes.remove(UnitArchetype.GENESTEALER to "")
+                archetypeMeshes.remove(UnitArchetype.BIOVORE to "")
+                archetypeMeshes.remove(UnitArchetype.SPORE_MINE to "")
+                archetypeMeshes.remove(UnitArchetype.PSYCHOPHAGE to "")
+                archetypeMeshes.remove(UnitArchetype.BLOOD_SLAUGHTERER to "")
             }
             synchronized(archetypeLodMeshes) {
                 archetypeLodMeshes.clear()
@@ -1346,9 +1354,9 @@ object MeshCatalog3D {
                     ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
-                            targetHeight = 0.98f,
-                            rotateYPlus90 = true,
-                            rotationYDeg = 90f
+                            targetHeight = 0.90f,
+                            rotateYPlus90 = false,
+                            rotationYDeg = 180f
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else if (archetype == UnitArchetype.TERMAGANT) {
@@ -1359,7 +1367,7 @@ object MeshCatalog3D {
                     ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
-                            targetHeight = 0.85f,
+                            targetHeight = 0.65f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )
@@ -1372,7 +1380,7 @@ object MeshCatalog3D {
                     ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
-                            targetHeight = 0.85f,
+                            targetHeight = 0.75f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )
@@ -1411,7 +1419,7 @@ object MeshCatalog3D {
                     ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
-                            targetHeight = 1.25f,
+                            targetHeight = 1.05f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )
@@ -1424,7 +1432,7 @@ object MeshCatalog3D {
                     ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
-                            targetHeight = 0.85f,
+                            targetHeight = 0.72f,
                             rotateYPlus90 = true,
                             rotationYDeg = 90f
                         )
@@ -1437,9 +1445,23 @@ object MeshCatalog3D {
                     ) {
                         GlbLoader3D.loadMesh(
                             stream = it,
-                            targetHeight = 1.15f,
+                            targetHeight = 1.25f,
+                            rotateYPlus90 = false,
+                            rotationYDeg = 270f
+                        )
+                    } ?: UnitMeshSculptor3D.build(archetype, variant)
+                } else if (archetype == UnitArchetype.BLOOD_SLAUGHTERER) {
+                    loadGlbSafe(
+                        "Blood.Slaughterer.glb",
+                        "blood_slaughterer.glb",
+                        "BloodSlaughterer.glb"
+                    ) {
+                        GlbLoader3D.loadMesh(
+                            stream = it,
+                            targetHeight = 1.06f,
                             rotateYPlus90 = true,
-                            rotationYDeg = 90f
+                            rotationYDeg = 90f,
+                            maxTriangles = 110_000
                         )
                     } ?: UnitMeshSculptor3D.build(archetype, variant)
                 } else {
@@ -1478,13 +1500,15 @@ object MeshCatalog3D {
         floor.addBox(w - 0.22f, 0.004f, h / 2f - 0.5f, 0.08f, 0.03f, h + 0.62f, 0.28f, 0.27f, 0.25f)
 
         // Modular tabletop panel seams (every 12 tiles in X, 16 tiles in Z like physical board tiles)
-        for (sx in listOf(11.5f, 23.5f)) {
-            if (sx < w - 1) {
-                floor.addBox(sx, 0.005f, h / 2f - 0.5f, 0.045f, 0.008f, h.toFloat(), 0.14f, 0.13f, 0.13f)
-            }
+        var seamX = 11.5f
+        while (seamX < w - 1) {
+            floor.addBox(seamX, 0.005f, h / 2f - 0.5f, 0.045f, 0.008f, h.toFloat(), 0.14f, 0.13f, 0.13f)
+            seamX += 12f
         }
-        if (h > 16) {
-            floor.addBox(w / 2f - 0.5f, 0.005f, 15.5f, w.toFloat(), 0.008f, 0.045f, 0.14f, 0.13f, 0.13f)
+        var seamZ = 15.5f
+        while (seamZ < h - 1) {
+            floor.addBox(w / 2f - 0.5f, 0.005f, seamZ, w.toFloat(), 0.008f, 0.045f, 0.14f, 0.13f, 0.13f)
+            seamZ += 16f
         }
 
         val obstacles = MeshAccumulator()
@@ -1529,9 +1553,9 @@ object MeshCatalog3D {
                     TerrainType.PILLAR -> {
                         obstacles.addMeshTranslated(shadowDisc, gx - 0.10f, 0f, gy - 0.08f, sx = 1.38f, sz = 1.38f)
                         when {
-                            (gy < 8 && gx < 10) || (gy >= 26 && gx >= 28) ->
+                            (gy < h / 4 && gx < w * 5 / 18) || (gy >= h - h / 5 && gx >= w - w * 2 / 9) ->
                                 obstacles.addMeshTranslated(smokeWreckage, gx.toFloat(), 0f, gy.toFloat())
-                            gx in 10..26 || gy == 12 ->
+                            gx in (w * 5 / 18)..(w * 13 / 18) || gy == (h * 3 / 8) ->
                                 obstacles.addMeshTranslated(fuelBarrels, gx.toFloat(), 0f, gy.toFloat())
                             else ->
                                 obstacles.addMeshTranslated(treePine, gx.toFloat(), 0f, gy.toFloat())
@@ -1540,7 +1564,7 @@ object MeshCatalog3D {
                     TerrainType.BARRICADE -> {
                         val hasVert = (gy - 1 >= 0 && rows[gy - 1][gx] == TerrainType.BARRICADE) ||
                             (gy + 1 < h && rows[gy + 1][gx] == TerrainType.BARRICADE)
-                        val rotDeg = if (hasVert) 90f else if (gy > 18) 28f else 0f
+                        val rotDeg = if (hasVert) 90f else if (gy > h * 9 / 16) 28f else 0f
                         obstacles.addMeshTranslated(shadowDisc, gx - 0.08f, 0f, gy - 0.06f, sx = 1.24f, sz = 1.12f)
                         obstacles.addMeshRotatedY(barricade, gx.toFloat(), 0f, gy.toFloat(), rotDeg)
                     }
@@ -1553,7 +1577,7 @@ object MeshCatalog3D {
                     }
                     TerrainType.CRATE -> {
                         obstacles.addMeshTranslated(shadowDisc, gx - 0.08f, 0f, gy - 0.07f, sx = 1.34f, sz = 1.30f)
-                        obstacles.addMeshRotatedY(cargoCrate, gx.toFloat(), 0f, gy.toFloat(), if (gy > 4) 15f else 0f)
+                        obstacles.addMeshRotatedY(cargoCrate, gx.toFloat(), 0f, gy.toFloat(), if (gy > h / 8) 15f else 0f)
                     }
                     TerrainType.CRATER -> {
                         obstacles.addMeshTranslated(crater, gx.toFloat(), 0f, gy.toFloat())

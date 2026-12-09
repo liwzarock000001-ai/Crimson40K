@@ -247,8 +247,8 @@ class GlesBattleRenderer(
             val units = state.units
             for (gy in 0 until MapGenerator.GRID_H) {
                 for (gx in 0 until MapGenerator.GRID_W) {
-                    val inWestZone = gx < 3
-                    val inEastZone = gx >= MapGenerator.GRID_W - 3
+                    val inWestZone = gx < MapGenerator.DEPLOY_COLS
+                    val inEastZone = gx >= MapGenerator.GRID_W - MapGenerator.DEPLOY_COLS
                     if (!inWestZone && !inEastZone) continue
                     if (!MapGenerator.isWalkable(rows[gy][gx])) continue
                     var occupied = false
@@ -522,7 +522,9 @@ class GlesBattleRenderer(
                 archetype == UnitArchetype.CARNIFEX ||
                 archetype == UnitArchetype.HIVE_TYRANT ||
                 archetype == UnitArchetype.BIOVORE ||
-                archetype == UnitArchetype.INVADER_ATV
+                archetype == UnitArchetype.PSYCHOPHAGE ||
+                archetype == UnitArchetype.INVADER_ATV ||
+                archetype == UnitArchetype.BLOOD_SLAUGHTERER
             val squadRadius = maxOf(
                 if (isLargeMonsterOrWalker) 2.25f else 1.35f,
                 formationOuterRadius + effectiveBaseDiam + 0.50f
@@ -614,29 +616,29 @@ class GlesBattleRenderer(
             drawVbo(arrowVbo, arrowR, arrowG, arrowB, 0.92f, unlit = true)
 
             val shadowScale = when {
-                isDread -> 1.85f
-                archetype == UnitArchetype.CARNIFEX -> 1.78f
-                archetype == UnitArchetype.INVADER_ATV -> 1.82f
-                archetype == UnitArchetype.HIVE_TYRANT -> 1.65f
-                archetype == UnitArchetype.BIOVORE -> 1.48f
-                archetype == UnitArchetype.SPORE_MINE -> 0.72f
-                archetype == UnitArchetype.CHAOS_BIKER -> 1.05f
-                count == 1 -> 1.08f
-                archetype == UnitArchetype.WARRIOR ||
-                    archetype == UnitArchetype.CHAOS_SPAWN ||
-                    archetype == UnitArchetype.DEVASTATOR_CENTURION -> 0.78f
+                isDread -> 2.15f
+                archetype == UnitArchetype.PSYCHOPHAGE -> 2.55f
+                archetype == UnitArchetype.BLOOD_SLAUGHTERER -> 2.05f
+                archetype == UnitArchetype.BIOVORE -> 1.95f
+                archetype == UnitArchetype.INVADER_ATV -> 1.90f
+                archetype == UnitArchetype.CARNIFEX -> 1.85f
+                archetype == UnitArchetype.HIVE_TYRANT -> 1.60f
+                archetype == UnitArchetype.CHAOS_BIKER -> 1.45f
+                archetype == UnitArchetype.CHAOS_SPAWN ||
+                    archetype == UnitArchetype.DEVASTATOR_CENTURION -> 1.22f
+                count == 1 -> 1.04f
                 archetype == UnitArchetype.TERMINATOR ||
                     archetype == UnitArchetype.CHAOS_TERMINATOR ||
                     archetype == UnitArchetype.BLADEGUARD ||
                     archetype == UnitArchetype.INNER_CIRCLE_COMPANION ||
                     archetype == UnitArchetype.VON_RYANS_LEAPER ||
                     archetype == UnitArchetype.POSSESSED ||
-                    archetype == UnitArchetype.POSSESSED_CHAMPION -> 0.68f
+                    archetype == UnitArchetype.POSSESSED_CHAMPION -> 1.00f
                 archetype == UnitArchetype.TERMAGANT ||
                     archetype == UnitArchetype.HORMAGAUNT ||
                     archetype == UnitArchetype.TRAITOR_GUARDSMAN ||
-                    archetype == UnitArchetype.GENESTEALER -> 0.52f
-                else -> 0.62f
+                    archetype == UnitArchetype.SPORE_MINE -> 0.72f
+                else -> 0.82f
             }
             val useClaws = archetype == UnitArchetype.TERMINATOR && (
                 unit.template.terminatorWeapon == com.example.model.TerminatorWeaponChoice.LIGHTNING_CLAWS ||
@@ -886,14 +888,16 @@ class GlesBattleRenderer(
         val mm = unit.template.baseDiameterMm
         val baseMult = when {
             mm <= 25 -> 0.78f
-            mm <= 28 -> 0.88f
-            mm <= 32 -> 1.0f
-            mm <= 40 -> 1.22f
+            mm <= 28 -> 0.86f
+            mm <= 32 -> 0.96f
+            mm <= 40 -> 1.16f
             mm <= 50 -> 1.38f
-            mm <= 60 -> 1.55f
-            mm <= 80 -> 1.92f
-            mm <= 90 -> 2.08f
-            else -> 2.30f
+            mm <= 60 -> 1.58f
+            mm <= 75 -> 1.92f
+            mm <= 80 -> 2.08f
+            mm <= 90 -> 2.28f
+            mm <= 105 -> 2.52f
+            else -> 2.88f
         }
         return if (unit.attachedLeaderUid != null) maxOf(baseMult, 1.48f) else baseMult
     }
@@ -903,50 +907,54 @@ class GlesBattleRenderer(
         subVariant: String,
         useHighPoly: Boolean
     ): Float = when (archetype) {
-        // Walkers & Heavy Monsters (60–105mm+ bases)
-        UnitArchetype.DREADNOUGHT,
-        UnitArchetype.BRUTALIS_DREADNOUGHT -> 1.72f
-        UnitArchetype.CARNIFEX,
+        // Walkers, Monsters & Mounted (60–120mm tabletop bases @ ~0.0222 tiles/mm)
         UnitArchetype.PSYCHOPHAGE -> 1.75f
-        UnitArchetype.BIOVORE -> 1.75f
+        UnitArchetype.BRUTALIS_DREADNOUGHT -> 2.08f
+        UnitArchetype.DREADNOUGHT -> 1.95f
+        UnitArchetype.BLOOD_SLAUGHTERER -> 1.88f
+        UnitArchetype.CARNIFEX -> 1.85f
+        UnitArchetype.BIOVORE -> if (useHighPoly) 1.45f else 1.60f
+        UnitArchetype.INVADER_ATV -> 1.14f
         UnitArchetype.HIVE_TYRANT -> 1.48f
-        UnitArchetype.INVADER_ATV -> 1.12f
-        UnitArchetype.CHAOS_BIKER -> 1.15f
+        UnitArchetype.CHAOS_BIKER -> if (useHighPoly) 1.14f else 1.50f
 
         // Heavy Infantry / 40–50mm Elites & Characters
-        UnitArchetype.WARRIOR -> 1.32f
-        UnitArchetype.VON_RYANS_LEAPER -> 1.38f
-        UnitArchetype.CHAOS_SPAWN -> 1.24f
-        UnitArchetype.DEVASTATOR_CENTURION -> 1.20f
-        UnitArchetype.TERMINATOR -> 1.15f
-        UnitArchetype.CHAOS_TERMINATOR -> 1.16f
-        UnitArchetype.BLADEGUARD -> 1.02f
-        UnitArchetype.INNER_CIRCLE_COMPANION -> 1.32f
-        UnitArchetype.POSSESSED -> 1.24f
-        UnitArchetype.POSSESSED_CHAMPION -> 1.14f
-        UnitArchetype.CAPTAIN -> 1.32f
-        UnitArchetype.CAPTAIN_TITUS -> 1.16f
-        UnitArchetype.TITUS_BLACKSHIELD -> 1.08f
-        UnitArchetype.MALUM_CAEDO -> 1.04f
+        UnitArchetype.VON_RYANS_LEAPER -> if (useHighPoly) 1.28f else 1.64f
+        UnitArchetype.CHAOS_SPAWN -> if (useHighPoly) 1.38f else 1.45f
+        UnitArchetype.DEVASTATOR_CENTURION -> if (useHighPoly) 1.20f else 1.56f
+        UnitArchetype.TERMINATOR -> if (useHighPoly) 1.13f else 1.28f
+        UnitArchetype.CHAOS_TERMINATOR -> if (useHighPoly) 1.16f else 1.25f
+        UnitArchetype.BLADEGUARD -> if (useHighPoly) 1.04f else 1.38f
+        UnitArchetype.INNER_CIRCLE_COMPANION -> if (useHighPoly) 1.32f else 1.38f
+        UnitArchetype.POSSESSED -> if (useHighPoly) 1.24f else 1.45f
+        UnitArchetype.POSSESSED_CHAMPION -> if (useHighPoly) 1.20f else 1.45f
+        UnitArchetype.CAPTAIN -> 1.26f
+        UnitArchetype.CAPTAIN_TITUS -> 1.14f
+        UnitArchetype.TITUS_BLACKSHIELD -> 1.11f
+        UnitArchetype.MALUM_CAEDO -> 1.06f
         UnitArchetype.CHAOS_LORD -> 1.18f
 
-        // Standard Power Armour Infantry (32mm peers)
-        UnitArchetype.INTERCESSOR -> if (useHighPoly) 1.12f else 1.30f
-        UnitArchetype.ASSAULT_MARINE -> if (useHighPoly) 1.12f else 1.30f
-        UnitArchetype.ASSAULT_INTERCESSOR -> if (useHighPoly) 1.10f else 1.30f
-        UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> if (useHighPoly) 1.12f else 1.30f
-        UnitArchetype.DEATHWATCH_BLACKSHIELD -> if (useHighPoly) 1.15f else 1.30f
-        UnitArchetype.HELLBLASTER -> 1.30f
-        UnitArchetype.INCURSOR -> if (useHighPoly) 1.24f else 1.30f
-        UnitArchetype.LEGIONARY -> if (subVariant == "CHAINSWORD") 1.22f else 1.18f
-        UnitArchetype.PLAGUEBEARER -> 1.14f
+        // Standard Power Armour / 32mm Peers
+        UnitArchetype.INTERCESSOR -> if (useHighPoly) 1.12f else 1.33f
+        UnitArchetype.ASSAULT_MARINE -> if (useHighPoly) 1.20f else 1.33f
+        UnitArchetype.ASSAULT_INTERCESSOR -> if (useHighPoly) 1.20f else 1.33f
+        UnitArchetype.DEATH_COMPANY_ASSAULT_INTERCESSOR -> if (useHighPoly) 1.20f else 1.33f
+        UnitArchetype.DEATHWATCH_BLACKSHIELD -> if (useHighPoly) 1.12f else 1.33f
+        UnitArchetype.HELLBLASTER -> 1.33f
+        UnitArchetype.INCURSOR -> if (useHighPoly) 1.16f else 1.33f
+        UnitArchetype.LEGIONARY -> when {
+            !useHighPoly -> 1.35f
+            subVariant == "CHAINSWORD" -> 1.20f
+            else -> 1.18f
+        }
+        UnitArchetype.PLAGUEBEARER -> if (useHighPoly) 1.08f else 1.24f
+        UnitArchetype.GENESTEALER -> if (useHighPoly) 1.10f else 2.08f
 
-        // Light Infantry & Swarm Bioforms (25–32mm peers)
-        UnitArchetype.TRAITOR_GUARDSMAN -> 1.38f
-        UnitArchetype.GENESTEALER -> 1.68f
-        UnitArchetype.HORMAGAUNT -> 1.60f
-        UnitArchetype.TERMAGANT -> 1.78f
-        UnitArchetype.SPORE_MINE -> 1.42f
+        // Light Infantry & Swarm Bioforms (25–28mm Peers)
+        UnitArchetype.TRAITOR_GUARDSMAN -> 1.40f
+        UnitArchetype.HORMAGAUNT -> if (useHighPoly) 1.12f else 2.10f
+        UnitArchetype.TERMAGANT -> if (useHighPoly) 1.05f else 2.05f
+        UnitArchetype.SPORE_MINE -> if (useHighPoly) 1.25f else 1.38f
     }
 
     private fun baseSubVariantFor(unit: com.example.model.BattleUnit): String {
@@ -1306,7 +1314,7 @@ class GlesBattleRenderer(
                              + vec3(0.38, 0.52, 0.78) * rim;
 
                     float dist = length(uEyePos - vWorldPos);
-                    float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 40.0) / 48.0, 0.0, 0.42) : 0.0;
+                    float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 76.0) / 88.0, 0.0, 0.42) : 0.0;
                     vec3 fogColor = vec3(0.032, 0.036, 0.046);
                     vec3 finalUnit = clamp(mix(lit, fogColor, distFog) * uBrightness, 0.0, 1.0);
                     gl_FragColor = vec4(finalUnit, baseCol.a);
@@ -1342,7 +1350,7 @@ class GlesBattleRenderer(
 
                 // Soft clear atmosphere haze
                 float dist = length(uEyePos - vWorldPos);
-                float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 48.0) / 64.0, 0.0, 0.32) : 0.0;
+                float distFog = uGraphicsLevel >= 1.5 ? clamp((dist - 88.0) / 110.0, 0.0, 0.32) : 0.0;
                 vec3 fogColor = vec3(0.62, 0.80, 0.95);
                 vec3 finalRgb = clamp(mix(lit, fogColor, distFog) * uBrightness, 0.0, 1.0);
 

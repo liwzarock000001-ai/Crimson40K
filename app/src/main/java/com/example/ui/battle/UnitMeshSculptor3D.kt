@@ -57,10 +57,10 @@ object UnitMeshSculptor3D {
             UnitArchetype.TRAITOR_GUARDSMAN -> buildTraitorGuardsman(m, isSergeant = variant == "SERGEANT")
             UnitArchetype.PLAGUEBEARER -> buildPlaguebearer(m)
             UnitArchetype.CHAOS_BIKER -> buildChaosBiker(m)
+            UnitArchetype.BLOOD_SLAUGHTERER -> buildBloodSlaughterer(m)
 
             UnitArchetype.TERMAGANT -> buildTermagant(m)
             UnitArchetype.HORMAGAUNT -> buildHormagaunt(m)
-            UnitArchetype.WARRIOR -> buildTyranidWarrior(m)
             UnitArchetype.VON_RYANS_LEAPER -> buildVonRyansLeaper(m)
             UnitArchetype.GENESTEALER -> buildGenestealer(m)
             UnitArchetype.CARNIFEX,
@@ -2154,57 +2154,6 @@ object UnitMeshSculptor3D {
         }
     }
 
-    private fun buildTyranidWarrior(m: MeshAccumulator) {
-        val s = 1.28f
-        m.addCylinder(0f, 0.002f, 0f, 0.20f * s, 0.185f * s, 0.026f, 12, 0.13f, 0.10f, 0.14f)
-        val by = 0.026f
-
-        // Heavy Synapse Stalker Legs with Chitin Thigh & Shin Armor
-        for (side in floatArrayOf(-1f, 1f)) {
-            val z = side * 0.105f * s
-            m.addOrientedCylinder(-0.02f * s, by + 0.02f * s, z, -0.075f * s, by + 0.16f * s, z, 0.034f * s, 0.042f * s, 8, r = FLESH_SHADE_R, g = FLESH_SHADE_G, b = FLESH_SHADE_B)
-            m.addOrientedCylinder(-0.075f * s, by + 0.16f * s, z, -0.01f * s, by + 0.29f * s, z * 0.85f, 0.045f * s, 0.056f * s, 8, r = FLESH_R, g = FLESH_G, b = FLESH_B)
-            m.addOrientedBox(-0.03f * s, by + 0.20f * s, z + side * 0.03f * s, 0.062f * s, 0.11f * s, 0.036f * s, rotZDeg = 18f, r = CHITIN_R, g = CHITIN_G, b = CHITIN_B)
-            m.addOrientedEllipsoid(0.01f * s, by + 0.018f * s, z, 0.064f * s, 0.024f * s, 0.044f * s, phiEndDeg = 90f, latSegs = 3, lonSegs = 6, r = TALON_DK_R, g = TALON_DK_G, b = TALON_DK_B)
-        }
-
-        // Tall Upright Armored Torso & Ribbed Exoskeleton
-        m.addOrientedEllipsoid(0f, by + 0.36f * s, 0f, 0.115f * s, 0.145f * s, 0.115f * s, rotZDeg = -8f, latSegs = 5, lonSegs = 10, r = FLESH_R, g = FLESH_G, b = FLESH_B)
-        m.addOrientedBox(-0.025f * s, by + 0.38f * s, 0f, 0.135f * s, 0.24f * s, 0.20f * s, rotZDeg = -8f, r = CHITIN_R, g = CHITIN_G, b = CHITIN_B)
-        // Broad Armored Shoulder Carapace Plates + 3 Dorsal Spore Chimneys
-        for (side in floatArrayOf(-1f, 1f)) {
-            m.addOrientedBox(-0.01f * s, by + 0.46f * s, side * 0.14f * s, 0.13f * s, 0.065f * s, 0.11f * s, rotXDeg = side * 22f, r = CHITIN_HI_R, g = CHITIN_HI_G, b = CHITIN_HI_B)
-            m.addOrientedCylinder(-0.06f * s, by + 0.44f * s, side * 0.065f * s, -0.14f * s, by + 0.56f * s, side * 0.088f * s, 0.028f * s, 0.014f * s, 6, r = CHITIN_R, g = CHITIN_G, b = CHITIN_B)
-        }
-        m.addOrientedCylinder(-0.05f * s, by + 0.46f * s, 0f, -0.13f * s, by + 0.61f * s, 0f, 0.032f * s, 0.014f * s, 6, r = CHITIN_HI_R, g = CHITIN_HI_G, b = CHITIN_HI_B)
-
-        // Heavy Armored Tail
-        m.addOrientedCylinder(-0.08f * s, by + 0.24f * s, 0f, -0.22f * s, by + 0.18f * s, 0f, 0.048f * s, 0.028f * s, 8, r = CHITIN_R, g = CHITIN_G, b = CHITIN_B)
-        m.addOrientedCylinder(-0.22f * s, by + 0.18f * s, 0f, -0.32f * s, by + 0.22f * s, 0f, 0.028f * s, 0.010f * s, 6, r = TALON_DK_R, g = TALON_DK_G, b = TALON_DK_B)
-
-        // Horned Warrior Crest Head + Mandibles + Glowing Violet Synapse Eyes
-        m.addOrientedEllipsoid(0.085f * s, by + 0.495f * s, 0f, 0.088f * s, 0.062f * s, 0.066f * s, latSegs = 4, lonSegs = 8, r = FLESH_R, g = FLESH_G, b = FLESH_B)
-        m.addOrientedBox(0.055f * s, by + 0.545f * s, 0f, 0.145f * s, 0.038f * s, 0.140f * s, rotZDeg = 18f, r = CHITIN_HI_R, g = CHITIN_HI_G, b = CHITIN_HI_B)
-        m.addOrientedCylinder(0.14f * s, by + 0.545f * s, 0f, 0.21f * s, by + 0.625f * s, 0f, 0.018f * s, 0.005f * s, 6, r = TALON_TIP_R, g = TALON_TIP_G, b = TALON_TIP_B)
-        m.addOrientedEllipsoid(0.145f * s, by + 0.505f * s, -0.032f * s, 0.016f * s, 0.012f * s, 0.012f * s, latSegs = 3, lonSegs = 6, r = 0.85f, g = 0.35f, b = 1.0f, a = E)
-        m.addOrientedEllipsoid(0.145f * s, by + 0.505f * s, 0.032f * s, 0.016f * s, 0.012f * s, 0.012f * s, latSegs = 3, lonSegs = 6, r = 0.85f, g = 0.35f, b = 1.0f, a = E)
-
-        // Upper Arm Pair: Twin Massive Crimson-Hilt Tyranid BONESWORDS
-        for (side in floatArrayOf(-1f, 1f)) {
-            val sz = side * 0.145f * s
-            m.addOrientedCylinder(0.03f * s, by + 0.44f * s, sz, 0.14f * s, by + 0.38f * s, sz * 1.2f, 0.032f * s, 0.026f * s, 8, r = FLESH_R, g = FLESH_G, b = FLESH_B)
-            // Serrated Chitin Bonesword Blade
-            m.addOrientedBox(0.28f * s, by + 0.46f * s, sz * 1.15f, 0.34f * s, 0.052f * s, 0.020f * s, rotZDeg = 28f, rotYDeg = -side * 12f, r = TALON_DK_R, g = TALON_DK_G, b = TALON_DK_B)
-            m.addOrientedBox(0.30f * s, by + 0.47f * s, sz * 1.15f, 0.32f * s, 0.018f * s, 0.022f * s, rotZDeg = 28f, rotYDeg = -side * 12f, r = TALON_TIP_R, g = TALON_TIP_G, b = TALON_TIP_B)
-        }
-        // Lower Arm Pair: Rendering Claws
-        for (side in floatArrayOf(-1f, 1f)) {
-            val sz = side * 0.115f * s
-            m.addOrientedCylinder(0.04f * s, by + 0.31f * s, sz, 0.16f * s, by + 0.28f * s, sz * 1.25f, 0.024f * s, 0.016f * s, 6, r = FLESH_SHADE_R, g = FLESH_SHADE_G, b = FLESH_SHADE_B)
-            m.addOrientedCylinder(0.16f * s, by + 0.28f * s, sz * 1.25f, 0.26f * s, by + 0.32f * s, sz * 1.05f, 0.018f * s, 0.004f * s, 6, r = TALON_DK_R, g = TALON_DK_G, b = TALON_DK_B)
-        }
-    }
-
     private fun buildVonRyansLeaper(m: MeshAccumulator) {
         val s = 1.15f
         // 1. Scenic Tactical Rubble Base (matching Leviathan Leaper photo!)
@@ -3384,6 +3333,45 @@ object UnitMeshSculptor3D {
             m.addOrientedCylinder(-0.012f * s, helmY + 0.035f * s, side * 0.038f * s, -0.028f * s, helmY + 0.115f * s, side * 0.072f * s, 0.012f * s, 0.003f * s, 6, r = boneR, g = boneG, b = boneB)
         }
         m.addOrientedBox(-0.115f * s, by + 0.415f * s, 0f, 0.085f * s, 0.155f * s, 0.135f * s, rotZDeg = -12f, r = IRON_R, g = IRON_G, b = IRON_B)
+    }
+
+    private fun buildBloodSlaughterer(m: MeshAccumulator) {
+        val s = 1.0f
+        val crimR = 0.62f; val crimG = 0.08f; val crimB = 0.10f
+        val brassR = 0.78f; val brassG = 0.56f; val brassB = 0.22f
+        val darkIronR = 0.14f; val darkIronG = 0.14f; val darkIronB = 0.16f
+
+        // 100mm tabletop base
+        m.addCylinder(0f, 0.002f, 0f, 0.360f * s, 0.345f * s, 0.030f, 20, 0.19f, 0.17f, 0.16f)
+        val by = 0.032f
+
+        // Heavy daemon-engine walker legs & clawed feet
+        for (side in floatArrayOf(-1f, 1f)) {
+            val fz = side * 0.175f * s
+            m.addOrientedBox(0.055f * s, by + 0.025f * s, fz, 0.155f * s, 0.048f * s, 0.110f * s, r = darkIronR, g = darkIronG, b = darkIronB)
+            m.addOrientedCylinder(0.025f * s, by + 0.045f * s, fz, -0.020f * s, by + 0.250f * s, fz * 0.92f, 0.052f * s, 0.044f * s, 10, r = crimR, g = crimG, b = crimB)
+            m.addOrientedCylinder(-0.020f * s, by + 0.250f * s, fz * 0.92f, 0.025f * s, by + 0.420f * s, fz * 0.75f, 0.046f * s, 0.038f * s, 10, r = brassR, g = brassG, b = brassB)
+        }
+
+        // Armored hunched crimson Daemon Engine carapace + brass trim
+        m.addOrientedBox(0.015f * s, by + 0.455f * s, 0f, 0.340f * s, 0.265f * s, 0.295f * s, rotZDeg = 10f, r = crimR, g = crimG, b = crimB)
+        m.addOrientedBox(0.025f * s, by + 0.590f * s, 0f, 0.290f * s, 0.045f * s, 0.310f * s, rotZDeg = 10f, r = brassR, g = brassG, b = brassB)
+        // Daemon skull visor + glowing eye core
+        m.addOrientedEllipsoid(0.205f * s, by + 0.455f * s, 0f, 0.075f * s, 0.068f * s, 0.070f * s, latSegs = 4, lonSegs = 8, r = brassR, g = brassG, b = brassB)
+        m.addOrientedEllipsoid(0.265f * s, by + 0.455f * s, 0f, 0.022f * s, 0.022f * s, 0.035f * s, latSegs = 3, lonSegs = 6, r = 1.0f, g = 0.28f, b = 0.12f, a = E)
+
+        // Dorsal exhaust stacks & spikes
+        for (side in floatArrayOf(-1f, 1f)) {
+            m.addOrientedCylinder(-0.120f * s, by + 0.560f * s, side * 0.095f * s, -0.175f * s, by + 0.740f * s, side * 0.115f * s, 0.030f * s, 0.024f * s, 8, r = darkIronR, g = darkIronG, b = darkIronB)
+            // Huge Slaughter Blades on forward arms
+            val az = side * 0.245f * s
+            m.addOrientedCylinder(0.055f * s, by + 0.470f * s, az * 0.75f, 0.205f * s, by + 0.360f * s, az, 0.042f * s, 0.034f * s, 8, r = crimR, g = crimG, b = crimB)
+            m.addOrientedBox(0.325f * s, by + 0.335f * s, az, 0.270f * s, 0.048f * s, 0.024f * s, rotZDeg = -18f, r = STEEL_R, g = STEEL_G, b = STEEL_B)
+        }
+
+        // Chest-mounted Impaler Harpoon barrel & barbed head
+        m.addOrientedCylinder(0.160f * s, by + 0.355f * s, 0f, 0.365f * s, by + 0.355f * s, 0f, 0.024f * s, 0.018f * s, 8, r = darkIronR, g = darkIronG, b = darkIronB)
+        m.addOrientedCylinder(0.365f * s, by + 0.355f * s, 0f, 0.455f * s, by + 0.355f * s, 0f, 0.034f * s, 0.004f * s, 6, r = STEEL_R, g = STEEL_G, b = STEEL_B)
     }
 
     private fun baseYOr(v: Float): Float = v

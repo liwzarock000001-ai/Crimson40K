@@ -99,6 +99,7 @@ object BattleStateSerializer {
                 put("bioStimulusActiveThisTurn", u.bioStimulusActiveThisTurn)
                 put("seededThisTurn", u.seededThisTurn)
                 put("superchargeEnabled", u.superchargeEnabled)
+                put("impaledTurnsLeft", u.impaledTurnsLeft)
             })
         }
         return arr.toString()
@@ -191,7 +192,8 @@ object BattleStateSerializer {
                         centurionRerollHit1sActive = o.optBoolean("centurionRerollHit1sActive", false),
                         bioStimulusActiveThisTurn = o.optBoolean("bioStimulusActiveThisTurn", false),
                         seededThisTurn = o.optBoolean("seededThisTurn", false),
-                        superchargeEnabled = o.optBoolean("superchargeEnabled", false)
+                        superchargeEnabled = o.optBoolean("superchargeEnabled", false),
+                        impaledTurnsLeft = o.optInt("impaledTurnsLeft", 0).coerceAtLeast(0)
                     )
                 )
             }
@@ -285,6 +287,9 @@ object BattleStateSerializer {
                 put("meltaBonus", tp.meltaBonus)
                 put("rapidFireBonus", tp.rapidFireBonus)
                 put("antiFlyTriggered", tp.antiFlyTriggered)
+                put("antiMonsterTriggered", tp.antiMonsterTriggered)
+                put("antiVehicleTriggered", tp.antiVehicleTriggered)
+                put("impaledTriggered", tp.impaledTriggered)
                 put("antiNonMonsterVehicleTriggered", tp.antiNonMonsterVehicleTriggered)
                 put("heavyApplied", tp.heavyApplied)
                 put("cleaveBonus", tp.cleaveBonus)
@@ -534,6 +539,9 @@ object BattleStateSerializer {
                     meltaBonus = tp.optInt("meltaBonus", 0),
                     rapidFireBonus = tp.optInt("rapidFireBonus", 0),
                     antiFlyTriggered = tp.optBoolean("antiFlyTriggered", false),
+                    antiMonsterTriggered = tp.optBoolean("antiMonsterTriggered", false),
+                    antiVehicleTriggered = tp.optBoolean("antiVehicleTriggered", false),
+                    impaledTriggered = tp.optBoolean("impaledTriggered", false),
                     antiNonMonsterVehicleTriggered = tp.optBoolean("antiNonMonsterVehicleTriggered", false),
                     heavyApplied = tp.optBoolean("heavyApplied", false),
                     cleaveBonus = tp.optInt("cleaveBonus", 0),

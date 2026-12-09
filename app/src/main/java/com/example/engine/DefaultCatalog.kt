@@ -8,14 +8,13 @@ import com.example.model.RosterSlot
 import com.example.model.TerminatorWeaponChoice
 import com.example.model.UnitArchetype
 import com.example.model.UnitTemplate
-import com.example.model.WarriorWeaponChoice
 import com.example.model.WeaponProfile
 import org.json.JSONArray
 import org.json.JSONObject
 
 object DefaultCatalog {
 
-    const val CATALOG_EDITION = 35
+    const val CATALOG_EDITION = 38
 
     val defaultTemplates: List<UnitTemplate> = listOf(
         // --- ULTRAMARINES (Warhammer 40,000 11th Edition) ---
@@ -487,10 +486,11 @@ object DefaultCatalog {
             skillDesc = "Teleports anywhere on the battlefield (> 8 cm from enemies) via Teleport Beacon & Warp Strike.",
             skillCooldown = 4,
             passiveName = "Terminatus Assault",
-            passiveDesc = "Rest: Charged this turn. Result: Thunder Hammer gains [SUSTAINED HITS 1 vs MONSTER/VEHICLE]; Lightning Claws gain [SUSTAINED HITS 1 vs NON-MONSTER/VEHICLE].",
+            passiveDesc = "Thunder Hammer [DEVASTATING WOUNDS]. Rest: Charged this turn. Result: Thunder Hammer gains [SUSTAINED HITS 1 vs MONSTER/VEHICLE]; Lightning Claws gain [SUSTAINED HITS 1 vs NON-MONSTER/VEHICLE].",
             terminatorWeapon = TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD,
             mainWeaponName = "Thunder Hammer & Storm Shield",
             mainWeaponAssault = false,
+            mainDevastatingWounds = true,
             pistolDamage = 0,
             terminatorHammerProfile = com.example.model.WeaponProfile(
                 name = "Thunder Hammer & Storm Shield",
@@ -500,7 +500,8 @@ object DefaultCatalog {
                 strength = 8,
                 armorPen = 2,
                 damage = 3,
-                sustainedHits = 0
+                sustainedHits = 0,
+                devastatingWounds = true
             ),
             terminatorClawsProfile = com.example.model.WeaponProfile(
                 name = "Twin Lightning Claws",
@@ -1247,6 +1248,47 @@ object DefaultCatalog {
             meleeDamage = 1,
             pistolDamage = 0
         ),
+        UnitTemplate(
+            id = "blood_slaughterer",
+            name = "Blood Slaughterer",
+            faction = Faction.BLACK_LEGION,
+            archetype = UnitArchetype.BLOOD_SLAUGHTERER,
+            role = "Chaos Daemon Engine • Walker",
+            points = 160,
+            squadSize = 1,
+            woundsPerModel = 10,
+            toughness = 9,
+            save = 3,
+            invulnSave = 5,
+            armorPen = 2,
+            moveCm = 30, // M12"
+            strength = 12,
+            damage = 3,
+            attacksPerModel = 1,
+            range = 4, // 12"
+            ballisticSkill = 3,
+            weaponSkill = 3,
+            leadership = 6,
+            objectiveControl = 3,
+            baseDiameterMm = 100,
+            skillName = "Relentless Slaughter (Auto)",
+            skillDesc = "Timing: this unit Advances • Result: no Advance roll; models in it get Move characteristic +6\" • Duration: until the phase ends (Auto).",
+            skillCooldown = 0,
+            passiveName = "Dark Pacts",
+            passiveDesc = "MAX 3 per army • 100mm Base • 1 model (160 pt) • M12\" T9 Sv3+ 5++ Invuln W10 Ld6+ OC3 • Dark Pacts (2D6 Ld 6+: Lethal Hits or Sustained Hits 1; fail = D3 MW). Impaler harpoon (12\" A1 BS3+ S12 AP-2 D3 [Anti-MONSTER 2+, Anti-VEHICLE 2+, Impaled]) & Slaughter blade (Melee A5 WS3+ S12 AP-3 D3).",
+            mainWeaponName = "Impaler harpoon",
+            mainWeaponAssault = false,
+            mainAntiMonster = 2,
+            mainAntiVehicle = 2,
+            mainImpaled = true,
+            meleeWeaponName = "Slaughter blade",
+            meleeAttacks = 5,
+            meleeWeaponSkill = 3,
+            meleeStrength = 12,
+            meleeArmorPen = 3,
+            meleeDamage = 3,
+            pistolDamage = 0
+        ),
 
         // --- TYRANIDS (Warhammer 40,000 11th Edition) ---
         UnitTemplate(
@@ -1318,69 +1360,6 @@ object DefaultCatalog {
             mainWeaponName = "Hormagaunt Talons",
             mainWeaponAssault = false,
             pistolDamage = 0
-        ),
-        UnitTemplate(
-            id = "warriors",
-            name = "Tyranid Warriors",
-            faction = Faction.XENOS,
-            archetype = UnitArchetype.WARRIOR,
-            role = "Synapse Vanguard",
-            points = 75,
-            squadSize = 3,
-            woundsPerModel = 3,
-            toughness = 5,
-            save = 4,
-            invulnSave = null,
-            armorPen = 2,
-            moveCm = 15, // 6"
-            strength = 5,
-            damage = 1,
-            attacksPerModel = 6,
-            range = 1,
-            ballisticSkill = 4,
-            weaponSkill = 3,
-            leadership = 7,
-            objectiveControl = 2,
-            baseDiameterMm = 50,
-            skillName = "Adrenal Frenzy",
-            skillDesc = "Synapse surge: +1 to Hit & +1 Dmg for 2 turns + immediate strike.",
-            skillCooldown = 2,
-            passiveName = "Synapse Conduit",
-            passiveDesc = "Swarm units within 3 tiles gain +1 to Hit (BS/WS). Twin-linked Claws (6A S5 AP-2 D1) or Deathspitter.",
-            weaponChoice = WarriorWeaponChoice.BONESWORDS,
-            mainWeaponName = "Tyranid Warrior Claws & Talons",
-            mainWeaponAssault = false,
-            mainTwinLinked = true,
-            meleeWeaponName = "Tyranid Warrior Claws & Talons",
-            meleeAttacks = 6,
-            meleeWeaponSkill = 3,
-            meleeStrength = 5,
-            meleeArmorPen = 2,
-            meleeDamage = 1,
-            meleeTwinLinked = true,
-            pistolDamage = 0,
-            warriorMeleeProfile = com.example.model.WeaponProfile(
-                name = "Tyranid Warrior Claws & Talons",
-                range = 1,
-                attacksPerModel = 6,
-                skill = 3,
-                strength = 5,
-                armorPen = 2,
-                damage = 1,
-                sustainedHits = 0,
-                twinLinked = true
-            ),
-            warriorRangedProfile = com.example.model.WeaponProfile(
-                name = "Deathspitter",
-                range = 5, // 24"
-                attacksPerModel = 3,
-                skill = 4,
-                strength = 5,
-                armorPen = 1,
-                damage = 1,
-                sustainedHits = 0,
-                assault = false
-            )
         ),
         UnitTemplate(
             id = "carnifex",
@@ -1475,7 +1454,7 @@ object DefaultCatalog {
             objectiveControl = 1,
             baseDiameterMm = 40,
             skillName = "Chameleonic Cloak",
-            skillDesc = "Cloaks the unit in stealth (invisible/untargetable for 1 turn).",
+            skillDesc = "Cloaks in stealth for 1 turn (untargetable, locks Move/Advance/Charge). Cannot be used in melee.",
             skillCooldown = 3,
             passiveName = "Fights First • Stealth • 6++",
             passiveDesc = "M 10\" (25 cm), 6A S5 AP-1 D1 Leaper's Talons, 6++ Invuln, Fights First, and -1 to Hit on incoming ranged attacks.",
@@ -1621,7 +1600,6 @@ object DefaultCatalog {
     fun defaultXenosRoster(): List<RosterSlot> = listOf(
         RosterSlot("x1", "termagants"),
         RosterSlot("x2", "hormagaunts"),
-        RosterSlot("x3", "warriors"),
         RosterSlot("x4", "carnifex"),
         RosterSlot("x5", "genestealers"),
         RosterSlot("x6", "biovores"),
@@ -1636,7 +1614,8 @@ object DefaultCatalog {
         RosterSlot("bl5", "traitor_guardsmen"),
         RosterSlot("bl6", "possessed"),
         RosterSlot("bl7", "possessed_champion"),
-        RosterSlot("bl8", "chaos_bikers")
+        RosterSlot("bl8", "chaos_bikers"),
+        RosterSlot("bl9", "blood_slaughterer")
     )
 
     private fun profileToJson(p: com.example.model.WeaponProfile): JSONObject = JSONObject().apply {
@@ -1724,7 +1703,6 @@ object DefaultCatalog {
                 put("isHero", t.isHero)
                 put("feelNoPainTarget", t.feelNoPainTarget ?: 0)
                 put("skillCooldown", t.skillCooldown)
-                put("weaponChoice", t.weaponChoice?.name ?: "")
                 put("terminatorWeapon", t.terminatorWeapon?.name ?: "")
                 put("legionaryWeapon", t.legionaryWeapon?.name ?: "")
                 put("chaosLordWeapons", JSONArray(t.chaosLordWeapons))
@@ -1754,6 +1732,9 @@ object DefaultCatalog {
                 put("mainTwinLinked", t.mainTwinLinked)
                 put("mainRapidFire", t.mainRapidFire)
                 put("mainAntiFly", t.mainAntiFly)
+                put("mainAntiMonster", t.mainAntiMonster)
+                put("mainAntiVehicle", t.mainAntiVehicle)
+                put("mainImpaled", t.mainImpaled)
                 put("mainCleave", t.mainCleave)
                 put("mainSustainedNonMonsterVehicle", t.mainSustainedNonMonsterVehicle)
                 put("mainLethalHits", t.mainLethalHits)
@@ -1812,8 +1793,6 @@ object DefaultCatalog {
                     val tw = if (isLegacyTerminator) TerminatorWeaponChoice.THUNDER_HAMMER_SHIELD
                     else if (twStr.isNotBlank()) runCatching { TerminatorWeaponChoice.valueOf(twStr) }.getOrNull() ?: existing.terminatorWeapon
                     else existing.terminatorWeapon
-                    val wcStr = obj.optString("weaponChoice")
-                    val wc = if (wcStr.isNotBlank()) runCatching { WarriorWeaponChoice.valueOf(wcStr) }.getOrNull() ?: existing.weaponChoice else existing.weaponChoice
                     val lwStr = obj.optString("legionaryWeapon")
                     val lw = if (lwStr.isNotBlank()) runCatching { LegionaryWeaponChoice.valueOf(lwStr) }.getOrNull() ?: existing.legionaryWeapon else existing.legionaryWeapon
                     base[id] = if (id == "terminators" && tw == TerminatorWeaponChoice.LIGHTNING_CLAWS && existing.terminatorClawsProfile != null) {
@@ -1828,33 +1807,16 @@ object DefaultCatalog {
                             damage = claws.damage,
                             mainWeaponName = claws.name,
                             mainSustainedHits = claws.sustainedHits,
-                            mainTwinLinked = claws.twinLinked
-                        )
-                    } else if (id == "warriors" && wc == WarriorWeaponChoice.FLESHBORER && existing.warriorRangedProfile != null) {
-                        val rngProf = existing.warriorRangedProfile
-                        existing.copy(
-                            weaponChoice = wc,
-                            range = rngProf.range,
-                            attacksPerModel = rngProf.attacksPerModel,
-                            ballisticSkill = rngProf.skill,
-                            strength = rngProf.strength,
-                            armorPen = rngProf.armorPen,
-                            damage = rngProf.damage,
-                            mainWeaponName = rngProf.name,
-                            mainWeaponAssault = rngProf.assault,
-                            mainWeaponPistol = rngProf.pistol,
-                            mainSustainedHits = rngProf.sustainedHits,
-                            mainTwinLinked = rngProf.twinLinked
+                            mainTwinLinked = claws.twinLinked,
+                            mainDevastatingWounds = claws.devastatingWounds
                         )
                     } else if (id == "legionaries" && lw == LegionaryWeaponChoice.CHAINSWORD) {
                         existing.resolveWeaponOption(LegionaryWeaponChoice.CHAINSWORD.name)
                     } else {
-                        existing.copy(weaponChoice = wc, terminatorWeapon = tw, legionaryWeapon = lw)
+                        existing.copy(terminatorWeapon = tw, legionaryWeapon = lw)
                     }
                     continue
                 }
-                val wcStr = obj.optString("weaponChoice")
-                val wc = if (wcStr.isNotBlank()) runCatching { WarriorWeaponChoice.valueOf(wcStr) }.getOrNull() else existing.weaponChoice
                 val twStr = obj.optString("terminatorWeapon")
                 val tw = if (twStr.isNotBlank()) runCatching { TerminatorWeaponChoice.valueOf(twStr) }.getOrNull() else existing.terminatorWeapon
                 val lwStr = obj.optString("legionaryWeapon")
@@ -1898,7 +1860,6 @@ object DefaultCatalog {
                         obj.optInt("feelNoPainTarget", 0).takeIf { it in 2..6 }
                     } else existing.feelNoPainTarget,
                     skillCooldown = obj.optInt("skillCooldown", existing.skillCooldown).coerceIn(0, 8),
-                    weaponChoice = wc,
                     terminatorWeapon = tw,
                     legionaryWeapon = lw,
                     chaosLordWeaponChoice = clw,
@@ -1930,6 +1891,9 @@ object DefaultCatalog {
                     mainTwinLinked = obj.optBoolean("mainTwinLinked", existing.mainTwinLinked),
                     mainRapidFire = obj.optInt("mainRapidFire", existing.mainRapidFire).coerceIn(0, 10),
                     mainAntiFly = obj.optInt("mainAntiFly", existing.mainAntiFly).coerceIn(0, 6),
+                    mainAntiMonster = obj.optInt("mainAntiMonster", existing.mainAntiMonster).coerceIn(0, 6),
+                    mainAntiVehicle = obj.optInt("mainAntiVehicle", existing.mainAntiVehicle).coerceIn(0, 6),
+                    mainImpaled = obj.optBoolean("mainImpaled", existing.mainImpaled),
                     mainCleave = obj.optInt("mainCleave", existing.mainCleave).coerceIn(0, 10),
                     mainSustainedNonMonsterVehicle = obj.optInt("mainSustainedNonMonsterVehicle", existing.mainSustainedNonMonsterVehicle).coerceIn(0, 6),
                     mainLethalHits = obj.optBoolean("mainLethalHits", existing.mainLethalHits),
@@ -1995,19 +1959,21 @@ object DefaultCatalog {
             val list = mutableListOf<RosterSlot>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                val tplId = obj.getString("templateId")
+                if (tplId == "warriors") continue
                 val sqOverride = if (obj.has("squadSizeOverride")) {
                     obj.optInt("squadSizeOverride", 0).takeIf { it > 0 }
                 } else null
                 list.add(
                     RosterSlot(
                         slotId = obj.getString("slotId"),
-                        templateId = obj.getString("templateId"),
+                        templateId = tplId,
                         weaponOption = obj.optString("weaponOption", ""),
                         squadSizeOverride = sqOverride
                     )
                 )
             }
-            list
+            list.ifEmpty { fallback }
         } catch (_: Exception) {
             fallback
         }

@@ -27,7 +27,6 @@ import com.example.model.SectorMap
 import com.example.model.TargetPreview
 import com.example.model.UnitArchetype
 import com.example.model.UnitTemplate
-import com.example.model.WarriorWeaponChoice
 import com.example.model.WeaponMode
 import com.example.model.WeaponProfile
 import com.example.model.WorldPos
@@ -406,7 +405,8 @@ object RtdbBattleCodec {
         "innerCircleMeleeStacks" to u.innerCircleMeleeStacks,
         "centurionRerollHit1sActive" to u.centurionRerollHit1sActive,
         "bioStimulusActiveThisTurn" to u.bioStimulusActiveThisTurn,
-        "seededThisTurn" to u.seededThisTurn
+        "seededThisTurn" to u.seededThisTurn,
+        "impaledTurnsLeft" to u.impaledTurnsLeft
     )
 
     fun weaponProfileToMap(p: WeaponProfile?): Map<String, Any> {
@@ -495,6 +495,9 @@ object RtdbBattleCodec {
                 put("mainTwinLinked", t.mainTwinLinked)
                 put("mainRapidFire", t.mainRapidFire)
                 put("mainAntiFly", t.mainAntiFly)
+                put("mainAntiMonster", t.mainAntiMonster)
+                put("mainAntiVehicle", t.mainAntiVehicle)
+                put("mainImpaled", t.mainImpaled)
                 put("mainCleave", t.mainCleave)
                 put("mainSustainedNonMonsterVehicle", t.mainSustainedNonMonsterVehicle)
                 put("mainDevastatingWounds", t.mainDevastatingWounds)
@@ -535,7 +538,6 @@ object RtdbBattleCodec {
                 put("passiveDesc", t.passiveDesc)
                 put("secondaryPassiveName", t.secondaryPassiveName)
                 put("secondaryPassiveDesc", t.secondaryPassiveDesc)
-                put("weaponChoice", (t.weaponChoice?.name ?: ""))
                 put("terminatorWeapon", (t.terminatorWeapon?.name ?: ""))
                 put("legionaryWeapon", (t.legionaryWeapon?.name ?: ""))
                 put("chaosLordWeaponChoice", (t.chaosLordWeaponChoice?.name ?: ""))
@@ -571,10 +573,6 @@ object RtdbBattleCodec {
             val inv = (row["invulnSave"] as? Number)?.toInt() ?: 0
             val factionRaw = (row["faction"] as? String) ?: base.faction.name
             val archRaw = (row["archetype"] as? String) ?: base.archetype.name
-            val wwcRaw = (row["weaponChoice"] as? String).orEmpty()
-            val parsedChoice = if (wwcRaw.isBlank()) base.weaponChoice else {
-                enumValues<WarriorWeaponChoice>().firstOrNull { it.name == wwcRaw } ?: base.weaponChoice
-            }
             val twcRaw = (row["terminatorWeapon"] as? String).orEmpty()
             val parsedTermWeapon = if (twcRaw.isBlank()) base.terminatorWeapon else {
                 com.example.model.TerminatorWeaponChoice.entries.firstOrNull { it.name == twcRaw } ?: base.terminatorWeapon
@@ -632,6 +630,9 @@ object RtdbBattleCodec {
                 mainTwinLinked = (row["mainTwinLinked"] as? Boolean) ?: base.mainTwinLinked,
                 mainRapidFire = (row["mainRapidFire"] as? Number)?.toInt() ?: base.mainRapidFire,
                 mainAntiFly = (row["mainAntiFly"] as? Number)?.toInt() ?: base.mainAntiFly,
+                mainAntiMonster = (row["mainAntiMonster"] as? Number)?.toInt() ?: base.mainAntiMonster,
+                mainAntiVehicle = (row["mainAntiVehicle"] as? Number)?.toInt() ?: base.mainAntiVehicle,
+                mainImpaled = (row["mainImpaled"] as? Boolean) ?: base.mainImpaled,
                 mainCleave = (row["mainCleave"] as? Number)?.toInt() ?: base.mainCleave,
                 mainSustainedNonMonsterVehicle = (row["mainSustainedNonMonsterVehicle"] as? Number)?.toInt() ?: base.mainSustainedNonMonsterVehicle,
                 mainDevastatingWounds = (row["mainDevastatingWounds"] as? Boolean) ?: base.mainDevastatingWounds,
@@ -672,7 +673,6 @@ object RtdbBattleCodec {
                 passiveDesc = (row["passiveDesc"] as? String) ?: base.passiveDesc,
                 secondaryPassiveName = (row["secondaryPassiveName"] as? String) ?: base.secondaryPassiveName,
                 secondaryPassiveDesc = (row["secondaryPassiveDesc"] as? String) ?: base.secondaryPassiveDesc,
-                weaponChoice = parsedChoice,
                 terminatorWeapon = parsedTermWeapon,
                 legionaryWeapon = parsedLegWeapon,
                 chaosLordWeaponChoice = parsedChaosLordChoice,
@@ -772,7 +772,8 @@ object RtdbBattleCodec {
             innerCircleMeleeStacks = ((row["innerCircleMeleeStacks"] as? Number)?.toInt() ?: 0).coerceIn(0, 2),
             centurionRerollHit1sActive = (row["centurionRerollHit1sActive"] as? Boolean) ?: false,
             bioStimulusActiveThisTurn = (row["bioStimulusActiveThisTurn"] as? Boolean) ?: false,
-            seededThisTurn = (row["seededThisTurn"] as? Boolean) ?: false
+            seededThisTurn = (row["seededThisTurn"] as? Boolean) ?: false,
+            impaledTurnsLeft = ((row["impaledTurnsLeft"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
         )
     }
 
@@ -930,6 +931,9 @@ object RtdbBattleCodec {
                 "meltaBonus" to tp.meltaBonus,
                 "rapidFireBonus" to tp.rapidFireBonus,
                 "antiFlyTriggered" to tp.antiFlyTriggered,
+                "antiMonsterTriggered" to tp.antiMonsterTriggered,
+                "antiVehicleTriggered" to tp.antiVehicleTriggered,
+                "impaledTriggered" to tp.impaledTriggered,
                 "antiNonMonsterVehicleTriggered" to tp.antiNonMonsterVehicleTriggered,
                 "heavyApplied" to tp.heavyApplied,
                 "cleaveBonus" to tp.cleaveBonus,
@@ -1175,6 +1179,9 @@ object RtdbBattleCodec {
                     meltaBonus = (tp["meltaBonus"] as? Number)?.toInt() ?: 0,
                     rapidFireBonus = (tp["rapidFireBonus"] as? Number)?.toInt() ?: 0,
                     antiFlyTriggered = (tp["antiFlyTriggered"] as? Boolean) ?: false,
+                    antiMonsterTriggered = (tp["antiMonsterTriggered"] as? Boolean) ?: false,
+                    antiVehicleTriggered = (tp["antiVehicleTriggered"] as? Boolean) ?: false,
+                    impaledTriggered = (tp["impaledTriggered"] as? Boolean) ?: false,
                     antiNonMonsterVehicleTriggered = (tp["antiNonMonsterVehicleTriggered"] as? Boolean) ?: false,
                     heavyApplied = (tp["heavyApplied"] as? Boolean) ?: false,
                     cleaveBonus = (tp["cleaveBonus"] as? Number)?.toInt() ?: 0,

@@ -94,7 +94,14 @@ object AiController {
             if (unit.skillCooldownLeft == 0) {
                 val selfSkill = TacticalRules.activateSelfSkillIfApplicable(unit, units)
                 val shouldTriggerSelf = when (unit.template.archetype) {
-                    UnitArchetype.VON_RYANS_LEAPER -> distToNearest <= 7 && !unit.isCloaked
+                    UnitArchetype.VON_RYANS_LEAPER ->
+                        !isEngaged &&
+                            !unit.isCloaked &&
+                            !unit.hasFought &&
+                            !unit.hasCharged &&
+                            unit.moveCmLeft < 3.0f &&
+                            distToNearest <= 7 &&
+                            enemies.none { TacticalRules.findChargeEngagementSpot(unit, it, units, map) != null }
                     UnitArchetype.ASSAULT_MARINE, UnitArchetype.GENESTEALER -> true
                     UnitArchetype.CHAOS_LORD -> isEngaged || distToNearest <= 4
                     UnitArchetype.BLADEGUARD -> false // Always-active Auto Passive
@@ -108,6 +115,7 @@ object AiController {
                     UnitArchetype.DEATHWATCH_BLACKSHIELD -> false // Auto passive on attacking Xenos
                     UnitArchetype.INNER_CIRCLE_COMPANION -> false // Auto passive & melee kill stacks
                     UnitArchetype.PLAGUEBEARER -> false // Auto passive -1 enemy OC aura in melee
+                    UnitArchetype.BLOOD_SLAUGHTERER -> false // Auto +6" Move when advancing
                     UnitArchetype.DEVASTATOR_CENTURION -> !isEngaged && unit.canShoot
                     else -> distToNearest > 2
                 }
@@ -207,8 +215,12 @@ object AiController {
                 }
             }
 
-            // 4. Advance if Assault shooter far from target
-            if (unit.canAdvance && unit.template.mainWeaponAssault && distToNearest > unit.template.range + 2) {
+            // 4. Advance if Assault shooter far from target or Blood Slaughterer closing long gap (Auto +6")
+            if (unit.canAdvance && (
+                    (unit.template.mainWeaponAssault && distToNearest > unit.template.range + 2) ||
+                    (unit.template.archetype == UnitArchetype.BLOOD_SLAUGHTERER && distToNearest > 14)
+                )
+            ) {
                 return AiDecision.Advance(unit.uid)
             }
 

@@ -1549,6 +1549,12 @@ private fun CommanderLoadoutPane(
                     t != null && (t.archetype == UnitArchetype.CHAOS_BIKER || t.id == "chaos_bikers")
                 }
             }
+            val bloodSlaughtererCount = remember(assignedUnits, templates) {
+                assignedUnits.count { entry ->
+                    val t = templates[entry.templateId]
+                    t != null && (t.archetype == UnitArchetype.BLOOD_SLAUGHTERER || t.id == "blood_slaughterer")
+                }
+            }
             var selectedCategory by remember(player.id, player.faction) { mutableStateOf(UnitRoleCategory.ALL) }
             val sortedAvailable = remember(availableTemplates) {
                 availableTemplates.sortedWith(compareBy<UnitTemplate> { it.category.sortOrder }.thenBy { it.startingPoints })
@@ -1637,6 +1643,7 @@ private fun CommanderLoadoutPane(
                                 val isInvaderAtv = tpl != null && (tpl.archetype == UnitArchetype.INVADER_ATV || tpl.id == "invader_atvs")
                                 val isPlaguebearer = tpl != null && (tpl.archetype == UnitArchetype.PLAGUEBEARER || tpl.id == "plaguebearers")
                                 val isChaosBiker = tpl != null && (tpl.archetype == UnitArchetype.CHAOS_BIKER || tpl.id == "chaos_bikers")
+                                val isBloodSlaughterer = tpl != null && (tpl.archetype == UnitArchetype.BLOOD_SLAUGHTERER || tpl.id == "blood_slaughterer")
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         text = tpl?.name ?: entry.templateId,
@@ -1664,7 +1671,7 @@ private fun CommanderLoadoutPane(
                                             color = ImperialGold,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else if (isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer || isChaosBiker) {
+                                    } else if (isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer || isChaosBiker || isBloodSlaughterer) {
                                         Text(
                                             text = "MAX 3",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1683,6 +1690,8 @@ private fun CommanderLoadoutPane(
                                         } else {
                                             "${tpl.mainWeaponName} + ${tpl.meleeWeaponName}"
                                         }
+                                    } else if (tpl.archetype == UnitArchetype.BLOOD_SLAUGHTERER) {
+                                        "${tpl.mainWeaponName} + ${tpl.meleeWeaponName}"
                                     } else if ((tpl.archetype == UnitArchetype.POSSESSED_CHAMPION || tpl.archetype == UnitArchetype.DEVASTATOR_CENTURION || tpl.archetype == UnitArchetype.INVADER_ATV) && tpl.auxRangedProfile != null) {
                                         "${tpl.mainWeaponName} + ${tpl.auxRangedProfile.name}"
                                     } else {
@@ -2031,6 +2040,7 @@ private fun CommanderLoadoutPane(
                             val isInvaderAtv = tpl.archetype == UnitArchetype.INVADER_ATV || tpl.id == "invader_atvs"
                             val isPlaguebearer = tpl.archetype == UnitArchetype.PLAGUEBEARER || tpl.id == "plaguebearers"
                             val isChaosBiker = tpl.archetype == UnitArchetype.CHAOS_BIKER || tpl.id == "chaos_bikers"
+                            val isBloodSlaughterer = tpl.archetype == UnitArchetype.BLOOD_SLAUGHTERER || tpl.id == "blood_slaughterer"
                             val canAfford = totalPts + tpl.startingPoints <= pointLimit
                             val heroLocked = isHero && hasHero
                             val spawnLocked = isChaosSpawn && chaosSpawnCount >= 2
@@ -2041,7 +2051,8 @@ private fun CommanderLoadoutPane(
                             val invaderAtvLocked = isInvaderAtv && invaderAtvCount >= 3
                             val plaguebearerLocked = isPlaguebearer && plaguebearerCount >= 3
                             val chaosBikerLocked = isChaosBiker && chaosBikerCount >= 3
-                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked && !lordLocked && !innerCircleLocked && !devCenturionLocked && !invaderAtvLocked && !plaguebearerLocked && !chaosBikerLocked
+                            val bloodSlaughtererLocked = isBloodSlaughterer && bloodSlaughtererCount >= 3
+                            val canAdd = canAfford && !heroLocked && !spawnLocked && !champLocked && !lordLocked && !innerCircleLocked && !devCenturionLocked && !invaderAtvLocked && !plaguebearerLocked && !chaosBikerLocked && !bloodSlaughtererLocked
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2049,7 +2060,7 @@ private fun CommanderLoadoutPane(
                                     .background(RowSlate)
                                     .border(
                                         1.dp,
-                                        if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord || isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer || isChaosBiker) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
+                                        if (isHero || isChaosSpawn || isPossessedChamp || isChaosLord || isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer || isChaosBiker || isBloodSlaughterer) ImperialGold.copy(alpha = 0.6f) else if (canAdd) BorderSteel else DividerIron,
                                         CutCornerShape(5.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2082,7 +2093,7 @@ private fun CommanderLoadoutPane(
                                                 color = ImperialGold,
                                                 fontWeight = FontWeight.Bold
                                             )
-                                        } else if (isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer || isChaosBiker) {
+                                        } else if (isInnerCircle || isDevCenturion || isInvaderAtv || isPlaguebearer || isChaosBiker || isBloodSlaughterer) {
                                             Text(
                                                 text = "MAX 3",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -2144,7 +2155,7 @@ private fun CommanderLoadoutPane(
                                     Text("1 HERO", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else if (spawnLocked || champLocked || lordLocked) {
                                     Text("MAX 2", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                } else if (innerCircleLocked || devCenturionLocked || invaderAtvLocked || plaguebearerLocked || chaosBikerLocked) {
+                                } else if (innerCircleLocked || devCenturionLocked || invaderAtvLocked || plaguebearerLocked || chaosBikerLocked || bloodSlaughtererLocked) {
                                     Text("MAX 3", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 } else {
                                     Text("LIMIT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)

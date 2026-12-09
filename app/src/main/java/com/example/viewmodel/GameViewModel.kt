@@ -47,7 +47,6 @@ import com.example.model.TerrainType
 import com.example.model.TurnSplashData
 import com.example.model.UnitArchetype
 import com.example.model.UnitTemplate
-import com.example.model.WarriorWeaponChoice
 import com.example.model.WeaponMode
 import com.example.model.WorldPos
 import kotlinx.coroutines.CancellationException
@@ -187,6 +186,14 @@ data class SetupUiState(
                 val t = templates[it.templateId]
                 t != null && (t.archetype == UnitArchetype.CHAOS_BIKER || t.id == "chaos_bikers")
             }
+            val team1BloodSlaughterers = team1Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.BLOOD_SLAUGHTERER || t.id == "blood_slaughterer")
+            }
+            val team2BloodSlaughterers = team2Roster.count {
+                val t = templates[it.templateId]
+                t != null && (t.archetype == UnitArchetype.BLOOD_SLAUGHTERER || t.id == "blood_slaughterer")
+            }
 
             return when {
                 playerFaction == enemyFaction -> "Team 1 and Team 2 must be different factions."
@@ -214,6 +221,8 @@ data class SetupUiState(
                 team2Biovores > 3 -> "Team 2 can have at most 3 Biovores units."
                 team1ChaosBikers > 3 -> "Team 1 can have at most 3 Chaos Bikers units."
                 team2ChaosBikers > 3 -> "Team 2 can have at most 3 Chaos Bikers units."
+                team1BloodSlaughterers > 3 -> "Team 1 can have at most 3 Blood Slaughterer units."
+                team2BloodSlaughterers > 3 -> "Team 2 can have at most 3 Blood Slaughterer units."
                 else -> null
             }
         }
@@ -732,7 +741,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val starterIds = when (faction) {
                     Faction.MARINES -> listOf("intercessors", "hellblasters")
                     Faction.BLACK_LEGION -> listOf("legionaries", "legionaries")
-                    Faction.XENOS -> listOf("warriors", "termagants")
+                    Faction.XENOS -> listOf("genestealers", "termagants")
                 }
                 val tplMap = if (currentCoop.networkRole == CoopNetworkRole.CLIENT) {
                     currentCoop.remoteTemplates ?: _setupState.value.templates
@@ -791,7 +800,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val starterIds = when (targetPlayer.faction) {
                     Faction.MARINES -> listOf("intercessors", "hellblasters")
                     Faction.BLACK_LEGION -> listOf("legionaries", "legionaries")
-                    Faction.XENOS -> listOf("warriors", "termagants")
+                    Faction.XENOS -> listOf("genestealers", "termagants")
                 }
                 state.assignedUnits + starterIds.map { tid ->
                     CoopRosterUnit("c_${nextIdCounter++}", playerId, tid, _setupState.value.templates[tid]?.activeWeaponOptionKey().orEmpty())
@@ -943,6 +952,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.play(SoundType.CLICK)
                 _coopState.update {
                     it.copy(lobbyError = "Maximum 3 Chaos Bikers units allowed per army.")
+                }
+                return
+            }
+        }
+        if (isBloodSlaughtererTemplate(unitTpl)) {
+            val bsCount = current.assignedUnits.count { u ->
+                u.ownerPlayerId == playerId && isBloodSlaughtererTemplate(templates[u.templateId])
+            }
+            if (bsCount >= 3) {
+                sound.play(SoundType.CLICK)
+                _coopState.update {
+                    it.copy(lobbyError = "Maximum 3 Blood Slaughterer units allowed per army.")
                 }
                 return
             }
@@ -1157,6 +1178,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        val overBloodSlaughtererPlayer = activePlayers.firstOrNull { p ->
+            coop.assignedUnits.count { it.ownerPlayerId == p.id && isBloodSlaughtererTemplate(templates[it.templateId]) } > 3
+        }
+        if (overBloodSlaughtererPlayer != null) {
+            _coopState.update {
+                it.copy(lobbyError = "${overBloodSlaughtererPlayer.name} has more than 3 Blood Slaughterer units. Maximum 3 per army.")
+            }
+            return
+        }
         val team0HasUnits = activePlayers.any { it.id in listOf("p1", "p2") && coop.assignedUnits.any { u -> u.ownerPlayerId == it.id } }
         if (!team0HasUnits) {
             _coopState.update {
@@ -1223,7 +1253,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 Faction.BLACK_LEGION, Faction.XENOS -> Faction.MARINES
             }
             val aiTemplateIds = when (aiFaction) {
-                Faction.XENOS -> listOf("carnifex", "warriors", "von_ryans_leaper", "termagants", "hormagaunts")
+                Faction.XENOS -> listOf("carnifex", "genestealers", "von_ryans_leaper", "termagants", "hormagaunts")
                 Faction.BLACK_LEGION -> listOf("legionaries", "legionaries", "legionaries")
                 Faction.MARINES -> listOf("captain", "dreadnought", "terminators", "bladeguard_veterans", "hellblasters", "intercessors", "assault_intercessors", "death_company_assault_intercessor")
             }
@@ -1288,7 +1318,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             deploymentTeamIndex = firstTeamIndex,
             selectedUnitUid = null,
             autoFocusCamera = true,
-            focusGridPos = GridPos(if (firstTeamIndex == 0) 1 else MapGenerator.GRID_W - 2, MapGenerator.GRID_H / 2),
+            focusGridPos = GridPos(
+                if (firstTeamIndex == 0) MapGenerator.DEPLOY_COLS / 2 else MapGenerator.GRID_W - 1 - MapGenerator.DEPLOY_COLS / 2,
+                MapGenerator.GRID_H / 2
+            ),
             soundEnabled = settings.sfxEnabled,
             graphicsLevel = settings.graphicsLevel,
             screenBrightness = settings.screenBrightness,
@@ -2005,6 +2038,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun isChaosBikerTemplate(tpl: UnitTemplate?): Boolean =
         tpl != null && (tpl.archetype == UnitArchetype.CHAOS_BIKER || tpl.id == "chaos_bikers")
 
+    private fun isBloodSlaughtererTemplate(tpl: UnitTemplate?): Boolean =
+        tpl != null && (tpl.archetype == UnitArchetype.BLOOD_SLAUGHTERER || tpl.id == "blood_slaughterer")
+
     fun toggleP2Enabled() {
         sound.play(SoundType.CLICK)
         _setupState.update { it.copy(p2Enabled = !it.p2Enabled) }
@@ -2102,6 +2138,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (existingBikers >= 3) {
                     return@update state.copy(
                         statusMessage = "Maximum 3 Chaos Bikers units allowed per team!",
+                        statusIsError = true
+                    )
+                }
+            }
+            if (isBloodSlaughtererTemplate(tpl)) {
+                val existingBs = teamRosters.count { isBloodSlaughtererTemplate(state.templates[it.templateId]) }
+                if (existingBs >= 3) {
+                    return@update state.copy(
+                        statusMessage = "Maximum 3 Blood Slaughterer units allowed per team!",
                         statusIsError = true
                     )
                 }
@@ -2210,6 +2255,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val teammateInvaderAtvCount = teammateRoster.count { isInvaderAtvTemplate(state.templates[it.templateId]) }
             val teammatePlaguebearerCount = teammateRoster.count { isPlaguebearerTemplate(state.templates[it.templateId]) }
             val teammateChaosBikerCount = teammateRoster.count { isChaosBikerTemplate(state.templates[it.templateId]) }
+            val teammateBloodSlaughtererCount = teammateRoster.count { isBloodSlaughtererTemplate(state.templates[it.templateId]) }
             val availableBudget = (state.pointLimit - teammatePoints).coerceAtLeast(0)
 
             val pool = state.templates.values.filter { it.faction == faction }
@@ -2224,6 +2270,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var invaderAtvCount = teammateInvaderAtvCount
             var plaguebearerCount = teammatePlaguebearerCount
             var chaosBikerCount = teammateChaosBikerCount
+            var bloodSlaughtererCount = teammateBloodSlaughtererCount
             val rng = Random(System.nanoTime())
             var guard = 0
             while (guard < 30) {
@@ -2238,7 +2285,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!isDevastatorCenturionTemplate(tpl) || devCenturionCount < 3) &&
                         (!isInvaderAtvTemplate(tpl) || invaderAtvCount < 3) &&
                         (!isPlaguebearerTemplate(tpl) || plaguebearerCount < 3) &&
-                        (!isChaosBikerTemplate(tpl) || chaosBikerCount < 3)
+                        (!isChaosBikerTemplate(tpl) || chaosBikerCount < 3) &&
+                        (!isBloodSlaughtererTemplate(tpl) || bloodSlaughtererCount < 3)
                 }
                 if (affordable.isEmpty()) break
                 val pick = affordable[rng.nextInt(affordable.size)]
@@ -2251,6 +2299,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (isInvaderAtvTemplate(pick)) invaderAtvCount++
                 if (isPlaguebearerTemplate(pick)) plaguebearerCount++
                 if (isChaosBikerTemplate(pick)) chaosBikerCount++
+                if (isBloodSlaughtererTemplate(pick)) bloodSlaughtererCount++
                 chosen.add(RosterSlot("rnd_${nextIdCounter++}", pick.id, pick.activeWeaponOptionKey()))
                 spent += pick.startingPoints
                 if (chosen.size >= 4) break
@@ -2265,7 +2314,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         (!isDevastatorCenturionTemplate(it) || devCenturionCount < 3) &&
                         (!isInvaderAtvTemplate(it) || invaderAtvCount < 3) &&
                         (!isPlaguebearerTemplate(it) || plaguebearerCount < 3) &&
-                        (!isChaosBikerTemplate(it) || chaosBikerCount < 3)
+                        (!isChaosBikerTemplate(it) || chaosBikerCount < 3) &&
+                        (!isBloodSlaughtererTemplate(it) || bloodSlaughtererCount < 3)
                 }.minByOrNull { it.startingPoints } ?: pool.minBy { it.startingPoints }
                 if (cheapest.startingPoints <= availableBudget) {
                     chosen.add(RosterSlot("rnd_${nextIdCounter++}", cheapest.id, cheapest.activeWeaponOptionKey()))
@@ -2450,7 +2500,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             deploymentTeamIndex = firstTeamIndex,
             selectedUnitUid = null,
             autoFocusCamera = true,
-            focusGridPos = GridPos(if (firstTeamIndex == 0) 1 else MapGenerator.GRID_W - 2, MapGenerator.GRID_H / 2),
+            focusGridPos = GridPos(
+                if (firstTeamIndex == 0) MapGenerator.DEPLOY_COLS / 2 else MapGenerator.GRID_W - 1 - MapGenerator.DEPLOY_COLS / 2,
+                MapGenerator.GRID_H / 2
+            ),
             soundEnabled = settings.sfxEnabled,
             graphicsLevel = settings.graphicsLevel,
             screenBrightness = settings.screenBrightness,
@@ -2624,9 +2677,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (aiUnit != null) {
                 val aiTeam = if (nextPid in listOf("p1", "p2")) 0 else 1
                 val cols = if (aiTeam == 0) {
-                    listOf(1, 2, 0)
+                    listOf(4, 3, 5, 2, 1, 0)
                 } else {
-                    listOf(MapGenerator.GRID_W - 2, MapGenerator.GRID_W - 3, MapGenerator.GRID_W - 1)
+                    listOf(
+                        MapGenerator.GRID_W - 5,
+                        MapGenerator.GRID_W - 4,
+                        MapGenerator.GRID_W - 6,
+                        MapGenerator.GRID_W - 3,
+                        MapGenerator.GRID_W - 2,
+                        MapGenerator.GRID_W - 1
+                    )
                 }
                 val candidates = buildSpawnCandidates(cols, initial.map.rows)
                 val spot = candidates.firstOrNull { cand ->
@@ -2672,7 +2732,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             activeCoopPlayerId = nextPid,
             activeCoopPlayerName = nextPlayer?.name ?: nextPid,
             focusGridPos = if (initial.autoFocusCamera && nextTeam != initial.deploymentTeamIndex) {
-                GridPos(if (nextTeam == 0) 1 else MapGenerator.GRID_W - 2, MapGenerator.GRID_H / 2)
+                GridPos(
+                    if (nextTeam == 0) MapGenerator.DEPLOY_COLS / 2 else MapGenerator.GRID_W - 1 - MapGenerator.DEPLOY_COLS / 2,
+                    MapGenerator.GRID_H / 2
+                )
             } else initial.focusGridPos
         )
     }
@@ -2744,7 +2807,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val teamIndex = state.deploymentTeamIndex
         if (!TacticalRules.isWithinDeploymentZone(pos.x, pos.y, teamIndex)) {
             val sideName = if (teamIndex == 0) "WEST" else "EAST"
-            spawnFloatingText(pos, "DEPLOY IN $sideName 3-TILE ZONE", 0xFFFF4D58L)
+            spawnFloatingText(pos, "DEPLOY IN $sideName ${MapGenerator.DEPLOY_COLS}-TILE ZONE", 0xFFFF4D58L)
             return
         }
         if (!MapGenerator.isWalkable(state.map.rows[pos.y][pos.x])) {
@@ -3014,6 +3077,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        if (sel.isCloaked) {
+            spawnFloatingText(pos, "CLOAKED: CANNOT MOVE!", 0xFF4CC9F0L)
+            return
+        }
+
         if (TacticalRules.isEngagedInMelee(sel, state.units)) {
             spawnFloatingText(pos, "MELEE DUEL LOCK: KILL FOE FIRST!", 0xFFFF4D58L)
             return
@@ -3073,6 +3141,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             spawnFloatingText(selected.pos, "SEEDED THIS TURN: CHARGE ONLY!", 0xFFFFB703L)
             return
         }
+        if (selected.isCloaked) {
+            spawnFloatingText(selected.pos, "CLOAKED: CANNOT MOVE!", 0xFF4CC9F0L)
+            return
+        }
         if (TacticalRules.isEngagedInMelee(selected, state.units)) {
             spawnFloatingText(selected.pos, "LOCKED IN MELEE: KILL ENEMY FIRST!", 0xFFFF4D58L)
             return
@@ -3104,6 +3176,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val selected = resolveCommandableUnit(state, fromLanClient) ?: return
         if (!TacticalRules.canAdvance(selected, state.units)) {
             val msg = when {
+                selected.isCloaked -> "CLOAKED: CANNOT ADVANCE!"
                 selected.seededThisTurn -> "SEEDED THIS TURN: CANNOT ADVANCE!"
                 TacticalRules.isEngagedInMelee(selected, state.units) -> "LOCKED IN MELEE: CANNOT ADVANCE!"
                 else -> "CANNOT ADVANCE"
@@ -3112,43 +3185,63 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         sound.play(SoundType.CLICK)
-        val (roll, bonusCm) = TacticalRules.rollAdvanceBonus()
+        val advRes = TacticalRules.resolveAdvance(selected)
         val partnerUid = selected.attachedLeaderUid ?: selected.bodyguardUid
         val updatedUnits = state.units.map { u ->
             if (u.uid != selected.uid && u.uid != partnerUid) u
             else {
                 val canAssault = TacticalRules.hasEffectivePassive(u, "assault_intercessors", state.units) || u.template.mainWeaponAssault
+                val advTag = when {
+                    advRes.isAutoNoRoll -> "ADVANCE AUTO +${advRes.bonusCm.toInt()} cm (NO SHOOT/CHRG)"
+                    advRes.impaledPenalty -> "ADVANCE +${advRes.roll} cm (${advRes.rawRoll}-2 IMPALED)"
+                    canAssault -> "ADVANCE +${advRes.roll} cm (ASSAULT)"
+                    else -> "ADVANCE +${advRes.roll} cm (NO SHOOT/CHRG)"
+                }
                 u.copy(
-                    moveCmLeft = u.moveCmLeft + bonusCm,
+                    moveCmLeft = u.moveCmLeft + advRes.bonusCm,
                     hasAdvanced = true,
-                    activeBuffLabel = if (canAssault) {
-                        "ADVANCE +$roll cm (ASSAULT)"
-                    } else {
-                        "ADVANCE +$roll cm (NO SHOOT/CHRG)"
-                    }
+                    activeBuffLabel = advTag
                 )
             }
         }
-        spawnFloatingText(selected.pos, "ADVANCE +$roll cm (+${bonusCm.toInt()} cm)", 0xFF38D96CL)
+        val floatMsg = when {
+            advRes.isAutoNoRoll -> "RELENTLESS SLAUGHTER: AUTO +${advRes.bonusCm.toInt()} cm"
+            advRes.impaledPenalty -> "ADVANCE +${advRes.roll} cm (${advRes.rawRoll}-2 IMPALED)"
+            else -> "ADVANCE +${advRes.roll} cm (+${advRes.bonusCm.toInt()} cm)"
+        }
+        spawnFloatingText(selected.pos, floatMsg, if (advRes.impaledPenalty) 0xFFFFB703L else 0xFF38D96CL)
         val advLog = CombatLogEntry(
             id = nextIdCounter++,
             round = state.round,
             faction = selected.faction,
             title = "${selected.template.name.uppercase()} • ADVANCE",
-            subtitle = "MOVEMENT PHASE • 1D6",
+            subtitle = when {
+                advRes.isAutoNoRoll -> "RELENTLESS SLAUGHTER • AUTO"
+                advRes.impaledPenalty -> "MOVEMENT PHASE • 1D6 (-2 IMPALED)"
+                else -> "MOVEMENT PHASE • 1D6"
+            },
             steps = listOf(
                 DiceStepDetail(
                     phaseName = "ADVANCE",
-                    stepLabel = "1D6 ADVANCE",
+                    stepLabel = when {
+                        advRes.isAutoNoRoll -> "AUTO ADVANCE (+6\" NO ROLL)"
+                        advRes.impaledPenalty -> "1D6-2 ADVANCE"
+                        else -> "1D6 ADVANCE"
+                    },
                     targetNeeded = 1,
-                    rolled = 1,
+                    rolled = if (advRes.isAutoNoRoll) 0 else 1,
                     passed = 1,
                     failed = 0,
-                    diceValues = listOf(roll),
-                    note = if (selected.template.mainWeaponAssault) "ASSAULT OK" else "NO SHOOT/CHRG"
+                    diceValues = if (advRes.isAutoNoRoll) emptyList() else listOf(advRes.rawRoll),
+                    note = when {
+                        advRes.isAutoNoRoll -> "NO ADVANCE ROLL • NO SHOOT/CHRG"
+                        advRes.impaledPenalty -> "RAW ${advRes.rawRoll} -2 IMPALED = +${advRes.roll} cm"
+                        selected.template.mainWeaponAssault -> "ASSAULT OK"
+                        else -> "NO SHOOT/CHRG"
+                    }
                 )
             ),
-            resultSummary = "+$roll cm Move",
+            resultSummary = if (advRes.isAutoNoRoll) "+${advRes.bonusCm.toInt()} cm Move (AUTO)" else "+${advRes.roll} cm Move",
             isSuccess = true
         )
         val nextState = state.copy(
@@ -3177,6 +3270,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val inMelee = TacticalRules.isEngagedInMelee(selected, state.units)
         if (inMelee || !selected.canCharge) {
             val msg = when {
+                selected.isCloaked -> "CLOAKED: CANNOT CHARGE!"
                 inMelee -> "LOCKED IN MELEE: DUEL ACTIVE!"
                 selected.hasAdvanced -> "NO CHARGE AFTER ADVANCE"
                 selected.hasCharged -> "ALREADY CHARGED"
@@ -3236,7 +3330,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val chargeBonus = TacticalRules.chargeRollBonus(charger, state.units)
         val total = d1 + d2 + chargeBonus
         val chargeSuccess = total >= preview.requiredRoll
-        val rollExpr = if (chargeBonus > 0) "$d1+$d2+$chargeBonus=$total" else "$d1+$d2=$total"
+        val bonusSuffix = when {
+            chargeBonus > 0 -> "+$chargeBonus"
+            chargeBonus < 0 -> "$chargeBonus"
+            else -> ""
+        }
+        val rollExpr = if (chargeBonus != 0) "$d1+$d2$bonusSuffix=$total" else "$d1+$d2=$total"
+        val bonusReason = buildList {
+            if (TacticalRules.hasEffectivePassive(charger, "plaguebearers", state.units) || charger.isPlaguebearer) add("+1 NURGLE")
+            if (charger.impaledTurnsLeft > 0) add("-2 IMPALED")
+        }.joinToString(" ")
         val chargeLog = CombatLogEntry(
             id = nextIdCounter++,
             round = state.round,
@@ -3246,13 +3349,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             steps = listOf(
                 DiceStepDetail(
                     phaseName = "CHARGE",
-                    stepLabel = if (chargeBonus > 0) "2D6+$chargeBonus (${preview.requiredRoll}+)" else "2D6 (${preview.requiredRoll}+)",
+                    stepLabel = if (chargeBonus != 0) "2D6$bonusSuffix (${preview.requiredRoll}+)" else "2D6 (${preview.requiredRoll}+)",
                     targetNeeded = preview.requiredRoll,
                     rolled = 2,
                     passed = if (chargeSuccess) 1 else 0,
                     failed = if (chargeSuccess) 0 else 1,
                     diceValues = listOf(d1, d2),
-                    note = if (chargeBonus > 0) "RAW ${d1 + d2} +$chargeBonus = $total" else "TOTAL $total"
+                    note = if (chargeBonus != 0) "RAW ${d1 + d2} $bonusSuffix ($bonusReason) = $total" else "TOTAL $total"
                 )
             ),
             resultSummary = if (chargeSuccess) "CHARGE SUCCESS ($rollExpr)" else "CHARGE FAILED ($rollExpr)",
@@ -3451,6 +3554,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             spawnFloatingText(selected.pos, "SEEDED THIS TURN: CHARGE ONLY!", 0xFFFFB703L)
             return
         }
+        if (selected.isCloaked) {
+            spawnFloatingText(selected.pos, "CLOAKED: CANNOT MOVE!", 0xFF4CC9F0L)
+            return
+        }
         if (TacticalRules.isEngagedInMelee(selected, state.units)) {
             spawnFloatingText(selected.pos, "LOCKED IN MELEE: CANNOT MOVE!", 0xFFFF4D58L)
             return
@@ -3479,6 +3586,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val selected = state.selectedUnit ?: return
         if (!state.canCommandUnit(selected, fromLanClient)) return
+        if (selected.isCloaked) {
+            _battleState.update { it.copy(movePreview = null, moveModeActive = false) }
+            spawnFloatingText(selected.pos, "CLOAKED: CANNOT MOVE!", 0xFF4CC9F0L)
+            return
+        }
         if (TacticalRules.isEngagedInMelee(selected, state.units)) {
             _battleState.update { it.copy(movePreview = null, moveModeActive = false) }
             spawnFloatingText(selected.pos, "LOCKED IN MELEE!", 0xFFFF4D58L)
@@ -4808,6 +4920,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 spawnFloatingText(selected.pos, "DUTY ETERNAL: AUTO (-1 WOUND IF S > T)", 0xFF4CC9F0L)
                 return
             }
+            if (selected.template.archetype == UnitArchetype.BLOOD_SLAUGHTERER) {
+                spawnFloatingText(selected.pos, "RELENTLESS SLAUGHTER: AUTO (+6\" ON ADVANCE)", 0xFFFFD166L)
+                return
+            }
             if (selected.template.archetype == UnitArchetype.SPORE_MINE) {
                 val adjEnemy = state.units.firstOrNull {
                     it.isAlive && selected.isEnemyOf(it) && TacticalRules.isWithinMeleeReach(selected, it, state.units)
@@ -4845,10 +4961,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     else -> spawnFloatingText(selected.pos, "BOUNDING LEAP!", 0xFF38D96CL)
                 }
                 val next = recomputeSelectionOverlays(
-                    state.copy(units = units, weaponMode = WeaponMode.MAIN, movePreview = null, targetPreview = null)
+                    state.copy(
+                        units = units,
+                        weaponMode = WeaponMode.MAIN,
+                        moveModeActive = if (selected.template.archetype == UnitArchetype.VON_RYANS_LEAPER) false else state.moveModeActive,
+                        chargeModeActive = if (selected.template.archetype == UnitArchetype.VON_RYANS_LEAPER) false else state.chargeModeActive,
+                        movePreview = null,
+                        chargePreview = if (selected.template.archetype == UnitArchetype.VON_RYANS_LEAPER) null else state.chargePreview,
+                        targetPreview = null
+                    )
                 )
                 _battleState.value = next
                 syncCoopHostIfNeeded(next)
+                return
+            } else if (selected.template.archetype == UnitArchetype.VON_RYANS_LEAPER) {
+                val reason = when {
+                    TacticalRules.isEngagedInMelee(selected, state.units) -> "IN MELEE: CANNOT CLOAK!"
+                    selected.isCloaked -> "ALREADY CLOAKED"
+                    selected.skillCooldownLeft > 0 -> "CLOAK COOLDOWN (${selected.skillCooldownLeft}T)"
+                    else -> "ALREADY FOUGHT"
+                }
+                spawnFloatingText(selected.pos, reason, 0xFFFF4D58L)
                 return
             }
         }
@@ -5166,7 +5299,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         sound.play(SoundType.CLICK)
         _battleState.update { state ->
             val target = if (state.isDeploymentPhase) {
-                GridPos(if (state.deploymentTeamIndex == 0) 1 else MapGenerator.GRID_W - 2, MapGenerator.GRID_H / 2)
+                GridPos(
+                    if (state.deploymentTeamIndex == 0) MapGenerator.DEPLOY_COLS / 2 else MapGenerator.GRID_W - 1 - MapGenerator.DEPLOY_COLS / 2,
+                    MapGenerator.GRID_H / 2
+                )
             } else {
                 state.selectedUnit?.pos ?: GridPos(MapGenerator.GRID_W / 2, MapGenerator.GRID_H / 2)
             }
@@ -5273,7 +5409,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val player = state.coopTurnOrder.getOrNull(playerIdx) ?: return
         val isAiTurn = player.isAi
         val (settledUnits, departedHou) = resolveHonourOfUltramarDepartures(state.units, requireHasFought = false)
-        val refreshedUnits = TacticalRules.applyAuras(refreshCoopPlayerForNewTurn(clearTurnScopedMeleeBuffs(settledUnits), player.id))
+        val refreshedUnits = TacticalRules.applyAuras(
+            refreshCoopPlayerForNewTurn(clearTurnScopedMeleeBuffs(settledUnits), player.id, finishedOwnerId = state.activeCoopPlayerId)
+        )
         val firstUnit = refreshedUnits.firstOrNull { it.ownerPlayerId == player.id && it.isAlive }
         val houKills0 = departedHou.count { it.effectiveTeam != 0 }
         val houKills1 = departedHou.count { it.effectiveTeam == 0 }
@@ -5350,7 +5488,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (aliveAiUnits.isNotEmpty()) {
                 val aiFaction = aliveAiUnits.first().faction
                 val (settledUnits, departedHou) = resolveHonourOfUltramarDepartures(state.units, requireHasFought = false)
-                val refreshedUnits = TacticalRules.applyAuras(refreshCoopPlayerForNewTurn(clearTurnScopedMeleeBuffs(settledUnits), "AI"))
+                val refreshedUnits = TacticalRules.applyAuras(
+                    refreshCoopPlayerForNewTurn(clearTurnScopedMeleeBuffs(settledUnits), "AI", finishedOwnerId = finishedOwnerId)
+                )
                 val firstAi = refreshedUnits.firstOrNull { it.ownerPlayerId == "AI" && it.isAlive }
                 val houKills0 = departedHou.count { it.effectiveTeam != 0 }
                 val houKills1 = departedHou.count { it.effectiveTeam == 0 }
@@ -5507,17 +5647,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         delay(900)
                     }
                     is AiDecision.Advance -> {
-                        val (roll, bonusCm) = TacticalRules.rollAdvanceBonus()
                         val advUnit0 = current.units.firstOrNull { it.uid == decision.unitUid }
+                        val advRes = if (advUnit0 != null) {
+                            TacticalRules.resolveAdvance(advUnit0)
+                        } else {
+                            val (r, c) = TacticalRules.rollAdvanceBonus()
+                            com.example.engine.AdvanceResult(rawRoll = r, roll = r, bonusCm = c)
+                        }
                         val advPartnerUid = advUnit0?.attachedLeaderUid ?: advUnit0?.bodyguardUid
                         val units = current.units.map { u ->
                             if (u.uid != decision.unitUid && u.uid != advPartnerUid) u
                             else {
                                 val canAssault = TacticalRules.hasEffectivePassive(u, "assault_intercessors", current.units) || u.template.mainWeaponAssault
+                                val advTag = when {
+                                    advRes.isAutoNoRoll -> "ADVANCE AUTO +${advRes.bonusCm.toInt()} cm"
+                                    advRes.impaledPenalty -> "ADVANCE +${advRes.roll} cm (${advRes.rawRoll}-2 IMPALED)"
+                                    canAssault -> "ADVANCE +${advRes.roll} cm (ASSAULT)"
+                                    else -> "ADVANCE +${advRes.roll} cm"
+                                }
                                 u.copy(
-                                    moveCmLeft = u.moveCmLeft + bonusCm,
+                                    moveCmLeft = u.moveCmLeft + advRes.bonusCm,
                                     hasAdvanced = true,
-                                    activeBuffLabel = if (canAssault) "ADVANCE +$roll cm (ASSAULT)" else "ADVANCE +$roll cm"
+                                    activeBuffLabel = advTag
                                 )
                             }
                         }
@@ -5528,24 +5679,44 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 round = current.round,
                                 faction = advUnit.faction,
                                 title = "${advUnit.template.name.uppercase()} • ADVANCE",
-                                subtitle = "MOVEMENT PHASE • 1D6",
+                                subtitle = when {
+                                    advRes.isAutoNoRoll -> "RELENTLESS SLAUGHTER • AUTO"
+                                    advRes.impaledPenalty -> "MOVEMENT PHASE • 1D6 (-2 IMPALED)"
+                                    else -> "MOVEMENT PHASE • 1D6"
+                                },
                                 steps = listOf(
                                     DiceStepDetail(
                                         phaseName = "ADVANCE",
-                                        stepLabel = "1D6 ADVANCE",
+                                        stepLabel = when {
+                                            advRes.isAutoNoRoll -> "AUTO ADVANCE (+6\" NO ROLL)"
+                                            advRes.impaledPenalty -> "1D6-2 ADVANCE"
+                                            else -> "1D6 ADVANCE"
+                                        },
                                         targetNeeded = 1,
-                                        rolled = 1,
+                                        rolled = if (advRes.isAutoNoRoll) 0 else 1,
                                         passed = 1,
                                         failed = 0,
-                                        diceValues = listOf(roll),
-                                        note = if (advUnit.template.mainWeaponAssault) "ASSAULT OK" else "NO SHOOT/CHRG"
+                                        diceValues = if (advRes.isAutoNoRoll) emptyList() else listOf(advRes.rawRoll),
+                                        note = when {
+                                            advRes.isAutoNoRoll -> "NO ADVANCE ROLL • NO SHOOT/CHRG"
+                                            advRes.impaledPenalty -> "RAW ${advRes.rawRoll} -2 IMPALED = +${advRes.roll} cm"
+                                            advUnit.template.mainWeaponAssault -> "ASSAULT OK"
+                                            else -> "NO SHOOT/CHRG"
+                                        }
                                     )
                                 ),
-                                resultSummary = "+$roll cm Move",
+                                resultSummary = if (advRes.isAutoNoRoll) "+${advRes.bonusCm.toInt()} cm Move (AUTO)" else "+${advRes.roll} cm Move",
                                 isSuccess = true
                             )
                         }
-                        if (u != null) spawnFloatingText(u.pos, "ADVANCE +$roll cm", 0xFF38D96CL)
+                        if (u != null) {
+                            val floatMsg = when {
+                                advRes.isAutoNoRoll -> "RELENTLESS SLAUGHTER: AUTO +${advRes.bonusCm.toInt()} cm"
+                                advRes.impaledPenalty -> "ADVANCE +${advRes.roll} cm (${advRes.rawRoll}-2 IMPALED)"
+                                else -> "ADVANCE +${advRes.roll} cm"
+                            }
+                            spawnFloatingText(u.pos, floatMsg, if (advRes.impaledPenalty) 0xFFFFB703L else 0xFF38D96CL)
+                        }
                         _battleState.update { st ->
                             st.copy(
                                 units = units,
@@ -5706,20 +5877,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return updated to departing
     }
 
-    private fun refreshCoopPlayerForNewTurn(units: List<BattleUnit>, ownerId: String): List<BattleUnit> {
+    private fun refreshCoopPlayerForNewTurn(
+        units: List<BattleUnit>,
+        ownerId: String,
+        finishedOwnerId: String? = null
+    ): List<BattleUnit> {
         val incomingTeam = if (ownerId in listOf("p1", "p2")) 0 else 1
         return units.map { u ->
             if (!u.isAlive) u
             else {
                 val clearedMark = if (u.markedByTeam != null && u.markedByTeam != incomingTeam) null else u.markedByTeam
                 if (u.ownerPlayerId != ownerId) {
-                    if (u.markedByTeam == clearedMark) u else u.copy(markedByTeam = clearedMark)
+                    val finishedTurn = finishedOwnerId != null && u.ownerPlayerId == finishedOwnerId
+                    val nextImpaled = if (finishedTurn) 0 else u.impaledTurnsLeft
+                    if (u.markedByTeam == clearedMark && u.impaledTurnsLeft == nextImpaled) u
+                    else u.copy(markedByTeam = clearedMark, impaledTurnsLeft = nextImpaled)
                 } else {
                     val nextBuffTurns = (u.buffTurnsLeft - 1).coerceAtLeast(0)
                     val nextDamageReduction = (u.damageReductionTurns - 1).coerceAtLeast(0)
                     val nextStealthTurns = (u.stealthTurnsLeft - 1).coerceAtLeast(0)
+                    val impaledMove = if (u.impaledTurnsLeft > 0) {
+                        (u.template.moveCm - 5).coerceAtLeast(3).toFloat()
+                    } else u.template.moveCm.toFloat()
                     u.copy(
-                        moveCmLeft = u.template.moveCm.toFloat(),
+                        moveCmLeft = impaledMove,
                         hasAdvanced = false,
                         hasCharged = false,
                         hasShot = false,
@@ -5794,13 +5975,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             else {
                 val clearedMark = if (u.markedByTeam != null && u.markedByTeam != incomingTeam) null else u.markedByTeam
                 if (u.faction != faction) {
-                    if (u.markedByTeam == clearedMark) u else u.copy(markedByTeam = clearedMark)
+                    val clearedImpaled = 0
+                    if (u.markedByTeam == clearedMark && u.impaledTurnsLeft == clearedImpaled) u
+                    else u.copy(markedByTeam = clearedMark, impaledTurnsLeft = clearedImpaled)
                 } else {
                     val nextBuffTurns = (u.buffTurnsLeft - 1).coerceAtLeast(0)
                     val nextDamageReduction = (u.damageReductionTurns - 1).coerceAtLeast(0)
                     val nextStealthTurns = (u.stealthTurnsLeft - 1).coerceAtLeast(0)
+                    val impaledMove = if (u.impaledTurnsLeft > 0) {
+                        (u.template.moveCm - 5).coerceAtLeast(3).toFloat()
+                    } else u.template.moveCm.toFloat()
                     u.copy(
-                        moveCmLeft = u.template.moveCm.toFloat(),
+                        moveCmLeft = impaledMove,
                         hasAdvanced = false,
                         hasCharged = false,
                         hasShot = false,
@@ -5895,8 +6081,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        val effectiveMoveMode = if (inMelee || selected.seededThisTurn) false else state.moveModeActive
-        val effectiveChargeMode = if (inMelee) false else state.chargeModeActive
+        val effectiveMoveMode = if (inMelee || selected.seededThisTurn || selected.isCloaked) false else state.moveModeActive
+        val effectiveChargeMode = if (inMelee || selected.isCloaked) false else state.chargeModeActive
 
         val chargeable = if (effectiveChargeMode) {
             TacticalRules.computeChargeableTargets(selected, state.units, state.map.rows)
@@ -5918,8 +6104,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return state.copy(
             moveModeActive = effectiveMoveMode,
             chargeModeActive = effectiveChargeMode,
-            movePreview = if (inMelee) null else state.movePreview,
-            chargePreview = if (inMelee) null else state.chargePreview,
+            movePreview = if (inMelee || selected.isCloaked) null else state.movePreview,
+            chargePreview = if (inMelee || selected.isCloaked) null else state.chargePreview,
             reachableTiles = emptyMap(),
             moveParents = emptyMap(),
             attackableUids = attackable,

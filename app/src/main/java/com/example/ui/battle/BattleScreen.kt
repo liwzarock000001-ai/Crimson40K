@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Dialog
 import com.example.R
+import com.example.engine.MapGenerator
 import com.example.engine.TacticalRules
 import com.example.model.BattleSummary
 import com.example.model.BattleUnit
@@ -612,7 +613,7 @@ fun BattleScreen(
                 }
             }
 
-            AnimatedVisibility(visible = canMoveControls && state.moveModeActive && !isSelectedEngaged) {
+            AnimatedVisibility(visible = canMoveControls && state.moveModeActive && !isSelectedEngaged && selectedUnit?.isCloaked != true) {
                 selectedUnit?.let { unit ->
                     CmMovementControlBar(
                         unit = unit,
@@ -1059,6 +1060,9 @@ private fun TargetPreviewBanner(
                     preview.meltaBonus > 0 ||
                     preview.rapidFireBonus > 0 ||
                     preview.antiFlyTriggered ||
+                    preview.antiMonsterTriggered ||
+                    preview.antiVehicleTriggered ||
+                    preview.impaledTriggered ||
                     preview.antiNonMonsterVehicleTriggered ||
                     preview.cleaveBonus > 0 ||
                     preview.devastatingWounds
@@ -1136,6 +1140,30 @@ private fun TargetPreviewBanner(
                                 text = "[ANTI-FLY]",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TacticalCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (preview.antiMonsterTriggered) {
+                            Text(
+                                text = "[ANTI-MONSTER 2+]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonSoft,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (preview.antiVehicleTriggered) {
+                            Text(
+                                text = "[ANTI-VEHICLE 2+]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonSoft,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (preview.impaledTriggered) {
+                            Text(
+                                text = "[IMPALED: -2\" M / -2 ADV&CHG]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WarmAmber,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1546,8 +1574,14 @@ private fun UnitStatusCard(
                             if (icStacks > 0) EmeraldBuff else WarmAmber
                         )
                     }
-                    if (TacticalRules.chargeRollBonus(unit, allUnits) > 0) {
-                        StatPill("CHARGE", "+1 ROLL", EmeraldBuff)
+                    val chargeBonus = TacticalRules.chargeRollBonus(unit, allUnits)
+                    if (chargeBonus > 0) {
+                        StatPill("CHARGE", "+$chargeBonus ROLL", EmeraldBuff)
+                    } else if (chargeBonus < 0) {
+                        StatPill("CHARGE", "$chargeBonus ROLL", CrimsonSoft)
+                    }
+                    if (unit.impaledTurnsLeft > 0) {
+                        StatPill("IMPALED", "-2\" M -2 ADV/CHG", CrimsonSoft)
                     }
                     if (unit.isPlaguebearer) {
                         StatPill("PLAGUE AURA", "-1 ENEMY OC (MELEE)", EmeraldBuff)
@@ -1561,6 +1595,13 @@ private fun UnitStatusCard(
                             "TURBO-BOOST",
                             if (unit.hasCharged) "ACTIVE (+1S MELEE)" else "CHARGE: +1S MELEE",
                             if (unit.hasCharged) WarmAmber else TextMuted
+                        )
+                    }
+                    if (unit.template.archetype == UnitArchetype.BLOOD_SLAUGHTERER) {
+                        StatPill(
+                            "RELENTLESS",
+                            if (unit.hasAdvanced) "AUTO +6\" USED" else "ADVANCE AUTO +6\"",
+                            if (unit.hasAdvanced) EmeraldBuff else WarmAmber
                         )
                     }
                     if (unit.superchargeEnabled && unit.template.hasAnySuperchargeWeapon) {
@@ -1680,6 +1721,19 @@ private fun UnitStatusCard(
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
+                    if (unit.template.mainDevastatingWounds) {
+                        val tagShape = remember { CutCornerShape(3.dp) }
+                        Text(
+                            text = "DEVASTATING WOUNDS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CrimsonSoft,
+                            modifier = Modifier
+                                .clip(tagShape)
+                                .background(CrimsonSurface)
+                                .border(0.8.dp, CrimsonSoft.copy(alpha = 0.65f), tagShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
                     if (unit.template.mainSustainedNonMonsterVehicle > 0) {
                         val tagShape = remember { CutCornerShape(3.dp) }
                         Text(
@@ -1729,6 +1783,45 @@ private fun UnitStatusCard(
                                 .clip(tagShape)
                                 .background(InputDark)
                                 .border(0.8.dp, TacticalCyan.copy(alpha = 0.65f), tagShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (unit.template.mainAntiMonster in 2..6) {
+                        val tagShape = remember { CutCornerShape(3.dp) }
+                        Text(
+                            text = "ANTI-MONSTER ${unit.template.mainAntiMonster}+",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CrimsonSoft,
+                            modifier = Modifier
+                                .clip(tagShape)
+                                .background(CrimsonSurface)
+                                .border(0.8.dp, CrimsonSoft.copy(alpha = 0.65f), tagShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (unit.template.mainAntiVehicle in 2..6) {
+                        val tagShape = remember { CutCornerShape(3.dp) }
+                        Text(
+                            text = "ANTI-VEHICLE ${unit.template.mainAntiVehicle}+",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CrimsonSoft,
+                            modifier = Modifier
+                                .clip(tagShape)
+                                .background(CrimsonSurface)
+                                .border(0.8.dp, CrimsonSoft.copy(alpha = 0.65f), tagShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (unit.template.mainImpaled) {
+                        val tagShape = remember { CutCornerShape(3.dp) }
+                        Text(
+                            text = "IMPALED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarmAmber,
+                            modifier = Modifier
+                                .clip(tagShape)
+                                .background(InputDark)
+                                .border(0.8.dp, WarmAmber.copy(alpha = 0.65f), tagShape)
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
@@ -2777,6 +2870,37 @@ private fun ActionDock(
                                         softWrap = false
                                     )
                                 }
+                            } else if (selected.template.archetype == UnitArchetype.BLOOD_SLAUGHTERER) {
+                                val badgeShape = remember { CutCornerShape(4.dp) }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(badgeShape)
+                                        .background(if (selected.hasAdvanced) Color(0xFF3A1A08) else InputDark)
+                                        .border(
+                                            1.dp,
+                                            if (selected.hasAdvanced) WarmAmber else ImperialGold,
+                                            badgeShape
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("blood_slaughterer_skill_badge")
+                                ) {
+                                    Text(
+                                        text = "RELENTLESS SLAUGHTER (AUTO)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected.hasAdvanced) WarmAmber else ImperialGold,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = if (selected.hasAdvanced) "AUTO +6\" ACTIVE" else "ADVANCE → NO ROLL (+6\")",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected.hasAdvanced) EmeraldBuff else TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -2850,29 +2974,32 @@ private fun ActionDock(
                     )
                 }
 
-                val canMove = enabled && !isEngaged && !selected.seededThisTurn && selected.moveCmLeft >= 0.25f
+                val canMove = enabled && !isEngaged && !selected.seededThisTurn && !selected.isCloaked && selected.moveCmLeft >= 0.25f
                 ActionDockButton(
                     title = "Move",
                     subtitle = when {
+                        selected.isCloaked -> "CLOAKED"
                         selected.seededThisTurn -> "SEEDED"
                         isEngaged -> "DUEL LOCK"
                         else -> "${"%.1f".format(selected.moveCmLeft)}cm"
                     },
                     icon = Icons.Default.OpenWith,
-                    containerTop = if (moveModeActive && !isEngaged && !selected.seededThisTurn) ColorTokens.CyanSurface else PanelIronTop,
+                    containerTop = if (moveModeActive && !isEngaged && !selected.seededThisTurn && !selected.isCloaked) ColorTokens.CyanSurface else PanelIronTop,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isEngaged) CrimsonDeep else if (selected.seededThisTurn) BorderSteel else if (moveModeActive) TacticalCyan else BorderSteel,
-                    textColor = if (isEngaged) CrimsonSoft else if (selected.seededThisTurn) TextMuted else if (moveModeActive) TacticalCyan else TextPrimary,
+                    borderColor = if (isEngaged) CrimsonDeep else if (selected.seededThisTurn || selected.isCloaked) BorderSteel else if (moveModeActive) TacticalCyan else BorderSteel,
+                    textColor = if (isEngaged) CrimsonSoft else if (selected.seededThisTurn || selected.isCloaked) TextMuted else if (moveModeActive) TacticalCyan else TextPrimary,
                     enabled = canMove,
                     onClick = onToggleMoveMode,
                     testTag = "move_mode_button"
                 )
 
                 val advanceSub = when {
+                    selected.isCloaked -> "CLOAKED"
                     selected.seededThisTurn -> "SEEDED"
                     isEngaged -> "DUEL LOCK"
                     selected.hasAdvanced -> "DONE"
                     !selected.canAdvance -> "LOCKED"
+                    selected.isBloodSlaughterer -> "AUTO +6\""
                     else -> "1D6 CM"
                 }
                 ActionDockButton(
@@ -2881,14 +3008,15 @@ private fun ActionDock(
                     icon = Icons.AutoMirrored.Filled.DirectionsRun,
                     containerTop = if (selected.hasAdvanced) EmeraldSurface else PanelIronTop,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isEngaged) CrimsonDeep else if (selected.seededThisTurn) BorderSteel else if (selected.hasAdvanced) EmeraldBorder else BorderSteel,
-                    textColor = if (isEngaged) CrimsonSoft else if (selected.seededThisTurn) TextMuted else if (selected.hasAdvanced) EmeraldBuff else TextPrimary,
+                    borderColor = if (isEngaged) CrimsonDeep else if (selected.seededThisTurn || selected.isCloaked) BorderSteel else if (selected.hasAdvanced) EmeraldBorder else BorderSteel,
+                    textColor = if (isEngaged) CrimsonSoft else if (selected.seededThisTurn || selected.isCloaked) TextMuted else if (selected.hasAdvanced) EmeraldBuff else TextPrimary,
                     enabled = enabled && !isEngaged && !selected.seededThisTurn && selected.canAdvance,
                     onClick = onAdvanceMove,
                     testTag = "advance_button"
                 )
 
                 val chargeSub = when {
+                    selected.isCloaked -> "CLOAKED"
                     isEngaged -> "IN DUEL"
                     selected.hasAdvanced -> "NO ADV"
                     selected.hasCharged -> "CHARGED"
@@ -2900,10 +3028,10 @@ private fun ActionDock(
                     title = "Charge",
                     subtitle = chargeSub,
                     icon = Icons.Default.DoubleArrow,
-                    containerTop = if (chargeModeActive && !isEngaged) CrimsonDeep else PanelIronTop,
+                    containerTop = if (chargeModeActive && !isEngaged && !selected.isCloaked) CrimsonDeep else PanelIronTop,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isEngaged) CrimsonDeep else if (chargeModeActive) WarmAmber else BorderSteel,
-                    textColor = if (isEngaged) CrimsonSoft else if (chargeModeActive) WarmAmber else TextPrimary,
+                    borderColor = if (isEngaged) CrimsonDeep else if (selected.isCloaked) BorderSteel else if (chargeModeActive) WarmAmber else BorderSteel,
+                    textColor = if (isEngaged) CrimsonSoft else if (selected.isCloaked) TextMuted else if (chargeModeActive) WarmAmber else TextPrimary,
                     enabled = enabled && !isEngaged && selected.canCharge,
                     onClick = onToggleChargeMode,
                     testTag = "charge_button"
@@ -2932,6 +3060,7 @@ private fun ActionDock(
                 val mainTitle = when {
                     selected.template.mainWeaponName.contains("Heavy Onslaught", ignoreCase = true) -> "H.Gatling"
                     selected.template.mainWeaponName.contains("Macro Plasma", ignoreCase = true) -> "Plasma"
+                    selected.template.mainWeaponName.contains("Impaler", ignoreCase = true) -> "Harpoon"
                     else -> selected.template.mainWeaponName.take(9)
                 }
                 val mainSub = when {
@@ -3058,6 +3187,7 @@ private fun ActionDock(
                 val isMeleeOn = weaponMode == WeaponMode.MELEE
                 val meleeTitle = when {
                     selected.template.meleeWeaponName.contains("Fist", ignoreCase = true) -> "Fist"
+                    selected.template.meleeWeaponName.contains("Slaughter", ignoreCase = true) -> "Slaughter"
                     else -> "Melee"
                 }
                 val meleeSub = when {
@@ -3200,7 +3330,8 @@ private fun ActionDock(
                 selected.template.archetype != UnitArchetype.DEATHWATCH_BLACKSHIELD &&
                 selected.template.archetype != UnitArchetype.INNER_CIRCLE_COMPANION &&
                 selected.template.archetype != UnitArchetype.PLAGUEBEARER &&
-                selected.template.archetype != UnitArchetype.CHAOS_BIKER
+                selected.template.archetype != UnitArchetype.CHAOS_BIKER &&
+                selected.template.archetype != UnitArchetype.BLOOD_SLAUGHTERER
             ) {
                 val isTerminator = selected.template.archetype == UnitArchetype.TERMINATOR || selected.template.archetype == UnitArchetype.CHAOS_TERMINATOR
                 val isBiovore = selected.template.archetype == UnitArchetype.BIOVORE
@@ -3239,8 +3370,10 @@ private fun ActionDock(
                     isAssaultMarine -> "+1S +1AP"
                     isBladeguard -> "REROLL 1s"
                     isLegionary -> "REROLL W1"
+                    isLeaper && isEngaged -> "IN MELEE"
+                    isLeaper && selected.hasFought -> "FOUGHT"
                     selected.hasCharged && !isMeleeSkill -> "MELEE"
-                    isEngaged && !isMeleeSkill && !isLeaper && (isTerminator || !selected.template.mainWeaponPistol) -> "IN MELEE"
+                    isEngaged && !isMeleeSkill && (isTerminator || !selected.template.mainWeaponPistol) -> "IN MELEE"
                     selected.hasAdvanced && !selected.template.mainWeaponAssault && !isUtilitySkill && !isMeleeSkill -> "NO ADV"
                     selected.hasAdvanced && (isTerminator || isMeleeSkill) -> "NO ADV"
                     isTerminator -> "DEEP STRIKE"
@@ -3248,6 +3381,7 @@ private fun ActionDock(
                     !skillReady && !isUtilitySkill -> if (isMeleeSkill) "FOUGHT" else "SHOT"
                     else -> "READY"
                 }
+                val leaperLockedInMelee = isLeaper && isEngaged && !selected.isCloaked
                 ActionDockButton(
                     title = when {
                         isDreadnought -> "Duty"
@@ -3263,9 +3397,19 @@ private fun ActionDock(
                     icon = null,
                     containerTop = if (isSkillOn || isBuffActive) ColorTokens.CyanSurface else ColorTokens.SkillSurface,
                     containerBottom = PanelIronBottom,
-                    borderColor = if (isHonourHero || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isSkillOn || isBuffActive) TacticalCyan else ColorTokens.SkillBorder,
-                    textColor = if (isHonourHero || (isChaosLord && selected.chaosLordGloryBuffActive)) ImperialGold else if (isBuffActive) TacticalCyan else WarmAmber,
-                    enabled = true,
+                    borderColor = when {
+                        leaperLockedInMelee -> CrimsonDeep
+                        isHonourHero || (isChaosLord && selected.chaosLordGloryBuffActive) -> ImperialGold
+                        isSkillOn || isBuffActive -> TacticalCyan
+                        else -> ColorTokens.SkillBorder
+                    },
+                    textColor = when {
+                        leaperLockedInMelee -> CrimsonSoft
+                        isHonourHero || (isChaosLord && selected.chaosLordGloryBuffActive) -> ImperialGold
+                        isBuffActive -> TacticalCyan
+                        else -> WarmAmber
+                    },
+                    enabled = !leaperLockedInMelee,
                     onClick = {
                         if (isHonourHero || isDreadnought) {
                             onSelectWeaponMode(WeaponMode.SKILL)
@@ -3706,7 +3850,11 @@ private fun DeploymentPhaseBanner(
     modifier: Modifier = Modifier
 ) {
     val teamAccent = if (teamIndex == 0) TacticalCyan else CrimsonSoft
-    val zoneLabel = if (teamIndex == 0) "TEAM 1 • WEST 3-TILE" else "TEAM 2 • EAST 3-TILE"
+    val zoneLabel = if (teamIndex == 0) {
+        "TEAM 1 • WEST ${MapGenerator.DEPLOY_COLS}-TILE"
+    } else {
+        "TEAM 2 • EAST ${MapGenerator.DEPLOY_COLS}-TILE"
+    }
     GrimdarkBevelPanel(
         cut = 6.dp,
         borderColor = if (isLocalTurn) ImperialGold else teamAccent,
@@ -3792,7 +3940,7 @@ private fun DeploymentTrayBar(
             ) {
                 Text(
                     text = if (isLocalTurn) {
-                        "RESERVE TRAY — SELECT SQUAD & TAP ${if (state.deploymentTeamIndex == 0) "WEST" else "EAST"} 3-TILE BORDER"
+                        "RESERVE TRAY — SELECT SQUAD & TAP ${if (state.deploymentTeamIndex == 0) "WEST" else "EAST"} ${MapGenerator.DEPLOY_COLS}-TILE BORDER"
                     } else {
                         "RESERVE TRAY — ${state.deploymentTurnPlayerName.uppercase()} IS DEPLOYING..."
                     },

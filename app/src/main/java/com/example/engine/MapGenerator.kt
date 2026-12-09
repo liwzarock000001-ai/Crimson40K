@@ -5,8 +5,9 @@ import com.example.model.TerrainType
 import kotlin.math.abs
 
 object MapGenerator {
-    const val GRID_W = 36
-    const val GRID_H = 32
+    const val GRID_W = 72
+    const val GRID_H = 64
+    const val DEPLOY_COLS = 6
 
     fun generateSectorMap(seed: Long = System.currentTimeMillis()): Array<Array<TerrainType>> {
         val grid = Array(GRID_H) { Array(GRID_W) { TerrainType.OPEN } }
@@ -17,158 +18,206 @@ object MapGenerator {
             }
         }
 
-        // 1. Central Objective Zone (center of 36x32 board, adjacent to central blast crater)
+        // 1. Central Objective Zone (center of 72x64 board, adjacent to central blast crater)
         listOf(
-            GridPos(17, 14), GridPos(18, 14),
-            GridPos(17, 15), GridPos(18, 15)
+            GridPos(35, 31), GridPos(36, 31),
+            GridPos(35, 32), GridPos(36, 32)
         ).forEach { setTile(it.x, it.y, TerrainType.OBJECTIVE) }
 
         // 2. Blast Craters (central crater + flanking shell craters — walkable cover)
         listOf(
-            GridPos(16, 17), GridPos(17, 17), GridPos(18, 17),
-            GridPos(16, 18), GridPos(17, 18), GridPos(18, 18),
-            GridPos(6, 23), GridPos(7, 23),
-            GridPos(12, 16), GridPos(12, 17),
-            GridPos(26, 17), GridPos(27, 17),
-            GridPos(20, 22), GridPos(21, 22)
+            // Central crater south of objective
+            GridPos(33, 35), GridPos(34, 35), GridPos(35, 35), GridPos(36, 35), GridPos(37, 35), GridPos(38, 35),
+            GridPos(33, 36), GridPos(34, 36), GridPos(35, 36), GridPos(36, 36), GridPos(37, 36), GridPos(38, 36),
+            GridPos(34, 37), GridPos(35, 37), GridPos(36, 37), GridPos(37, 37),
+            // Northern cathedral crater
+            GridPos(34, 10), GridPos(35, 10), GridPos(34, 11), GridPos(35, 11),
+            // West-north & West-south craters
+            GridPos(13, 12), GridPos(14, 12), GridPos(13, 13), GridPos(14, 13),
+            GridPos(12, 46), GridPos(13, 46), GridPos(12, 47), GridPos(13, 47),
+            GridPos(24, 33), GridPos(25, 33), GridPos(24, 34), GridPos(25, 34),
+            // East-mid & South-center craters
+            GridPos(52, 34), GridPos(53, 34), GridPos(54, 34), GridPos(52, 35), GridPos(53, 35),
+            GridPos(40, 44), GridPos(41, 44), GridPos(42, 44), GridPos(40, 45), GridPos(41, 45)
         ).forEach { setTile(it.x, it.y, TerrainType.CRATER) }
 
-        // 3. Top-Left Sector (leaves y=5..8 test/movement corridors clear)
-        setTile(4, 4, TerrainType.PILLAR) // Glowing fire & smoke column
-        setTile(6, 2, TerrainType.CRATE)
-        setTile(7, 2, TerrainType.CRATE)
+        // 3. Top-Left Sector (x >= 8 so 6-tile West deploy 0..5 + buffer clear; y=5..8 movement corridor clear)
+        setTile(8, 10, TerrainType.PILLAR) // Glowing fire & smoke column
+        setTile(11, 3, TerrainType.CRATE)
+        setTile(12, 3, TerrainType.CRATE)
+        setTile(12, 4, TerrainType.CRATE)
         listOf(
-            GridPos(9, 2), GridPos(10, 2), GridPos(11, 2), GridPos(12, 2), GridPos(13, 2)
+            GridPos(16, 3), GridPos(17, 3), GridPos(18, 3), GridPos(19, 3), GridPos(20, 3),
+            GridPos(21, 3), GridPos(22, 3)
         ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
 
         listOf(
-            GridPos(5, 9), GridPos(6, 9)
+            GridPos(10, 17), GridPos(11, 17), GridPos(12, 17)
         ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
 
         listOf(
-            GridPos(7, 10), GridPos(8, 10), GridPos(9, 10),
-            GridPos(7, 11), GridPos(7, 12)
+            GridPos(14, 19), GridPos(15, 19), GridPos(16, 19), GridPos(17, 19), GridPos(18, 19),
+            GridPos(14, 20), GridPos(14, 21), GridPos(14, 22), GridPos(14, 23)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
-        setTile(10, 12, TerrainType.CRATE)
-        setTile(11, 12, TerrainType.CRATE)
-        setTile(4, 12, TerrainType.PILLAR) // Left-flank industrial fuel barrel cluster
+        setTile(20, 23, TerrainType.CRATE)
+        setTile(21, 23, TerrainType.CRATE)
+        setTile(22, 15, TerrainType.CRATE)
+        setTile(23, 15, TerrainType.CRATE)
+        setTile(8, 24, TerrainType.PILLAR) // Left-flank industrial fuel barrel cluster
 
-        // 4. Mid-Left & Bottom-Left Sector (Yellow Reactor, Olive Containers, Ruined Walls)
-        setTile(4, 15, TerrainType.PILLAR)
-        setTile(4, 16, TerrainType.PILLAR)
-        setTile(4, 17, TerrainType.PILLAR)
+        // 4. Mid-Left & Bottom-Left Sector (Reactors, Olive Containers, Ruined Walls)
+        setTile(8, 30, TerrainType.PILLAR)
+        setTile(8, 32, TerrainType.PILLAR)
+        setTile(8, 34, TerrainType.PILLAR)
 
         listOf(
-            GridPos(7, 16), GridPos(8, 16), GridPos(8, 17)
+            GridPos(14, 31), GridPos(15, 31), GridPos(16, 31),
+            GridPos(16, 32), GridPos(16, 33), GridPos(16, 34)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
-        setTile(6, 19, TerrainType.CRATE)
-        setTile(7, 19, TerrainType.CRATE)
+        setTile(12, 38, TerrainType.CRATE)
+        setTile(13, 38, TerrainType.CRATE)
 
-        // Olive-green armored containers
-        setTile(4, 21, TerrainType.CONTAINER)
-        setTile(5, 21, TerrainType.CONTAINER)
-        setTile(4, 24, TerrainType.CONTAINER)
-        setTile(4, 25, TerrainType.CONTAINER)
-        setTile(4, 26, TerrainType.CONTAINER)
-        setTile(6, 29, TerrainType.CONTAINER)
-        setTile(7, 29, TerrainType.CONTAINER)
-        setTile(8, 29, TerrainType.CONTAINER)
+        // Olive-green armored containers (all x >= 8, outside 0..5 deployment zone)
+        setTile(8, 42, TerrainType.CONTAINER)
+        setTile(9, 42, TerrainType.CONTAINER)
+        setTile(10, 42, TerrainType.CONTAINER)
+        setTile(8, 48, TerrainType.CONTAINER)
+        setTile(8, 49, TerrainType.CONTAINER)
+        setTile(8, 50, TerrainType.CONTAINER)
+        setTile(8, 51, TerrainType.CONTAINER)
+        setTile(12, 58, TerrainType.CONTAINER)
+        setTile(13, 58, TerrainType.CONTAINER)
+        setTile(14, 58, TerrainType.CONTAINER)
+        setTile(15, 58, TerrainType.CONTAINER)
 
         // Lower-left angled Gothic wall, crates & bottom-left ruin corner
         listOf(
-            GridPos(9, 22), GridPos(10, 23), GridPos(11, 24), GridPos(11, 25)
+            GridPos(18, 43), GridPos(19, 44), GridPos(20, 45), GridPos(21, 46), GridPos(21, 47), GridPos(21, 48)
         ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
-        setTile(11, 28, TerrainType.CRATE)
-        setTile(12, 28, TerrainType.CRATE)
+        setTile(22, 56, TerrainType.CRATE)
+        setTile(23, 56, TerrainType.CRATE)
         listOf(
-            GridPos(13, 26), GridPos(14, 26), GridPos(14, 27)
+            GridPos(26, 51), GridPos(27, 51), GridPos(28, 51),
+            GridPos(28, 52), GridPos(28, 53), GridPos(28, 54)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
         // 5. Top-Center & Central Cathedral Ruins District
-        setTile(16, 2, TerrainType.CRATE)
-        setTile(17, 2, TerrainType.CRATE)
+        setTile(31, 4, TerrainType.CRATE)
+        setTile(32, 4, TerrainType.CRATE)
         listOf(
-            GridPos(19, 3), GridPos(20, 3), GridPos(21, 3), GridPos(19, 4)
+            GridPos(38, 6), GridPos(39, 6), GridPos(40, 6), GridPos(41, 6),
+            GridPos(38, 7), GridPos(38, 8)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
         listOf(
-            GridPos(15, 7), GridPos(15, 8), GridPos(15, 9), GridPos(15, 10), GridPos(15, 11),
-            GridPos(14, 11), GridPos(13, 11)
+            GridPos(30, 14), GridPos(30, 15), GridPos(30, 16), GridPos(30, 17),
+            GridPos(30, 18), GridPos(30, 19), GridPos(30, 20), GridPos(30, 21),
+            GridPos(29, 21), GridPos(28, 21), GridPos(27, 21)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
-
-        listOf(GridPos(17, 7), GridPos(18, 7)).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
-        setTile(20, 8, TerrainType.PILLAR)
 
         listOf(
-            GridPos(23, 8), GridPos(24, 8), GridPos(24, 9), GridPos(24, 10), GridPos(24, 11)
-        ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
-
-        listOf(GridPos(19, 12), GridPos(20, 12)).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
+            GridPos(25, 13), GridPos(25, 14), GridPos(25, 15)
+        ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
 
         listOf(
-            GridPos(22, 15), GridPos(22, 16), GridPos(22, 17), GridPos(22, 18),
-            GridPos(23, 18), GridPos(24, 18)
+            GridPos(34, 14), GridPos(35, 14), GridPos(36, 14), GridPos(37, 14)
+        ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
+        setTile(40, 16, TerrainType.PILLAR)
+
+        listOf(
+            GridPos(46, 16), GridPos(47, 16), GridPos(48, 16),
+            GridPos(48, 17), GridPos(48, 18), GridPos(48, 19), GridPos(48, 20), GridPos(48, 21)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
+
+        listOf(
+            GridPos(38, 24), GridPos(39, 24), GridPos(40, 24), GridPos(41, 24)
+        ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
+
+        setTile(26, 27, TerrainType.CRATE)
+        setTile(27, 27, TerrainType.CRATE)
+        setTile(44, 10, TerrainType.CRATE)
+        setTile(45, 10, TerrainType.CRATE)
+
+        listOf(
+            GridPos(27, 38), GridPos(28, 38), GridPos(29, 38)
+        ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
+
+        listOf(
+            GridPos(44, 29), GridPos(44, 30), GridPos(44, 31), GridPos(44, 32), GridPos(44, 33), GridPos(44, 34), GridPos(44, 35),
+            GridPos(45, 35), GridPos(46, 35), GridPos(47, 35), GridPos(48, 35)
+        ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
+
+        listOf(
+            GridPos(45, 42), GridPos(46, 42)
+        ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
 
         // 6. Bottom-Center Sector (Southern Ruins, Container, Crates, Barricades)
         listOf(
-            GridPos(15, 22), GridPos(16, 22), GridPos(16, 23)
+            GridPos(30, 44), GridPos(31, 44), GridPos(32, 44), GridPos(32, 45), GridPos(32, 46)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
-        setTile(21, 20, TerrainType.PILLAR)
+        setTile(42, 40, TerrainType.PILLAR)
 
-        setTile(18, 25, TerrainType.CONTAINER)
-        setTile(19, 25, TerrainType.CONTAINER)
-        setTile(19, 26, TerrainType.CONTAINER)
+        setTile(36, 50, TerrainType.CONTAINER)
+        setTile(37, 50, TerrainType.CONTAINER)
+        setTile(38, 50, TerrainType.CONTAINER)
+        setTile(38, 51, TerrainType.CONTAINER)
 
         listOf(
-            GridPos(17, 28), GridPos(18, 28), GridPos(19, 29), GridPos(20, 29)
+            GridPos(34, 56), GridPos(35, 56), GridPos(36, 57), GridPos(37, 57), GridPos(38, 57)
         ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
 
-        setTile(22, 23, TerrainType.CRATE)
-        setTile(23, 23, TerrainType.CRATE)
+        setTile(44, 46, TerrainType.CRATE)
+        setTile(45, 46, TerrainType.CRATE)
 
         listOf(
-            GridPos(22, 27), GridPos(23, 27), GridPos(23, 28), GridPos(24, 28)
+            GridPos(44, 54), GridPos(45, 54), GridPos(46, 54),
+            GridPos(46, 55), GridPos(47, 55), GridPos(48, 55)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
-        // 7. Top-Right & East Sector (Cargo Crates, Ruins, Reactors, Container, Fences, Smoke Wreckage)
-        listOf(GridPos(25, 2), GridPos(26, 2)).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
-        setTile(27, 3, TerrainType.CRATE)
-        setTile(28, 3, TerrainType.CRATE)
-        setTile(29, 3, TerrainType.CRATE)
-        setTile(30, 5, TerrainType.CRATE)
-        setTile(31, 5, TerrainType.CRATE)
-        setTile(31, 6, TerrainType.CRATE)
+        // 7. Top-Right & East Sector (all x <= 63 so 6-tile East deploy 66..71 + buffer clear)
+        listOf(
+            GridPos(50, 4), GridPos(51, 4), GridPos(52, 4), GridPos(53, 4)
+        ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
+        setTile(54, 6, TerrainType.CRATE)
+        setTile(55, 6, TerrainType.CRATE)
+        setTile(56, 6, TerrainType.CRATE)
+        setTile(60, 10, TerrainType.CRATE)
+        setTile(61, 10, TerrainType.CRATE)
+        setTile(62, 10, TerrainType.CRATE)
+        setTile(62, 11, TerrainType.CRATE)
 
         listOf(
-            GridPos(27, 7), GridPos(27, 8), GridPos(28, 8), GridPos(28, 9)
+            GridPos(54, 14), GridPos(54, 15), GridPos(55, 15), GridPos(56, 15), GridPos(56, 16), GridPos(56, 17)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
-        setTile(31, 10, TerrainType.PILLAR)
-        setTile(31, 11, TerrainType.PILLAR)
+        setTile(62, 20, TerrainType.PILLAR)
+        setTile(62, 22, TerrainType.PILLAR)
 
-        setTile(27, 13, TerrainType.CONTAINER)
-        setTile(28, 13, TerrainType.CONTAINER)
+        setTile(54, 26, TerrainType.CONTAINER)
+        setTile(55, 26, TerrainType.CONTAINER)
+        setTile(56, 26, TerrainType.CONTAINER)
 
         listOf(
-            GridPos(29, 15), GridPos(30, 15), GridPos(31, 15), GridPos(31, 16), GridPos(31, 17)
+            GridPos(58, 30), GridPos(59, 30), GridPos(60, 30), GridPos(61, 30), GridPos(62, 30),
+            GridPos(62, 31), GridPos(62, 32), GridPos(62, 33), GridPos(62, 34)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
         listOf(
-            GridPos(26, 21), GridPos(26, 22), GridPos(27, 22), GridPos(28, 21), GridPos(29, 21)
+            GridPos(52, 42), GridPos(53, 42), GridPos(54, 42), GridPos(55, 41), GridPos(56, 41), GridPos(57, 41)
         ).forEach { setTile(it.x, it.y, TerrainType.BARRICADE) }
 
         listOf(
-            GridPos(29, 25), GridPos(30, 25), GridPos(30, 26)
+            GridPos(58, 50), GridPos(59, 50), GridPos(60, 50), GridPos(60, 51), GridPos(60, 52)
         ).forEach { setTile(it.x, it.y, TerrainType.RUIN_WALL) }
 
-        setTile(27, 28, TerrainType.CONTAINER)
-        setTile(28, 28, TerrainType.CONTAINER)
-        setTile(29, 28, TerrainType.CONTAINER)
-        setTile(31, 28, TerrainType.PILLAR) // Second burning wreckage smoke column in bottom-right
+        setTile(54, 56, TerrainType.CONTAINER)
+        setTile(55, 56, TerrainType.CONTAINER)
+        setTile(56, 56, TerrainType.CONTAINER)
+        setTile(57, 56, TerrainType.CONTAINER)
+        setTile(62, 56, TerrainType.PILLAR) // Second burning wreckage smoke column in bottom-right
 
         @Suppress("UNUSED_VARIABLE")
         val unusedSeed = seed
@@ -199,25 +248,27 @@ object MapGenerator {
 
     /**
      * Deterministic organic brown cracked-earth / mud patches intersecting the urban concrete board,
-     * modeled directly after the tabletop photo.
+     * scaled proportionally across the 72x64 tabletop.
      */
     fun isDirtPatch(gx: Int, gy: Int): Boolean {
+        val sx = gx / 2
+        val sy = gy / 2
         val jitter = ((gx * 37 + gy * 73) and 3) == 0
         // Top-left scorched earth around burning wreckage
-        if (gx in 2..7 && gy in 1..6 && (abs(gx - 4) + abs(gy - 4) <= 3 || jitter)) return true
+        if (sx in 2..7 && sy in 1..6 && (abs(sx - 4) + abs(sy - 4) <= 3 || jitter)) return true
         // Winding mud trail across bottom-left containers & angled wall
-        if (gx in 2..14 && gy in 19..30) {
-            val diag = abs((gy - 21) - (gx - 5))
-            if (diag <= 2 || (gx <= 9 && gy >= 25)) return true
+        if (sx in 2..14 && sy in 19..30) {
+            val diag = abs((sy - 21) - (sx - 5))
+            if (diag <= 2 || (sx <= 9 && sy >= 25)) return true
         }
         // Center earth surround around blast crater & central ruins
-        if (gx in 13..23 && gy in 14..22) {
-            val d = abs(gx - 17) + abs(gy - 18)
-            if (d <= 4 || (gx in 14..16 && gy in 11..15)) return true
+        if (sx in 13..23 && sy in 14..22) {
+            val d = abs(sx - 17) + abs(sy - 18)
+            if (d <= 4 || (sx in 14..16 && sy in 11..15)) return true
         }
         // Upper-right & right-mid dirt trails around ruins, cargo crates & southern wreck
-        if (gx in 17..26 && gy in 4..12 && (abs(gx - 22) + abs(gy - 8) <= 3)) return true
-        if (gx in 24..32 && gy in 14..29 && (abs(gx - 28) + abs(gy - 21) <= 4 || jitter)) return true
+        if (sx in 17..26 && sy in 4..12 && (abs(sx - 22) + abs(sy - 8) <= 3)) return true
+        if (sx in 24..32 && sy in 14..29 && (abs(sx - 28) + abs(sy - 21) <= 4 || jitter)) return true
         return false
     }
 }

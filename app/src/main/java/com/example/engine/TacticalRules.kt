@@ -52,6 +52,14 @@ data class CounterAttackOutcome(
     val extraUpdatedUnits: List<BattleUnit> = emptyList()
 )
 
+data class AdvanceResult(
+    val rawRoll: Int,
+    val roll: Int,
+    val bonusCm: Float,
+    val isAutoNoRoll: Boolean = false,
+    val impaledPenalty: Boolean = false
+)
+
 object TacticalRules {
     private const val W = MapGenerator.GRID_W
     private const val H = MapGenerator.GRID_H
@@ -205,8 +213,11 @@ object TacticalRules {
         return false
     }
 
-    fun chargeRollBonus(charger: BattleUnit, allUnits: List<BattleUnit>? = null): Int =
-        if (hasEffectivePassive(charger, "plaguebearers", allUnits) || charger.isPlaguebearer) 1 else 0
+    fun chargeRollBonus(charger: BattleUnit, allUnits: List<BattleUnit>? = null): Int {
+        val plagueBonus = if (hasEffectivePassive(charger, "plaguebearers", allUnits) || charger.isPlaguebearer) 1 else 0
+        val impaledPenalty = if (charger.impaledTurnsLeft > 0) -2 else 0
+        return plagueBonus + impaledPenalty
+    }
 
     fun ocReductionFromEnemyPlaguebearers(unit: BattleUnit, allUnits: List<BattleUnit>?): Int {
         if (!unit.isAlive || allUnits == null) return 0
@@ -571,7 +582,7 @@ object TacticalRules {
         allUnits: List<BattleUnit>,
         map: Array<Array<TerrainType>>
     ): MovePreview? {
-        if (unit.moveCmLeft < 0.15f || isEngagedInMelee(unit, allUnits)) return null
+        if (unit.moveCmLeft < 0.15f || unit.isCloaked || isEngagedInMelee(unit, allUnits)) return null
         val tx = destX.coerceIn(0f, (W - 1).toFloat())
         val ty = destY.coerceIn(0f, (H - 1).toFloat())
         if (!isWorldWalkable(tx, ty, unit.uid, allUnits, map)) return null
@@ -635,7 +646,7 @@ object TacticalRules {
         allUnits: List<BattleUnit>,
         map: Array<Array<TerrainType>>
     ): MovePreview? {
-        if (isEngagedInMelee(unit, allUnits)) return null
+        if (unit.isCloaked || isEngagedInMelee(unit, allUnits)) return null
         val targetCm = minOf(requestedCm, unit.moveCmLeft)
         if (targetCm < 0.15f) return null
         val rad = Math.toRadians(unit.facingDeg.toDouble())
@@ -672,7 +683,7 @@ object TacticalRules {
         allowExtraBuffer: Boolean = false,
         maxMpOverride: Int? = null
     ): MoveSearchResult {
-        if (isEngagedInMelee(unit, units)) return MoveSearchResult(emptyMap(), emptyMap())
+        if (unit.isCloaked || isEngagedInMelee(unit, units)) return MoveSearchResult(emptyMap(), emptyMap())
         val maxMp = maxMpOverride ?: ((unit.moveCmLeft / CM_PER_TILE).toInt() + if (allowExtraBuffer) 2 else 0)
         if (maxMp <= 0) return MoveSearchResult(emptyMap(), emptyMap())
 
@@ -829,9 +840,9 @@ object TacticalRules {
     fun isWithinDeploymentZone(gx: Int, gy: Int, teamIndex: Int): Boolean {
         if (gx !in 0 until W || gy !in 0 until H) return false
         return if (teamIndex == 0) {
-            gx in 0..2
+            gx in 0 until MapGenerator.DEPLOY_COLS
         } else {
-            gx in (W - 3) until W
+            gx in (W - MapGenerator.DEPLOY_COLS) until W
         }
     }
 
@@ -921,6 +932,21 @@ object TacticalRules {
         WeaponMode.AUX_RANGED -> attacker.template.auxRangedProfile?.antiFly ?: 0
         WeaponMode.AUX_RANGED_2 -> attacker.template.auxRangedProfile2?.antiFly ?: 0
         WeaponMode.SKILL -> if (isMelee) 0 else attacker.template.mainAntiFly
+    }
+
+    fun weaponAntiMonster(attacker: BattleUnit, mode: WeaponMode, isMelee: Boolean): Int = when (mode) {
+        WeaponMode.MAIN, WeaponMode.SKILL -> if (isMelee) 0 else attacker.template.mainAntiMonster
+        else -> 0
+    }
+
+    fun weaponAntiVehicle(attacker: BattleUnit, mode: WeaponMode, isMelee: Boolean): Int = when (mode) {
+        WeaponMode.MAIN, WeaponMode.SKILL -> if (isMelee) 0 else attacker.template.mainAntiVehicle
+        else -> 0
+    }
+
+    fun weaponHasImpaled(attacker: BattleUnit, mode: WeaponMode, isMelee: Boolean): Boolean = when (mode) {
+        WeaponMode.MAIN, WeaponMode.SKILL -> !isMelee && attacker.template.mainImpaled
+        else -> false
     }
 
     fun weaponHasSupercharge(attacker: BattleUnit, mode: WeaponMode, isMeleeOverride: Boolean = false): Boolean {
@@ -1146,7 +1172,7 @@ object TacticalRules {
                 UnitArchetype.BIOVORE -> attacker.skillCooldownLeft == 0 && !attacker.hasShot && !attacker.hasAdvanced && !attacker.hasCharged && !inMelee
                 UnitArchetype.SPORE_MINE -> attacker.isAlive
                 UnitArchetype.HORMAGAUNT -> attacker.skillCooldownLeft == 0 && attacker.buffTurnsLeft == 0 && !attacker.hasCharged && !attacker.hasFought
-                UnitArchetype.VON_RYANS_LEAPER -> attacker.skillCooldownLeft == 0 && !attacker.isCloaked && !attacker.hasFought
+                UnitArchetype.VON_RYANS_LEAPER -> attacker.skillCooldownLeft == 0 && !attacker.isCloaked && !attacker.hasFought && !inMelee
                 UnitArchetype.ASSAULT_MARINE ->
                     attacker.skillCooldownLeft == 0 &&
                         !attacker.hasFought &&
@@ -1172,7 +1198,8 @@ object TacticalRules {
                 UnitArchetype.DEATHWATCH_BLACKSHIELD,
                 UnitArchetype.INNER_CIRCLE_COMPANION,
                 UnitArchetype.PLAGUEBEARER,
-                UnitArchetype.CHAOS_BIKER -> false
+                UnitArchetype.CHAOS_BIKER,
+                UnitArchetype.BLOOD_SLAUGHTERER -> false
                 UnitArchetype.LEGIONARY ->
                     attacker.skillCooldownLeft == 0 && !effectiveLegionaryWoundReroll(attacker, allUnits)
                 UnitArchetype.CHAOS_LORD ->
@@ -1275,6 +1302,28 @@ object TacticalRules {
     fun rollAdvanceBonus(rng: Random = Random.Default): Pair<Int, Float> {
         val roll = rng.nextInt(1, 7)
         return roll to roll.toFloat()
+    }
+
+    fun resolveAdvance(unit: BattleUnit, rng: Random = Random.Default): AdvanceResult {
+        if (unit.template.archetype == UnitArchetype.BLOOD_SLAUGHTERER || unit.isBloodSlaughterer) {
+            return AdvanceResult(
+                rawRoll = 6,
+                roll = 6,
+                bonusCm = 6f,
+                isAutoNoRoll = true,
+                impaledPenalty = false
+            )
+        }
+        val rawRoll = rng.nextInt(1, 7)
+        val impaledPenalty = unit.impaledTurnsLeft > 0
+        val netRoll = if (impaledPenalty) (rawRoll - 2).coerceAtLeast(0) else rawRoll
+        return AdvanceResult(
+            rawRoll = rawRoll,
+            roll = netRoll,
+            bonusCm = netRoll.toFloat(),
+            isAutoNoRoll = false,
+            impaledPenalty = impaledPenalty
+        )
     }
 
     fun findChargeEngagementSpot(
@@ -1450,7 +1499,8 @@ object TacticalRules {
             unit.template.archetype == UnitArchetype.CHAOS_SPAWN ||
             unit.template.archetype == UnitArchetype.POSSESSED ||
             unit.template.archetype == UnitArchetype.POSSESSED_CHAMPION ||
-            unit.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN
+            unit.template.archetype == UnitArchetype.TRAITOR_GUARDSMAN ||
+            unit.template.archetype == UnitArchetype.BLOOD_SLAUGHTERER
         if (selfHas) return true
         return partnerOf(unit, allUnits)?.let { hasDarkPactPassive(it, null) } == true
     }
@@ -1611,14 +1661,23 @@ object TacticalRules {
         }
     }
 
-    fun isMonsterOrVehicle(unit: BattleUnit): Boolean {
+    fun isMonster(unit: BattleUnit): Boolean {
+        val arch = unit.template.archetype
+        return arch == UnitArchetype.CARNIFEX ||
+            arch == UnitArchetype.HIVE_TYRANT ||
+            arch == UnitArchetype.PSYCHOPHAGE
+    }
+
+    fun isVehicle(unit: BattleUnit): Boolean {
         val arch = unit.template.archetype
         return arch == UnitArchetype.DREADNOUGHT ||
             arch == UnitArchetype.BRUTALIS_DREADNOUGHT ||
-            arch == UnitArchetype.CARNIFEX ||
-            arch == UnitArchetype.HIVE_TYRANT ||
-            arch == UnitArchetype.INVADER_ATV
+            arch == UnitArchetype.INVADER_ATV ||
+            arch == UnitArchetype.BLOOD_SLAUGHTERER
     }
+
+    fun isMonsterOrVehicle(unit: BattleUnit): Boolean =
+        isMonster(unit) || isVehicle(unit)
 
     fun weaponSustainedHits(
         attacker: BattleUnit,
@@ -1745,8 +1804,7 @@ object TacticalRules {
             needed -= 1
         }
         if (mode == WeaponMode.SKILL &&
-            (attacker.template.archetype == UnitArchetype.INTERCESSOR ||
-                attacker.template.archetype == UnitArchetype.WARRIOR)
+            attacker.template.archetype == UnitArchetype.INTERCESSOR
         ) {
             needed -= 1
         }
@@ -1788,6 +1846,14 @@ object TacticalRules {
         val antiFly = weaponAntiFly(attacker, mode, isMeleeOverride)
         if (antiFly in 2..6 && defender.template.isFly) {
             needed = minOf(needed, antiFly)
+        }
+        val antiMonster = weaponAntiMonster(attacker, mode, isMeleeOverride)
+        if (antiMonster in 2..6 && isMonster(defender)) {
+            needed = minOf(needed, antiMonster)
+        }
+        val antiVehicle = weaponAntiVehicle(attacker, mode, isMeleeOverride)
+        if (antiVehicle in 2..6 && isVehicle(defender)) {
+            needed = minOf(needed, antiVehicle)
         }
         val isMeleeCtx = isMeleeOverride || modeUsesMelee(attacker, mode)
         val isInvaderAtv = hasEffectivePassive(attacker, "invader_atvs", allUnits) || attacker.isInvaderAtv
@@ -1870,7 +1936,8 @@ object TacticalRules {
                 attacker.template.archetype == UnitArchetype.PLAGUEBEARER ||
                 attacker.template.archetype == UnitArchetype.INNER_CIRCLE_COMPANION ||
                 attacker.template.archetype == UnitArchetype.DEVASTATOR_CENTURION ||
-                attacker.template.archetype == UnitArchetype.CHAOS_BIKER
+                attacker.template.archetype == UnitArchetype.CHAOS_BIKER ||
+                attacker.template.archetype == UnitArchetype.BLOOD_SLAUGHTERER
             )
         ) return null
         if (!canUseMode(attacker, mode, allUnits)) return null
@@ -1968,6 +2035,9 @@ object TacticalRules {
         val rapidFireBonus = if (isHalfRange) weaponRapidFire(attacker, mode, false) else 0
         val isTwinLinked = weaponTwinLinked(attacker, mode, isMelee)
         val antiFlyTriggered = !isMelee && weaponAntiFly(attacker, mode, false) in 2..6 && effectiveDefender.template.isFly
+        val antiMonsterTriggered = !isMelee && weaponAntiMonster(attacker, mode, false) in 2..6 && isMonster(effectiveDefender)
+        val antiVehicleTriggered = !isMelee && weaponAntiVehicle(attacker, mode, false) in 2..6 && isVehicle(effectiveDefender)
+        val impaledTriggered = !isMelee && weaponHasImpaled(attacker, mode, false) && isMonsterOrVehicle(effectiveDefender)
         val antiNonMVTriggered = isMelee && (mode == WeaponMode.MAIN || mode == WeaponMode.SKILL) &&
             attacker.template.meleeAntiNonMonsterVehicle in 2..6 && !isMonsterOrVehicle(effectiveDefender)
         val heavyApplied = !isMelee && (mode == WeaponMode.MAIN || mode == WeaponMode.SKILL) &&
@@ -2028,6 +2098,9 @@ object TacticalRules {
             meltaBonus = meltaBonus,
             rapidFireBonus = rapidFireBonus,
             antiFlyTriggered = antiFlyTriggered,
+            antiMonsterTriggered = antiMonsterTriggered,
+            antiVehicleTriggered = antiVehicleTriggered,
+            impaledTriggered = impaledTriggered,
             antiNonMonsterVehicleTriggered = antiNonMVTriggered,
             heavyApplied = heavyApplied,
             cleaveBonus = cleaveBonus,
@@ -2293,7 +2366,6 @@ object TacticalRules {
     fun applyAuras(units: List<BattleUnit>): List<BattleUnit> {
         val commanders = units.filter {
             it.isAlive && (it.template.archetype == UnitArchetype.CAPTAIN ||
-                it.template.archetype == UnitArchetype.WARRIOR ||
                 it.template.archetype == UnitArchetype.HIVE_TYRANT)
         }
         // Latch permanent Titus Blackshield Xenos Bane whenever Titus/Bodyguard is engaged with Xenos or partner already has it
@@ -3215,6 +3287,12 @@ object TacticalRules {
                 "MUTATION +${nextSpawnStacks}S AP-${tgt.template.armorPen + nextSpawnStacks} ($nextSpawnStacks/2)"
             } else tgt.activeBuffLabel
 
+            val appliedImpaled = weaponHasImpaled(effectiveAttacker, mode, tgtPreview.isMelee) &&
+                tgtHits > 0 &&
+                newWounds > 0 &&
+                isMonsterOrVehicle(tgt)
+            val nextImpaledTurnsLeft = if (appliedImpaled) maxOf(tgt.impaledTurnsLeft, 1) else tgt.impaledTurnsLeft
+
             val tgtActivatedXenosBane = newWounds > 0 &&
                 effectiveAttacker.faction == com.example.model.Faction.XENOS &&
                 hasEffectivePassive(tgt, "titus_blackshield", allUnits) &&
@@ -3227,9 +3305,13 @@ object TacticalRules {
                 chaosSpawnBuffStacks = nextSpawnStacks,
                 chaosSpawnStackEarnedThisTurn = nextSpawnEarnedThisTurn,
                 activeBuffLabel = nextSpawnBuffLabel,
-                titusXenosBaneActive = tgt.titusXenosBaneActive || tgtActivatedXenosBane
+                titusXenosBaneActive = tgt.titusXenosBaneActive || tgtActivatedXenosBane,
+                impaledTurnsLeft = nextImpaledTurnsLeft
             )
             updatedTargets.add(updatedTgt)
+            if (appliedImpaled) {
+                floats.add(tgt.pos to ("⚓ IMPALED (-2\" M, -2 ADV/CHG)" to 0xFFFF5A5FL))
+            }
             if (earnedSpawnStack) {
                 floats.add(tgt.pos to ("🧬 MUTATION $nextSpawnStacks/2 (+1S AP-1)" to 0xFFFF70A6L))
             }
@@ -3306,9 +3388,20 @@ object TacticalRules {
                 val stepsWithLd = if (idx == 0 && dwLdStep != null) listOf(dwLdStep) + withCenturionLd else withCenturionLd
                 stepsWithLd.map { step ->
                     when {
-                        dutyEternalActive && step.phaseName == "WOUND" -> {
-                            val extraNote = "DUTY ETERNAL (-1 WOUND: S${tgtPreview.weaponStrength} > T${tgt.template.toughness})"
-                            step.copy(note = if (step.note.isBlank()) extraNote else "${step.note} • $extraNote")
+                        step.phaseName == "WOUND" -> {
+                            val notes = buildList {
+                                if (step.note.isNotBlank()) add(step.note)
+                                if (tgtPreview.antiMonsterTriggered) {
+                                    add("ANTI-MONSTER ${weaponAntiMonster(effectiveAttacker, mode, tgtPreview.isMelee)}+")
+                                }
+                                if (tgtPreview.antiVehicleTriggered) {
+                                    add("ANTI-VEHICLE ${weaponAntiVehicle(effectiveAttacker, mode, tgtPreview.isMelee)}+")
+                                }
+                                if (dutyEternalActive) {
+                                    add("DUTY ETERNAL (-1 WOUND: S${tgtPreview.weaponStrength} > T${tgt.template.toughness})")
+                                }
+                            }
+                            step.copy(note = notes.joinToString(" • "))
                         }
                         centurionArmorPassed && step.phaseName == "SAVE" -> {
                             val extraNote = "CENTURION ARMOUR (-1 DMG, MIN 1 • 5++)"
@@ -3318,18 +3411,37 @@ object TacticalRules {
                     }
                 }
             }
-            val steps = if (earnedSpawnStack) {
-                baseSteps + DiceStepDetail(
-                    phaseName = "MUTATION",
-                    stepLabel = "Writhing Mutations (Auto)",
-                    targetNeeded = 1,
-                    rolled = 1,
-                    passed = 1,
-                    failed = 0,
-                    diceValues = emptyList(),
-                    note = "${tgt.template.name} attacked -> Stack $nextSpawnStacks/2 (S${tgt.template.strength + nextSpawnStacks}, AP-${tgt.template.armorPen + nextSpawnStacks})"
-                )
-            } else baseSteps
+            val steps = buildList {
+                addAll(baseSteps)
+                if (appliedImpaled) {
+                    add(
+                        DiceStepDetail(
+                            phaseName = "IMPALED",
+                            stepLabel = "Impaler Harpoon Hit",
+                            targetNeeded = 1,
+                            rolled = 1,
+                            passed = 1,
+                            failed = 0,
+                            diceValues = emptyList(),
+                            note = "${tgt.template.name} is Impaled until end of next turn (-2\" Move, -2 Advance & Charge rolls)"
+                        )
+                    )
+                }
+                if (earnedSpawnStack) {
+                    add(
+                        DiceStepDetail(
+                            phaseName = "MUTATION",
+                            stepLabel = "Writhing Mutations (Auto)",
+                            targetNeeded = 1,
+                            rolled = 1,
+                            passed = 1,
+                            failed = 0,
+                            diceValues = emptyList(),
+                            note = "${tgt.template.name} attacked -> Stack $nextSpawnStacks/2 (S${tgt.template.strength + nextSpawnStacks}, AP-${tgt.template.armorPen + nextSpawnStacks})"
+                        )
+                    )
+                }
+            }
             val resultSummary = formatCombatResultSummary(
                 hits = tgtHits,
                 wounds = tgtWounds,
@@ -3399,8 +3511,7 @@ object TacticalRules {
         val newSkillCd = if (mode == WeaponMode.SKILL) effectiveAttacker.template.skillCooldown else effectiveAttacker.skillCooldownLeft
         val newPistolCd = if (mode == WeaponMode.PISTOL) effectiveAttacker.template.pistolCooldown else effectiveAttacker.pistolCooldownLeft
         val newBuffTurns = if (mode == WeaponMode.SKILL &&
-            (effectiveAttacker.template.archetype == UnitArchetype.WARRIOR ||
-                effectiveAttacker.template.archetype == UnitArchetype.CAPTAIN)
+            effectiveAttacker.template.archetype == UnitArchetype.CAPTAIN
         ) 2 else effectiveAttacker.buffTurnsLeft
 
         val earnedBrutalisStack = effectiveAttacker.template.archetype == UnitArchetype.BRUTALIS_DREADNOUGHT &&
@@ -4236,7 +4347,7 @@ object TacticalRules {
                 )
             }
             UnitArchetype.VON_RYANS_LEAPER -> {
-                if (unit.isCloaked) null
+                if (unit.isCloaked || unit.hasFought || isEngagedInMelee(unit, allUnits)) null
                 else unit.copy(
                     stealthTurnsLeft = 1,
                     skillCooldownLeft = unit.template.skillCooldown.coerceAtLeast(1),
